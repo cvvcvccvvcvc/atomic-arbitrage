@@ -3,10 +3,11 @@
 ## Purpose and current phase
 
 This repository owns an atomic ICHI Vault DEX–DEX arbitrage prototype. The
-current phase permits the restricted single-Pancake executor and read-only
-historical Base-fork tests for E2. Do not deploy, submit a public transaction,
-add keys or capital-moving configuration, or implement Hydrex manipulation,
-multi-venue routing, or flash funding without a later explicit decision.
+current phase permits the restricted owned-capital and Morpho-funded
+single-Pancake executors and read-only historical Base-fork tests for E2/E2b.
+Do not deploy, submit a public transaction, add keys or capital-moving
+configuration, or implement Hydrex manipulation or multi-venue routing without
+a later explicit decision.
 
 ## Safety invariants
 

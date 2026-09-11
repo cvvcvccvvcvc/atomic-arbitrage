@@ -6,13 +6,16 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js --network baseFork",
+    "test": "npm run test:fork",
     "compile": "hardhat compile",
     "lint": "solhint --max-warnings 0 'contracts/**/*.sol'",
     "test:chain": "hardhat test mocha test/AtomicIchiPancakeExecutor.chain.js --network hardhatOp",
-    "test:fork": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js --network baseFork",
-    "test:fork:p99": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js --network baseForkP99",
-    "test:fork:negative": "hardhat test mocha test/AtomicIchiPancakeExecutor.negative-fork.js --network baseForkNegative"
+    "test:fork": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js test/AtomicIchiPancakeMorphoExecutor.fork.js --network baseFork",
+    "test:fork:p99": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js test/AtomicIchiPancakeMorphoExecutor.fork.js --network baseForkP99",
+    "test:fork:negative": "hardhat test mocha test/AtomicIchiPancakeExecutor.negative-fork.js test/AtomicIchiPancakeMorphoExecutor.negative-fork.js --network baseForkNegative",
+    "test:flash:fork": "hardhat test mocha test/AtomicIchiPancakeMorphoExecutor.fork.js --network baseFork",
+    "test:flash:fork:p99": "hardhat test mocha test/AtomicIchiPancakeMorphoExecutor.fork.js --network baseForkP99",
+    "test:flash:fork:negative": "hardhat test mocha test/AtomicIchiPancakeMorphoExecutor.negative-fork.js --network baseForkNegative"
   },
   "repository": {
     "type": "git",

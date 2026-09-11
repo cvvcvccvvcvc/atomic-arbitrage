@@ -18,7 +18,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E0 | Разделять ли CEX–DEX и DEX–DEX runtime? | Завершён | ADR 0001 |
 | E1 | Может ли продажа обратно в Hydrex быть прибыльной? | Аналитически завершён | `system-design.md` |
 | E2 | Проходит ли полный атомарный цикл на историческом Base state? | Функционально подтверждён, gate открыт | [`e2-fork-results.md`](e2-fork-results.md) |
-| E2b | Окупает ли бесплатный Morpho flash loan свою сложность? | Заблокирован E2 | owned-capital против flash-callback traces |
+| E2b | Окупает ли бесплатный Morpho flash loan свою сложность? | Функционально подтверждён; production gate закрыт | [`e2b-morpho-fork-results.md`](e2b-morpho-fork-results.md) |
 | E3 | Когда split Pancake/Aerodrome/Hydrex улучшает single-Pancake? | Запланирован | exact quote surface и subset comparison |
 | E4 | Укладываются ли detect/simulate/submit в Flashblock? | Запланирован | shadow latency/capture distribution |
 | E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
@@ -78,14 +78,14 @@ simulator в пределах integer rounding, а максимальный succ
 
 ## E2b: Morpho flash funding
 
-После успешного owned-capital E2 повторить те же блоки через официальный Morpho
-Blue deployment на Base. Проверить callback origin/state, возврат ровно взятого
-USDC, отсутствие premium, дополнительный success/revert gas и поведение при
-недостаточной Morpho token liquidity.
+Owned-capital и Morpho варианты повторены на тех же max, p99 и negative блоках.
+Точный результат, callback проверки и gas находятся в
+[`e2b-morpho-fork-results.md`](e2b-morpho-fork-results.md).
 
-Flash-вариант принимается только если сохраняет все balance invariants, а
-стоимость капитала оправдывает новый callback и dependency. Он не нужен для
-первого contract canary.
+E2b принимает Morpho как funding candidate для Base: premium равен нулю,
+экономический surplus совпал с owned вариантом, а measured incremental gas не
+перекрывает исследуемый edge. Это не разрешает deployment. Общие E2 ограничения
+актуальности EDR, E5 review, shadow и canary остаются обязательными.
 
 ## E3: оптимальный split
 

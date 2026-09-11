@@ -255,10 +255,17 @@ Morpho `0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb` на block `51167090` дер
 контрактный риск. Практический рабочий капитал уменьшается до ETH для gas и
 небольшого операционного резерва.
 
-Первая версия всё равно использует USDC оператора. Она проще: нет flash callback,
-внешней ликвидности и отдельной callback state machine. После успешного E2 нужно
-сравнить две полные fork traces. Morpho включается только если экономия стоимости
-капитала превышает incremental gas и дополнительный риск.
+E2b реализовал отдельный Morpho executor поверх той же route-логики, что и
+owned-capital контроль. На max и p99 fork-состояниях pre-gas surplus совпал
+побитно, а успешная $5k транзакция добавила около 73 тыс. receipt gas без
+premium. Поэтому Morpho принят как предпочтительный Base funding candidate.
+Точный результат и ограничения находятся в
+[`e2b-morpho-fork-results.md`](e2b-morpho-fork-results.md).
+
+Funding не выбирается произвольным параметром транзакции. Morpho и owned capital
+имеют отдельные entry contracts с общей внутренней route-логикой. Для другой сети
+или lender появляется отдельный проверенный funding executor только после
+конкретного экономического доказательства.
 
 Flash loan не создаёт конкурентного преимущества: тот же бесплатный капитал
 доступен другим searchers. Напротив, он снижает барьер копирования стратегии.
@@ -276,6 +283,7 @@ flowchart LR
     S -->|profitable| G[Durable action guard]
     G --> B[Signer and private submitter]
     B --> E[Restricted executor]
+    E --> M[Morpho or owned funding]
     E --> V[ICHI Vault]
     E --> D[Pancake / allowed DEX]
     B --> R[Receipt reconciler]
@@ -323,12 +331,13 @@ reason. Изменение calldata после успешной симуляци
 
 ### Restricted executor
 
-E2 реализует минимальный вариант `AtomicIchiPancakeExecutor`: chain id, Vault,
-tokens, Hydrex source pool, Pancake router и Pancake pool заданы в bytecode, а
-constructor принимает только owner и operator. Он продаёт весь полученный WETH
-через один Pancake route и требует точного восстановления исходных WETH/share
-balances. Split-параметры появятся только после прохождения E3 и новой версии
-контракта.
+E2/E2b используют общий `AtomicIchiPancakeRoute`: chain id, Vault, tokens,
+Hydrex source pool, Pancake router и Pancake pool заданы в bytecode, а constructor
+принимает только owner и operator. `AtomicIchiPancakeExecutor` получает principal
+оператора; `AtomicIchiPancakeMorphoExecutor` получает тот же principal только из
+фиксированного Base Morpho. Оба продают весь WETH через один Pancake route и
+требуют точного восстановления исходных WETH/share balances. Split-параметры
+появятся только после прохождения E3 и новой версии контракта.
 
 Концептуальный typed input:
 
@@ -342,14 +351,16 @@ route amounts for explicitly supported pools
 Executor:
 
 1. запоминает собственные исходные USDC, WETH и Vault-share balances;
-2. получает ровно `amountInUSDC` от оператора;
+2. получает ровно `amountInUSDC` от оператора или фиксированного Morpho;
 3. даёт Vault точный allowance и вызывает deposit;
 4. withdraw всех minted shares на себя;
 5. продаёт весь WETH по явному split через фиксированные routers/pools;
 6. требует, чтобы WETH/share balances вернулись к исходным значениям в пределах
    явно разрешённого rounding dust;
 7. требует `finalBalance ≥ startBalance + amountInUSDC + minimumProfitUSDC`;
-8. возвращает результат оператору, не трогая существовавший до вызова dust.
+8. для Morpho выдаёт allowance ровно на principal и ждёт его списания;
+9. возвращает оператору principal+profit в owned-варианте либо только profit в
+   flash-варианте, не трогая существовавший до вызова dust.
 
 Gas оплачивается отдельно в ETH и не входит в USDC balance контракта. Поэтому
 planner устанавливает on-chain surplus не ниже `minimumNetProfitUSDC +

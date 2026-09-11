@@ -1,6 +1,6 @@
 # 0002: off-chain planner и ограниченный atomic executor
 
-Статус: принято; restricted single-Pancake fork-прототип реализуется в E2.
+Статус: принято; funding-часть расширена решением 0003 после E2.
 
 ## Контекст
 

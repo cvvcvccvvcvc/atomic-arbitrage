@@ -7,11 +7,12 @@
 USDC → ICHI WETH/USDC Vault deposit → withdraw → DEX sale → USDC
 ```
 
-Проект находится на стадии приватного fork-прототипа. Ограниченный executor
-реализует только один фиксированный маршрут через Pancake V3; публичный deploy
-и движение реального капитала не разрешены. До canary нужны завершённый E2,
-shadow-наблюдение на Base Flashblocks, полный E5 review и отдельное решение о
-production.
+Проект находится на стадии приватного fork-прототипа. Два ограниченных executor
+реализуют один фиксированный маршрут через Pancake V3: контрольный вариант с
+USDC оператора и экспериментальный вариант с fee-free Morpho flash loan.
+Публичный deploy и движение реального капитала не разрешены. До canary нужны
+актуальный fork engine, shadow-наблюдение на Base Flashblocks, полный E5 review и
+отдельное решение о production.
 
 ## Локальная проверка
 
@@ -49,10 +50,14 @@ npm run test:fork:negative
   canary, измерения и критерии продолжения.
 - [`docs/e2-fork-results.md`](docs/e2-fork-results.md) — точный fork PnL, gas,
   balance invariants, trace allowlist и незакрытые ограничения E2.
+- [`docs/e2b-morpho-fork-results.md`](docs/e2b-morpho-fork-results.md) — точное
+  сравнение owned-capital и Morpho funding на тех же fork-состояниях.
 - [`docs/decisions/0001-separate-repository.md`](docs/decisions/0001-separate-repository.md)
   — почему проект отделён от CEX–DEX бота.
 - [`docs/decisions/0002-restricted-executor.md`](docs/decisions/0002-restricted-executor.md)
   — почему план строится off-chain, а контракт остаётся ограниченным.
+- [`docs/decisions/0003-morpho-flash-executor.md`](docs/decisions/0003-morpho-flash-executor.md)
+  — почему Morpho funding реализован отдельным executor.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.
