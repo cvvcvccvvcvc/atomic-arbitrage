@@ -7,10 +7,25 @@
 USDC → ICHI WETH/USDC Vault deposit → withdraw → DEX sale → USDC
 ```
 
-Проект пока находится на стадии архитектуры. Здесь нет исполняемого контракта,
-бота, deployment-конфигурации или разрешения двигать капитал. До реализации
-нужны воспроизводимый fork-тест, shadow-наблюдение на Base Flashblocks, review
-контракта и отдельный canary.
+Проект находится на стадии приватного fork-прототипа. Ограниченный executor
+реализует только один фиксированный маршрут через Pancake V3; публичный deploy
+и движение реального капитала не разрешены. До canary нужны завершённый E2,
+shadow-наблюдение на Base Flashblocks, полный E5 review и отдельное решение о
+production.
+
+## Локальная проверка
+
+Требуются Node.js 22+ и архивный Base RPC. URL передаётся только локально через
+`BASE_RPC_URL` и не сохраняется в Git.
+
+```text
+npm ci
+npm run compile
+npm run test:chain
+npm test
+npm run test:fork:p99
+npm run test:fork:negative
+```
 
 ## Границы проектов
 
@@ -32,6 +47,8 @@ USDC → ICHI WETH/USDC Vault deposit → withdraw → DEX sale → USDC
   атомарность, архитектура и риски раскрытия стратегии.
 - [`docs/experiments.md`](docs/experiments.md) — последовательность fork, shadow и
   canary, измерения и критерии продолжения.
+- [`docs/e2-fork-results.md`](docs/e2-fork-results.md) — точный fork PnL, gas,
+  balance invariants, trace allowlist и незакрытые ограничения E2.
 - [`docs/decisions/0001-separate-repository.md`](docs/decisions/0001-separate-repository.md)
   — почему проект отделён от CEX–DEX бота.
 - [`docs/decisions/0002-restricted-executor.md`](docs/decisions/0002-restricted-executor.md)

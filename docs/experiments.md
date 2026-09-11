@@ -17,11 +17,11 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 |---|---|---|---|
 | E0 | Разделять ли CEX–DEX и DEX–DEX runtime? | Завершён | ADR 0001 |
 | E1 | Может ли продажа обратно в Hydrex быть прибыльной? | Аналитически завершён | `system-design.md` |
-| E2 | Проходит ли полный атомарный цикл на историческом Base state? | Запланирован | fork traces и точный balance delta |
+| E2 | Проходит ли полный атомарный цикл на историческом Base state? | Функционально подтверждён, gate открыт | [`e2-fork-results.md`](e2-fork-results.md) |
 | E2b | Окупает ли бесплатный Morpho flash loan свою сложность? | Заблокирован E2 | owned-capital против flash-callback traces |
 | E3 | Когда split Pancake/Aerodrome/Hydrex улучшает single-Pancake? | Запланирован | exact quote surface и subset comparison |
 | E4 | Укладываются ли detect/simulate/submit в Flashblock? | Запланирован | shadow latency/capture distribution |
-| E5 | Выполняются ли contract safety invariants? | Заблокирован реализацией | tests, static review, независимый review |
+| E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
 
 ## E1: исходный Hydrex как выход
@@ -38,6 +38,11 @@ pool. Текущие quote snapshots этого не показывают; пе�
 реализует.
 
 ## E2: атомарный Base fork
+
+Текущий воспроизводимый результат, exact PnL, gas, trace allowlist и ограничения
+зафиксированы в [`e2-fork-results.md`](e2-fork-results.md). Gate остаётся
+открытым из-за отставания EDR от актуальных Base execution rules, незавершённого
+fuzz и отсутствия независимого review.
 
 ### Цель
 

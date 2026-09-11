@@ -1,0 +1,51 @@
+{
+  "name": "atomic-arbitrage",
+  "version": "1.0.0",
+  "description": "Restricted private Base ICHI-to-Pancake atomic arbitrage prototype.",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js --network baseFork",
+    "compile": "hardhat compile",
+    "lint": "solhint --max-warnings 0 'contracts/**/*.sol'",
+    "test:chain": "hardhat test mocha test/AtomicIchiPancakeExecutor.chain.js --network hardhatOp",
+    "test:fork": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js --network baseFork",
+    "test:fork:p99": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js --network baseForkP99",
+    "test:fork:negative": "hardhat test mocha test/AtomicIchiPancakeExecutor.negative-fork.js --network baseForkNegative"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cvvcvccvvcvc/atomic-arbitrage.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bugs": {
+    "url": "https://github.com/cvvcvccvvcvc/atomic-arbitrage/issues"
+  },
+  "homepage": "https://github.com/cvvcvccvvcvc/atomic-arbitrage#readme",
+  "private": true,
+  "devDependencies": {
+    "@nomicfoundation/hardhat-ethers": "4.0.15",
+    "@nomicfoundation/hardhat-ethers-chai-matchers": "3.0.11",
+    "@nomicfoundation/hardhat-mocha": "3.1.0",
+    "@nomicfoundation/hardhat-network-helpers": "3.0.11",
+    "chai": "6.2.2",
+    "ethers": "6.17.0",
+    "hardhat": "3.16.0",
+    "mocha": "11.7.5",
+    "solhint": "6.2.4"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "5.6.1"
+  },
+  "overrides": {
+    "diff": "9.0.0",
+    "serialize-javascript": "7.1.1"
+  }
+}

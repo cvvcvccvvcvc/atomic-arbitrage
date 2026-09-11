@@ -323,6 +323,13 @@ reason. Изменение calldata после успешной симуляци
 
 ### Restricted executor
 
+E2 реализует минимальный вариант `AtomicIchiPancakeExecutor`: chain id, Vault,
+tokens, Hydrex source pool, Pancake router и Pancake pool заданы в bytecode, а
+constructor принимает только owner и operator. Он продаёт весь полученный WETH
+через один Pancake route и требует точного восстановления исходных WETH/share
+balances. Split-параметры появятся только после прохождения E3 и новой версии
+контракта.
+
 Концептуальный typed input:
 
 ```text
