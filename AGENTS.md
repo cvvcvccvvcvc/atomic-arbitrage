@@ -27,6 +27,9 @@ approved.
   receipt or replacement is reconciled.
 - Private submission reduces pre-inclusion leakage; it does not keep the strategy
   secret after inclusion.
+- The baseline strategy must not swap in the source Hydrex pool before Vault
+  pricing. Any oracle/valuation manipulation is a separate design requiring an
+  explicit decision and adversarial review.
 
 ## Repository boundaries
 

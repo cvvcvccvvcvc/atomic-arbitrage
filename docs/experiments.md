@@ -87,7 +87,8 @@ Flash-вариант принимается только если сохраня
 ### Данные
 
 Для каждого общего `Q` WETH собрать exact sequential quotes из одного block
-state после моделируемого Vault withdraw:
+state после моделируемого Vault withdraw. Source-pool swap до deposit в этот
+эксперимент не входит:
 
 - Pancake only;
 - Aerodrome only;
