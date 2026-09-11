@@ -1,0 +1,415 @@
+# Атомарный ICHI DEX–DEX арбитраж
+
+## Статус и вывод
+
+Первый кандидат — ICHI WETH/USDC Vault `0x0C9b…26c6` на Base. Операция покупает
+WETH через `USDC deposit → immediate withdraw`, затем продаёт WETH в одном или
+нескольких on-chain пулах и возвращает USDC. Вся последовательность должна быть
+одной EVM-транзакцией с абсолютной проверкой итогового баланса.
+
+Базовый маршрут использует только PancakeSwap V3 WETH/USDC 0,01%. Aerodrome
+0,008% и исходный Hydrex добавляются в модель как кандидаты, но не в первую
+реализацию: дополнительный venue оправдан только доказанным приростом после gas
+и минимального route increment. Исторические данные показывают экономический
+потенциал, но production пока не одобрен. Нужны full-transaction fork simulation
+и shadow на Base Flashblocks.
+
+| Компонент | Адрес / параметр на 11.09.2026 |
+|---|---|
+| ICHI Vault | `0x0C9be6dF4e114D5Cb04Cbb934172Be1FcC5526c6` |
+| Hydrex Integral WETH/USDC | `0x82dbe18346a8656dBB5E76F74bf3AE279cC16B29` |
+| Pancake V3 WETH/USDC 0,01% | `0x72AB388E2E2F6FaceF59E3C3FA2C4E29011c2D38` |
+| Aerodrome Slipstream WETH/USDC 0,008% | `0x4e392fbfe4d0557c82d2f97f02ec39daa31516dd` |
+| Deposit token | native USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
+| Paired token | WETH `0x4200000000000000000000000000000000000006` |
+
+## Механика покупки через Vault
+
+Верифицированный ICHI-контракт принимает USDC в `deposit(0, D, receiver)`, сразу
+выпускает shares и позволяет передать эти shares в `withdraw` без cooldown.^1
+Обе функции имеют `nonReentrant`, но последовательные вызовы из родительского
+executor допустимы: guard завершается вместе с первым внешним вызовом до начала
+второго. Solidity revert откатывает все state changes текущей транзакции.^2
+
+Для USDC-only deposit цена нового депозита непосредственно не участвует в
+числителе minted shares: контракт начинает с `shares = deposit1`. Существующие
+активы Vault он оценивает в USDC через максимальную из spot, основного TWAP и
+auxiliary TWAP. Именно эта pool valuation определяет, какую долю существующего
+WETH получит новый депозит.^1
+
+Пусть до сделки:
+
+- `X` — весь WETH Vault;
+- `Y` — весь USDC Vault;
+- `S` — total supply shares;
+- `Pᵥ = max(Pspot, Ptwap, Paux)` — USDC за WETH;
+- `V = PᵥX + Y` — оценка Vault;
+- `D` — внесённый USDC.
+
+Без округления minted shares равны:
+
+```text
+z = D × S / V
+```
+
+После депозита доля немедленного withdraw:
+
+```text
+f = z / (S + z) = D / (V + D)
+```
+
+Withdraw возвращает приблизительно:
+
+```text
+q = fX WETH
+u = f(Y + D) USDC
+```
+
+Чистый USDC, потраченный на WETH:
+
+```text
+C = D − u = fPᵥX = Pᵥq
+```
+
+Следовательно, пропорциональный `deposit → withdraw` экономически покупает WETH
+по ICHI pool valuation `Pᵥ`. Реальный контракт дополнительно содержит LP
+позиции, integer rounding, fee sync и минимальный остаток shares. Production
+решение обязано брать `q` и `u` из полного `eth_call`, а не из этой формулы.
+
+Deposit не совершает swap и не сдвигает Hydrex tick. Withdraw сжигает часть LP
+ликвидности и также не меняет цену, но уменьшает доступную ликвидность вокруг
+текущего tick. Это важно для последующей продажи обратно в Hydrex: котировка
+должна вычисляться после withdraw в том же simulated state.
+
+## Можно ли продать обратно в Hydrex
+
+Для этого USDC-deposit `Pᵥ ≥ Pspot` по определению. Инфинитезимальный Hydrex
+выход до price impact не превышает `q × Pspot`; после pool fee и price impact он
+строго меньше. Поэтому:
+
+```text
+HydrexOut(q) < q × Pspot ≤ q × Pᵥ = C
+```
+
+Продажа **всего** полученного WETH обратно в исходный Hydrex не может быть
+прибыльной. При `Pᵥ = Pspot` теряются fee и slippage; при TWAP выше spot WETH был
+куплен через Vault ещё дороже. Снижение ликвидности после withdraw ухудшает этот
+маршрут дополнительно.
+
+Частичная продажа в Hydrex теоретически может входить в глобально оптимальный
+split. Покупочная цена уже понесена и одинакова для всего `q`; при распределении
+важно максимизировать общий USDC-выход. Если крупная продажа настолько продавит
+Pancake и Aerodrome, что следующая единица WETH получит в Hydrex больше USDC
+после всех fees, часть объёма следует направить в Hydrex. Этот Hydrex-leg останется
+убыточным сам по себе, но может быть менее плохим, чем ещё более глубокое
+продавливание другого пула.
+
+На измеренных размерах это условие не выполнялось. Pancake оставался лучше
+начальной net-цены Hydrex даже для 10 ETH, тогда как весь WETH Vault составлял
+около 4–6 ETH, а ожидаемый выход при депозите $2k–$10k — значительно меньше.
+Поэтому первая версия не должна реализовывать Hydrex exit.
+
+## Оптимальное распределение продажи
+
+Пусть executor получил `Q` WETH, а `gᵢ(x)` — точный USDC output пула `i` при
+продаже `x` WETH после его fee и price impact. Задача:
+
+```text
+maximize  Σ gᵢ(xᵢ) − variableGas(active routes)
+subject to Σ xᵢ = Q
+           xᵢ ≥ 0
+```
+
+Без fixed cost это стандартная выпуклая задача оптимального CFMM-routing.^3 Для
+каждого используемого пула в оптимуме совпадает предельный net output:
+
+```text
+g₁′(x₁) = g₂′(x₂) = … = λ
+```
+
+Это точная версия интуиции «не продавить один пул сильнее остальных». Нужно
+выравнивать не отображаемые spot-цены, а **предельные исполнимые цены после
+fee**. Fee создаёт no-trade band, поэтому итоговые spot-цены могут различаться и
+при оптимальном результате.
+
+Если после нашей транзакции другой on-chain арбитражёр может купить WETH в
+продавленном нами пуле и тут же продать в другом доступном нам пуле с положительным
+net PnL, это сильный признак, что наш split оставил деньги. Правильный optimizer
+должен был перенести часть объёма во второй пул. Но последующий арбитраж не всегда
+означает ошибку:
+
+- он мог использовать CEX, другую сеть или маршрут, недоступный атомарной сделке;
+- цена могла измениться после нашего включения;
+- его прибыль могла появиться только после следующей внешней сделки;
+- различие внутри fees и gas является нормальным no-trade region.
+
+При fixed gas за дополнительный router задача становится задачей выбора subset
+пулов плюс split внутри subset.^3 Для трёх разрешённых venues достаточно
+проверять ограниченный набор:
+
+```text
+{Pancake}
+{Aerodrome}
+{Hydrex}
+{Pancake, Aerodrome}
+{Pancake, Hydrex}
+{Aerodrome, Hydrex}
+{Pancake, Aerodrome, Hydrex}
+```
+
+Новый subset принимается только если его точный net PnL превосходит лучший
+более простой вариант на `multi_route_increment_usdc`. Это покрывает
+дополнительный gas, риск второго router и ошибку котировки. Начальный increment
+следует измерить; $0,05 — разумная стартовая гипотеза, а не вечная константа.
+
+### Концентрированная ликвидность
+
+Pancake V3, Aerodrome Slipstream и Hydrex Integral используют концентрированную
+ликвидность. Quote curve является кусочно-гладкой: при пересечении tick меняется
+активная liquidity. Одних `slot0`, spot и текущей liquidity недостаточно для
+точного крупного split; нужны tick bitmap/liquidity net или официальные quoter
+вызовы. Математика V3 описана в whitepaper Uniswap.^4
+
+Первая shadow-версия может проверить небольшую сетку split через параллельный
+RPC batch. Для latency-критичного runtime предпочтителен локальный tick cache и
+детерминированный solver:
+
+1. получить `Q(D)` полным Vault simulation для каждого candidate deposit;
+2. найти лучший single-pool quote;
+3. для каждого дополнительного разрешённого pool оценить marginal output;
+4. бинарным поиском найти split, где marginal outputs сравнялись;
+5. выполнить один полный `eth_call` выбранного executor calldata;
+6. сравнить exact PnL с простым маршрутом и route increment.
+
+Пока размеры малы и Pancake заметно глубже, фиксированная сетка депозитов
+`$2k/$3k/$5k` и single-Pancake route дают более ценный и безопасный прототип,
+чем ранняя реализация универсального smart-order-router.
+
+## Полный PnL и размер депозита
+
+Для candidate deposit `D` полный simulator возвращает `q(D)` WETH и `u(D)`
+USDC после withdraw. Для выбранного split:
+
+```text
+PnL(D, x) = u(D) + Σ gᵢ(xᵢ) − D − gasUSD
+```
+
+Production planner максимизирует не discrepancy и не сумму WETH, а этот PnL с
+ограничениями:
+
+- `PnL ≥ minExpectedProfit`;
+- точный output взят из одного pending-state;
+- сумма route amounts равна фактически полученному WETH;
+- deposit не превышает vault limit и capital allocation;
+- price impact и gas не превышают аварийные caps;
+- нет unresolved предыдущей транзакции.
+
+Deposit ratio полезен для наблюдений и дешёвого предварительного фильтра, но не
+должен быть жёстким верхним gate. Если exact PnL положителен при высоком ratio,
+сделка всё равно экономически допустима. После каждого исполнения Vault inventory
+изменяется, поэтому planner обязан заново симулировать следующую сделку.
+
+Историческая spot-модель 10.09.2026 получила для Pancake p99 gross edge 5,68
+bps и максимум 9,51 bps. При $0,20 минимального PnL, $0,02 gas и 1 bps отдельного
+slippage allowance модельный порог составил 6,04 bps для $2k, 4,74 bps для $3k
+и 3,70 bps для $5k. Это верхняя граница: exact-size shadow может существенно
+уменьшить число возможностей.^5
+
+### Собственный капитал и flash loan
+
+Atomicity позволяет взять USDC только на время транзакции. Morpho Blue реализует
+fee-free flash loan: контракт переводит запрошенный token, вызывает callback и
+забирает обратно ровно `assets`, без premium.^11 Официальный Base deployment
+Morpho `0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb` на block `51167090` держал
+около 213,8 млн USDC. Это намного больше исследуемых $2k–$10k.
+
+При Morpho funding формула PnL не меняется: `D` должен быть возвращён внутри той
+же транзакции, прибыль остаётся после возврата. Добавляются callback gas и
+контрактный риск. Практический рабочий капитал уменьшается до ETH для gas и
+небольшого операционного резерва.
+
+Первая версия всё равно использует USDC оператора. Она проще: нет flash callback,
+внешней ликвидности и отдельной callback state machine. После успешного E2 нужно
+сравнить две полные fork traces. Morpho включается только если экономия стоимости
+капитала превышает incremental gas и дополнительный риск.
+
+Flash loan не создаёт конкурентного преимущества: тот же бесплатный капитал
+доступен другим searchers. Напротив, он снижает барьер копирования стратегии.
+Операционным преимуществом остаются наблюдение pending-state, скорость,
+безошибочное sizing и private submission.
+
+## Архитектура
+
+```mermaid
+flowchart LR
+    F[Base Flashblocks WSS] --> W[State watcher]
+    W --> Q[Vault and DEX quote service]
+    Q --> P[Pure opportunity planner]
+    P --> S[Full transaction eth_call]
+    S -->|profitable| G[Durable action guard]
+    G --> B[Signer and private submitter]
+    B --> E[Restricted executor]
+    E --> V[ICHI Vault]
+    E --> D[Pancake / allowed DEX]
+    B --> R[Receipt reconciler]
+    R --> O[Journal and metrics]
+    S --> O
+```
+
+### State watcher
+
+Watcher подписывается на Flashblocks/pending headers и отслеживает изменения
+Hydrex, ICHI valuation inputs, Vault totals, Pancake и разрешённых альтернатив.
+Base публикует preconfirmation-state приблизительно каждые 200 ms внутри
+двухсекундного canonical block.^6 REST polling остаётся fallback для диагностики,
+но не основным hot path.
+
+### Quote service
+
+Quote service принадлежит chain adapter. Он собирает один согласованный snapshot
+и предоставляет:
+
+- точный `deposit → withdraw` result для candidate `D`;
+- exact-output curves разрешённых pools;
+- gas estimate полного route;
+- block/flashblock identity и observation time.
+
+Результат с разными block identities недействителен. Ошибка pool/quoter не
+становится частичным успехом: planner может оценить subset без этого venue только
+если такой subset явно разрешён и полностью котирован.
+
+### Opportunity planner
+
+Planner является чистой функцией. Он выбирает deposit, venue subset, split,
+`minProfit`, gas cap и deadline. Он не выполняет RPC, не подписывает и не
+отправляет транзакции. Все суммы на границе хранятся в integer base units.
+
+### Full-transaction simulator
+
+После дешёвого фильтра один `eth_call` исполняет тот же executor calldata, который
+может быть отправлен. Это важнее отдельных `deposit`, `withdraw` и quoter calls:
+симуляция видит minted shares, сожжённую Hydrex liquidity, порядок нескольких
+swaps, allowance и финальный balance invariant в одном состоянии.
+
+Simulator возвращает итоговый USDC, WETH/shares dust, gas estimate и revert
+reason. Изменение calldata после успешной симуляции требует новой симуляции.
+
+### Restricted executor
+
+Концептуальный typed input:
+
+```text
+amountInUSDC
+minimumProfitUSDC
+deadline
+route amounts for explicitly supported pools
+```
+
+Executor:
+
+1. запоминает собственные исходные USDC, WETH и Vault-share balances;
+2. получает ровно `amountInUSDC` от оператора;
+3. даёт Vault точный allowance и вызывает deposit;
+4. withdraw всех minted shares на себя;
+5. продаёт весь WETH по явному split через фиксированные routers/pools;
+6. требует, чтобы WETH/share balances вернулись к исходным значениям в пределах
+   явно разрешённого rounding dust;
+7. требует `finalBalance ≥ startBalance + amountInUSDC + minimumProfitUSDC`;
+8. возвращает результат оператору, не трогая существовавший до вызова dust.
+
+Gas оплачивается отдельно в ETH и не входит в USDC balance контракта. Поэтому
+planner устанавливает on-chain surplus не ниже `minimumNetProfitUSDC +
+conservativeGasBudgetUSDC` и одновременно ограничивает transaction `maxFee`.
+
+Первая версия не принимает arbitrary calldata, token path, router, Vault,
+recipient или callback target. Она не upgradeable и не использует `delegatecall`.
+Allowances выдаются на точную сумму фиксированным контрактам; расширение venue
+требует нового review. Emergency pause блокирует новые executions. Rescue не
+может выполняться в середине незавершённой операции и должен быть прозрачно
+ограничен владельцем.
+
+### Submission и reconciliation
+
+Успешный `eth_call` не гарантирует включение в то же состояние. Транзакция
+отправляется сразу через проверенный private/preconfirmation путь. On-chain
+`minimumProfitUSDC` защищает основной капитал от stale state; gas не защищён.
+
+Перед отправкой durable guard сохраняет chain id, sender, nonce, calldata hash,
+amount и expected block. Неизвестный receipt, replacement или restart блокируют
+следующую capital action до reconciliation. Нельзя автоматически очищать guard
+по timeout.
+
+## Отказы и границы атомарности
+
+| Событие | Результат | Обязательная реакция |
+|---|---|---|
+| Vault deposit/withdraw revert | вся транзакция откатывается | записать reason, не повторять без нового state |
+| DEX slippage или `minProfit` не выполнен | откат, расход gas | учесть в failed-gas budget и latency metrics |
+| Router/pool вернул неожиданный token amount | откат final invariant | остановить route до review |
+| Транзакция pending/receipt неизвестен | капитал может быть в полёте | guard блокирует новый execution |
+| RPC расходится по block identity | quote недействителен | отбросить snapshot |
+| Contract paused | новые сделки невозможны | только диагностика/reconciliation |
+| Private endpoint недоступен | strategy leak/latency меняются | fail closed, если public fallback не разрешён явно |
+
+Atomicity защищает от частичного on-chain результата, но не от contract bug,
+ошибочного токена, злонамеренного router, потраченного gas, утечки private key или
+неверного ownership. Fork и canary обязательны.
+
+## Видимость и копирование стратегии
+
+Private submission скрывает calldata от публичного mempool до включения и
+снижает риск sandwich/copy в текущем состоянии. Alchemy документирует private
+MEV-protected routing для Base.^7 Sequencer и RPC provider всё равно видят
+запрос, а после включения calldata, адреса и transfers навсегда публичны.
+
+Следствия:
+
+- повтор той же транзакции после нашей обычно уже невыгоден: Vault inventory и
+  DEX price изменены, а чужой `minProfit` должен вызвать revert;
+- наблюдатель может понять стратегию и конкурировать за следующие состояния;
+- неверифицированный bytecode, proxy или новый контракт на каждую сделку не дают
+  устойчивой секретности и увеличивают риск;
+- off-chain размер, фильтры и timing остаются приватным преимуществом, но их
+  можно частично восстановить по серии сделок;
+- shadow `eth_call` не оставляет on-chain следа, хотя виден RPC provider.
+
+Поэтому prototype можно развивать без production deployment. Решение о запуске
+должно учитывать ожидаемую прибыль после конкуренции, а не только техническую
+атомарность. Для production предпочтительны собственный или доверенный private
+RPC, минимальное время между simulation и submit и отсутствие публичных
+предварительных транзакций approval/configuration непосредственно перед сделкой.
+
+## Открытые решения
+
+1. Подтверждает ли full-transaction fork реальный PnL исторической spot-модели?
+2. Как часто exact $2k/$3k/$5k opportunities сохраняются хотя бы один следующий
+   Flashblock?
+3. Каков реальный failed-gas budget при конкуренции?
+4. Улучшает ли Aerodrome или Hydrex результат хотя бы на route increment после
+   gas? До положительного ответа executor остаётся single-Pancake.
+5. Даёт ли Alchemy private submission требуемую скорость preconfirmation с
+   production-хоста?
+6. При каком объёме публичная история сделок привлекает конкурента и меняет
+   capture rate?
+7. Нужен ли общий Capital Manager или отдельный жёсткий wallet cap достаточно
+   безопасен для canary?
+8. Окупает ли fee-free Morpho flash loan дополнительный callback gas и риск после
+   доказательства owned-capital executor?
+
+Ответы получает последовательность экспериментов в
+[`experiments.md`](experiments.md). Ни один открытый вопрос не разрешается
+оптимистичным default для production.
+
+## Sources
+
+1. ICHI, [verified ICHIVault source on Base Blockscout](https://base.blockscout.com/address/0x0C9be6dF4e114D5Cb04Cbb934172Be1FcC5526c6?tab=contract); ICHI, [How ICHI Works](https://docs.ichi.org/home/how-ichi-works). Contract and mechanics accessed 11 September 2026.
+2. Solidity, [Error handling: assert, require, revert and exceptions](https://docs.soliditylang.org/en/latest/control-structures.html#error-handling-assert-require-revert-and-exceptions). Accessed 11 September 2026.
+3. Guillermo Angeris, Alex Evans, Tarun Chitra, [“Optimal Routing for Constant Function Market Makers”](https://arxiv.org/abs/2204.05238), 2022.
+4. Hayden Adams et al., [“Uniswap v3 Core” whitepaper](https://app.uniswap.org/whitepaper-v3.pdf), 2021; Uniswap Labs, [Smart Order Router](https://github.com/Uniswap/smart-order-router).
+5. Local reproducible evidence: `../research/docs/vaults/base-weth-usdc-exit-routes-20260911.md` and ignored artifact `../research/artifacts/weth_usdc_dex_exit_2026-09-10.json`, generated 11 September 2026.
+6. Base, [Flashblocks overview](https://docs.base.org/base-chain/api-reference/flashblocks-api/flashblocks-api-overview) and [preconfirmation transaction submission](https://docs.base.org/base-chain/api-reference/ethereum-json-rpc-api/eth_sendRawTransaction). Accessed 11 September 2026.
+7. Alchemy, [MEV Protection](https://www.alchemy.com/docs/reference/mev-protection) and [Base Flashblocks quickstart](https://www.alchemy.com/docs/reference/base-flashblocks-api-quickstart). Accessed 11 September 2026.
+8. PancakeSwap, [PancakeSwap v3 addresses](https://developer.pancakeswap.finance/contracts/v3/addresses) and [Pancake v3 contracts](https://github.com/pancakeswap/pancake-v3-contracts). Accessed 11 September 2026.
+9. Aerodrome Finance, [Slipstream concentrated-liquidity contracts](https://github.com/aerodrome-finance/slipstream). Accessed 11 September 2026.
+10. GeckoTerminal, [Pancake WETH/USDC 0.01% pool](https://www.geckoterminal.com/base/pools/0x72ab388e2e2f6facef59e3c3fa2c4e29011c2d38) and [Aerodrome WETH/USDC 0.008% pool](https://www.geckoterminal.com/base/pools/0x4e392fbfe4d0557c82d2f97f02ec39daa31516dd). Mutable third-party liquidity and volume snapshots accessed 11 September 2026.
+11. Morpho Association, [Morpho Blue core repository and fee-free flash-loan implementation](https://github.com/morpho-org/morpho-blue), and [official Base deployment records](https://github.com/morpho-org/morpho-blue-deployment/tree/main/broadcast/DeployMorpho.sol/8453). Source and live USDC balance accessed 11 September 2026.

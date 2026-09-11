@@ -1,0 +1,199 @@
+# Эксперименты и ворота запуска
+
+## Правило доказательств
+
+Исследовательские collectors, модели и generated outputs принадлежат соседнему
+`research`. Этот репозиторий хранит гипотезу, контракт эксперимента, решение и
+последовательность ворот. Артефакт эксперимента обязан содержать период, block
+range, chain id, адреса, RPC class без ключа, параметры, версию модели,
+успехи/ошибки и ограничения.
+
+Успешный unit test или один прибыльный `eth_call` не разрешает следующий
+капитальный этап. Каждый gate закрывается отдельным документированным решением.
+
+## Реестр
+
+| ID | Вопрос | Статус | Выход |
+|---|---|---|---|
+| E0 | Разделять ли CEX–DEX и DEX–DEX runtime? | Завершён | ADR 0001 |
+| E1 | Может ли продажа обратно в Hydrex быть прибыльной? | Аналитически завершён | `system-design.md` |
+| E2 | Проходит ли полный атомарный цикл на историческом Base state? | Запланирован | fork traces и точный balance delta |
+| E2b | Окупает ли бесплатный Morpho flash loan свою сложность? | Заблокирован E2 | owned-capital против flash-callback traces |
+| E3 | Когда split Pancake/Aerodrome/Hydrex улучшает single-Pancake? | Запланирован | exact quote surface и subset comparison |
+| E4 | Укладываются ли detect/simulate/submit в Flashblock? | Запланирован | shadow latency/capture distribution |
+| E5 | Выполняются ли contract safety invariants? | Заблокирован реализацией | tests, static review, независимый review |
+| E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
+
+## E1: исходный Hydrex как выход
+
+Гипотеза «купить через Vault и продать обратно в тот же Hydrex» отвергнута для
+полного объёма. При USDC deposit стоимость существующего Vault использует
+`Pᵥ = max(spot, TWAP, aux TWAP)`. Полученный WETH экономически стоит `Pᵥ`, а
+Hydrex платит не больше spot минус fee и impact. Отдельный Hydrex-leg всегда
+отрицателен.
+
+Hydrex сохраняется только как candidate venue глобального split: при очень
+большом объёме он может дать лучшую предельную цену, чем уже продавленный другой
+pool. Текущие quote snapshots этого не показывают; первая версия route его не
+реализует.
+
+## E2: атомарный Base fork
+
+### Цель
+
+Доказать на реальном историческом state, что одна транзакция корректно выполняет
+USDC transfer, ICHI deposit, immediate withdraw, WETH sale и final-balance check.
+
+### Сценарии
+
+- исторический блок с максимальным модельным edge;
+- блок около p99 edge;
+- отрицательное состояние;
+- state, где между quote и execution меняется Pancake tick;
+- deposit на $2k, $3k и $5k;
+- `minProfit` ровно ниже и ровно выше фактического результата;
+- insufficient allowance/balance, paused executor, неверный deadline;
+- минимальный остаток Vault shares и integer rounding boundary.
+
+### Обязательные проверки
+
+- successful case возвращает исходный USDC плюс прибыль;
+- у executor нет material WETH или Vault shares;
+- high `minProfit` полностью откатывает Vault и DEX state;
+- неизвестный token/router/recipient невозможен по интерфейсу;
+- trace содержит только ожидаемые contracts;
+- measured gas разделён на success и revert;
+- повтор в post-trade state не проходит с тем же `minProfit`.
+
+### Gate
+
+E2 проходит, если не найдено частичного состояния, exact realised PnL совпадает с
+simulator в пределах integer rounding, а максимальный success/revert gas помещён
+в заранее заданные caps. Любое необъяснимое token delta блокирует продолжение.
+
+## E2b: Morpho flash funding
+
+После успешного owned-capital E2 повторить те же блоки через официальный Morpho
+Blue deployment на Base. Проверить callback origin/state, возврат ровно взятого
+USDC, отсутствие premium, дополнительный success/revert gas и поведение при
+недостаточной Morpho token liquidity.
+
+Flash-вариант принимается только если сохраняет все balance invariants, а
+стоимость капитала оправдывает новый callback и dependency. Он не нужен для
+первого contract canary.
+
+## E3: оптимальный split
+
+### Данные
+
+Для каждого общего `Q` WETH собрать exact sequential quotes из одного block
+state после моделируемого Vault withdraw:
+
+- Pancake only;
+- Aerodrome only;
+- Hydrex only;
+- попарные split с шагом для первичной поверхности;
+- лучшие найденные splits, повторённые полным executor `eth_call`.
+
+Периоды должны включать минимум спокойный рынок, быстрый рост, быстрое падение и
+смену активного tick. Сырые quotes и block identities сохраняются в ignored
+artifact; документ решения содержит только агрегаты и воспроизводимый manifest.
+
+### Метрики
+
+- `net_output_usdc` и `net_pnl_usdc`;
+- marginal output около выбранного split;
+- дополнительный gas каждого venue;
+- improvement против single-Pancake;
+- доля состояний выше $0,01/$0,05/$0,10 improvement;
+- ошибка локального solver против полного `eth_call`;
+- время расчёта p50/p95/p99.
+
+### Gate
+
+Новый venue добавляется в executor только если он улучшает exact PnL минимум на
+утверждённый route increment в достаточной доле реальных возможностей и не
+ломает latency budget. Отдельный прибыльный snapshot недостаточен. До этого
+single-Pancake остаётся единственным production candidate.
+
+## E4: Flashblocks shadow
+
+### Поток
+
+Shadow подписывается на Base Flashblocks WSS, на каждом релевантном изменении
+считает дешёвый signal, затем полный executor `eth_call` для candidate sizes.
+Транзакции не подписываются и не отправляются.
+
+### Метрики
+
+- `state_seen_at`, `filter_finished_at`, `eth_call_finished_at`;
+- network, node execution и planner latency отдельно;
+- размер и exact expected PnL;
+- сколько следующих Flashblocks opportunity оставалась положительной;
+- результат на следующем sealed canonical block;
+- false positives дешёвого фильтра;
+- theoretical capture при submit budgets 100/200/400/800 ms;
+- expected revert gas при каждом budget;
+- изменение opportunity distribution после моделируемой собственной сделки.
+
+### Период
+
+Минимум 72 непрерывных часа; предпочтительно семь дней с разными режимами
+волатильности. RPC outage и пропуски явно исключаются из denominator, а не
+считаются отсутствием возможностей.
+
+### Gate
+
+Продолжение возможно, если exact-size opportunities дают положительный ожидаемый
+net PnL после conservative gas, достаточная доля живёт дольше measured
+simulate-to-preconfirmation latency, а forecast failed-gas не уничтожает прибыль.
+
+## E5: безопасность
+
+До canary нужны:
+
+- тесты каждого final-balance и access-control invariant;
+- fork-тесты всех разрешённых contract addresses и token orientation;
+- fuzz границ amount, decimals, rounding, split sum и deadline;
+- reentrancy/callback review каждого router path;
+- проверка allowance и rescue;
+- static analyzer без необъяснимых high findings;
+- независимый ручной review contract diff;
+- rehearsal deploy/pause/ownership transfer/monitoring без капитала.
+
+Executor остаётся non-upgradeable. Любое изменение адресов или новый venue —
+новая версия и повтор E2/E5, а не скрытая конфигурационная замена.
+
+## E6: canary
+
+Canary начинается только после E2–E5 и отдельного решения о production. Первый
+capital cap — $2 000, но каждая сделка должна иметь положительный on-chain
+`minProfit`; cap не означает обязательную торговлю.
+
+Первые сделки выполняются по одной. Следующая разрешается после receipt,
+сверки balances и очистки durable action guard. Наблюдаются:
+
+- expected и realised PnL;
+- success/revert gas;
+- simulate-to-submit и submit-to-preconfirmation;
+- WETH/shares/dust;
+- изменение Vault inventory и deposit ratio;
+- последующий DEX-arbitrage и признаки конкурента;
+- повторяемость opportunity после публичного раскрытия первой сделки.
+
+Переход к $3k–$5k требует положительного cumulative net PnL и отсутствия
+необъяснимых deltas. Рост капитала не выполняется только потому, что контракт не
+ревертился.
+
+## Артефакты research
+
+Тема эксперимента зарегистрирована в
+`../research/docs/experiments/base-weth-usdc-atomic-routing.md`. Generated runs:
+
+```text
+../research/artifacts/experiments/base-weth-usdc-atomic/<run-id>/
+```
+
+Каждый завершённый run содержит `README.md`, `manifest.json`, нормализованные
+данные, summary и при необходимости traces. Секреты, raw RPC URLs, private
+submission payloads и ключи в artifact не сохраняются.
