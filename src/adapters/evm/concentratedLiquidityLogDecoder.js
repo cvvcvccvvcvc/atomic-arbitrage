@@ -3,8 +3,10 @@ import { Interface } from "ethers";
 const POOL_EVENTS = new Interface([
   "event Mint(address sender, address indexed owner, int24 indexed tickLower, int24 indexed tickUpper, uint128 amount, uint256 amount0, uint256 amount1)",
   "event Burn(address indexed owner, int24 indexed tickLower, int24 indexed tickUpper, uint128 amount, uint256 amount0, uint256 amount1)",
+  "event Burn(address indexed owner, int24 indexed tickLower, int24 indexed tickUpper, uint128 amount, uint256 amount0, uint256 amount1, uint24 pluginFee)",
   "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick)",
   "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint128 protocolFeesToken0, uint128 protocolFeesToken1)",
+  "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 overrideFee, uint24 pluginFee)",
 ]);
 
 export function decodeConcentratedLiquidityLog(log) {
@@ -35,6 +37,7 @@ export function decodeConcentratedLiquidityLog(log) {
       tickLower: Number(parsed.args.tickLower),
       tickUpper: Number(parsed.args.tickUpper),
       liquidity: BigInt(parsed.args.amount),
+      owner: parsed.args.owner,
       ...order,
     };
   }

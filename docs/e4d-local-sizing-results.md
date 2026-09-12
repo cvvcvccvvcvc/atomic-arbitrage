@@ -17,6 +17,15 @@ fork; транзакции, deploy и подписи в публичную се�
 считает `withdrawUSDC + swapUSDC - depositUSDC - fixedCost` и ищет максимум на
 сетке. Результат не разрешает сделку: полный executor simulation обязателен.
 
+Read-only loader получает Vault descriptor, supply, deposit limit, totals,
+free balances, обе positions, Hydrex `globalState`, plugin и три oracle
+cumulative значения одним Multicall на фиксированном block. Hash блока
+проверяется до и после чтения. Adapter требует известные адреса, token1-only
+orientation, decimals `18/6`, периоды `1200/60`, unlocked pool и
+`communityFee = 1000`; любое изменение завершает загрузку ошибкой. Hydrex
+Integral `Swap/Burn` ABI с дополнительными fee fields добавлен в общий decoder
+и проверен реальным fork swap.
+
 ## Точность Vault
 
 На каждом блоке три размера исполнялись из одного восстановленного fork-state.
@@ -50,13 +59,20 @@ liquidity. Для другого пула или fee policy нужен отде�
 `Q(D)` тремя полными simulations. Реальное сокращение latency появится только
 после pending replica Vault/source oracle и замены трёх simulations одной.
 
+Сам полный snapshot нельзя читать после каждого сигнала на критическом пути:
+20 последовательных live-загрузок через настроенный Base RPC дали p50
+`502.432 ms`, p95 `685.526 ms`, max `979.566 ms`. В эту величину входят
+получение block identity, Multicall и повторная проверка hash. Loader подходит
+для запуска и recovery, а нормальная работа должна применять события к уже
+загруженной локальной копии.
+
 ## Следующий gate
 
 Нужно инициализировать согласованный snapshot Vault, Hydrex oracle и exit pools,
 затем обновлять его по Flashblocks events. До публикации новой версии planner:
 
-- Hydrex Integral `Swap` с дополнительными `uint24 overrideFee/pluginFee` должен
-  иметь отдельный decoder;
+- Hydrex Integral `Swap` с дополнительными `uint24 overrideFee/pluginFee` уже
+  имеет отдельный decoder;
 - изменение Vault parameters, positions или token balances инвалидирует snapshot;
 - gap, reorg, смена plugin/beacon implementation или неизвестный event вызывают
   полную перезагрузку;

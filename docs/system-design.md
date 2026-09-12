@@ -345,6 +345,13 @@ RPC. Pancake/Aerodrome adapters отвечают за ABI и fee semantics. До
 нового DEX требует доказать совпадение его swap math и сравнить локальный output
 с реальным Quoter/router; похожий интерфейс сам по себе недостаточен.
 
+Начальный ICHI snapshot загружается одним Multicall на фиксированном block:
+Vault descriptor/totals/free balances/positions, Hydrex state/plugin и оба
+TWAP. Loader проверяет block hash до и после чтения и отклоняет изменение
+ожидаемых адресов, orientation, decimals, TWAP periods или community fee.
+Измеренная live-загрузка занимает около `502 ms` p50, поэтому это путь запуска
+и recovery. В hot path уже готовая replica должна обновляться из событий.
+
 Результат с разными block identities недействителен. Ошибка pool/quoter не
 становится частичным успехом: planner может оценить subset без этого venue только
 если такой subset явно разрешён и полностью котирован.

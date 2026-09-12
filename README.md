@@ -15,8 +15,11 @@ Off-chain E3-модель локально сопровождает тики Pan
 gap, reorg и уход цены из центра tick-окна приводят к точной перезагрузке.
 E4d добавил точную integer-модель ICHI `deposit → withdraw` и логарифмический
 поиск размера; на трёх fork-состояниях результат совпал с Vault и полным
-executor до base unit. Модель пока не подключена к pending watcher: один полный
-executor simulation остаётся обязательным разрешением на сделку.
+executor до base unit. Read-only adapter загружает descriptor, balances,
+positions, Hydrex spot и оба TWAP одним Multicall и отклоняет смену адресов,
+orientation, decimals, периодов или fee policy. Модель пока не подключена к
+pending watcher: один полный executor simulation остаётся обязательным
+разрешением на сделку.
 Multi-venue контракт пока не реализован.
 Публичный deploy и движение реального капитала не разрешены. До canary нужны
 актуальный fork engine, shadow-наблюдение на Base Flashblocks, полный E5 review и

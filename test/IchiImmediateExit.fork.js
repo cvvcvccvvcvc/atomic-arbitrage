@@ -1,20 +1,15 @@
 import { expect } from "chai";
-import { JsonRpcProvider } from "ethers";
 import { network } from "hardhat";
 
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
+import { decodeConcentratedLiquidityLog } from "../src/adapters/evm/concentratedLiquidityLogDecoder.js";
+import { loadIchiVaultSnapshot } from "../src/adapters/evm/loadIchiVaultSnapshot.js";
 import { optimizeIchiToken1Deposit } from "../src/domain/ichiDepositOptimizer.js";
 import { quoteIchiToken1ImmediateExit } from "../src/domain/ichiImmediateExit.js";
 import { quoteConcentratedLiquidityExactInput } from "../src/domain/concentratedLiquidity.js";
 
 const { ethers, networkHelpers } = await network.create();
 const FORK_CASE = process.env.FORK_CASE ?? "max";
-const FORK_BLOCKS = Object.freeze({
-  max: 51_130_466,
-  p99: 51_129_509,
-  negative: 51_147_726,
-});
-const FORK_BLOCK = Number(process.env.FORK_BLOCK ?? FORK_BLOCKS[FORK_CASE]);
 
 const ADDRESSES = Object.freeze({
   vault: "0x0c9be6df4e114d5cb04cbb934172be1fcc5526c6",
@@ -23,6 +18,7 @@ const ADDRESSES = Object.freeze({
   weth: "0x4200000000000000000000000000000000000006",
   morpho: "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb",
   pancakePool: "0x72ab388e2e2f6facef59e3c3fa2c4e29011c2d38",
+  sourcePlugin: "0xf5cbff5c671379836c431ee0941feb42b1d0e0dd",
 });
 
 const ERC20_ABI = [
@@ -32,30 +28,10 @@ const ERC20_ABI = [
   "function transfer(address recipient, uint256 amount) returns (bool)",
 ];
 const VAULT_ABI = [
-  "function token0() view returns (address)",
-  "function token1() view returns (address)",
-  "function totalSupply() view returns (uint256)",
-  "function deposit1Max() view returns (uint256)",
-  "function baseLower() view returns (int24)",
-  "function baseUpper() view returns (int24)",
-  "function limitLower() view returns (int24)",
-  "function limitUpper() view returns (int24)",
-  "function twapPeriod() view returns (uint32)",
-  "function auxTwapPeriod() view returns (uint32)",
-  "function getTotalAmounts() view returns (uint256 total0, uint256 total1)",
-  "function getBasePosition() view returns (uint128 liquidity, uint256 amount0, uint256 amount1)",
-  "function getLimitPosition() view returns (uint128 liquidity, uint256 amount0, uint256 amount1)",
   "function deposit(uint256 deposit0, uint256 deposit1, address receiver) returns (uint256 shares)",
   "function withdraw(uint256 shares, address receiver) returns (uint256 amount0, uint256 amount1)",
   "event Deposit(address indexed sender, address indexed to, uint256 shares, uint256 amount0, uint256 amount1)",
   "event Withdraw(address indexed sender, address indexed to, uint256 shares, uint256 amount0, uint256 amount1)",
-];
-const ALGEBRA_POOL_ABI = [
-  "function globalState() view returns (uint160 price, int24 tick, uint16 lastFee, uint8 pluginConfig, uint16 communityFee, bool unlocked)",
-  "function plugin() view returns (address)",
-];
-const ORACLE_ABI = [
-  "function getTimepoints(uint32[] secondsAgos) view returns (int56[] tickCumulatives, uint88[] volatilityCumulatives)",
 ];
 
 const USDC = (value) => ethers.parseUnits(value, 6);
@@ -72,14 +48,6 @@ function parsedEvent(contract, receipt, eventName) {
     .find((event) => event?.name === eventName);
 }
 
-function consultTick(tickCumulatives, period) {
-  const delta = BigInt(tickCumulatives[1]) - BigInt(tickCumulatives[0]);
-  const divisor = BigInt(period);
-  let tick = delta / divisor;
-  if (delta < 0n && delta % divisor !== 0n) tick -= 1n;
-  return Number(tick);
-}
-
 function absoluteDifference(left, right) {
   return left >= right ? left - right : right - left;
 }
@@ -94,11 +62,6 @@ async function fixture() {
   const usdc = await ethers.getContractAt(ERC20_ABI, ADDRESSES.usdc, trader);
   const weth = await ethers.getContractAt(ERC20_ABI, ADDRESSES.weth, trader);
   const vault = await ethers.getContractAt(VAULT_ABI, ADDRESSES.vault, trader);
-  const sourcePool = await ethers.getContractAt(
-    ALGEBRA_POOL_ABI,
-    ADDRESSES.sourcePool,
-    trader,
-  );
   const swapActor = await ethers.deployContract("AlgebraSwapTestActor", [
     ADDRESSES.sourcePool,
   ]);
@@ -116,14 +79,23 @@ async function fixture() {
   await usdc.approve(ADDRESSES.vault, USDC("20000"));
   await weth.deposit({ value: ethers.parseEther("1") });
   await weth.approve(await swapActor.getAddress(), ethers.parseEther("1"));
-  const upstream = new JsonRpcProvider(process.env.BASE_RPC_URL, 8453, {
-    staticNetwork: true,
+  const modelSnapshot = await loadIchiVaultSnapshot({
+    provider: ethers.provider,
+    vaultAddress: ADDRESSES.vault,
+    sourcePoolAddress: ADDRESSES.sourcePool,
+    sourcePluginAddress: ADDRESSES.sourcePlugin,
+    token0Address: ADDRESSES.weth,
+    token1Address: ADDRESSES.usdc,
+    expectedTwapPeriod: 1_200,
+    expectedAuxTwapPeriod: 60,
+    blockTag: "latest",
+    quoteOrigin: trader.address,
   });
   const pancakeSnapshot = await loadConcentratedLiquiditySnapshot({
-    provider: upstream,
+    provider: ethers.provider,
     poolAddress: ADDRESSES.pancakePool,
     protocol: "pancake-v3",
-    blockTag: FORK_BLOCK,
+    blockTag: "latest",
     quoteOrigin: trader.address,
     wordRadius: 1,
   });
@@ -133,98 +105,10 @@ async function fixture() {
     usdc,
     weth,
     vault,
-    sourcePool,
     swapActor,
     executor,
     pancakeSnapshot,
-    modelSnapshot: await readModelSnapshot({
-      trader,
-      usdc,
-      weth,
-      vault,
-      sourcePool,
-    }),
-  };
-}
-
-async function readModelSnapshot({ trader, usdc, weth, vault, sourcePool }) {
-
-  const [
-    token0,
-    token1,
-    totalSupply,
-    deposit1Max,
-    baseLower,
-    baseUpper,
-    limitLower,
-    limitUpper,
-    twapPeriod,
-    auxTwapPeriod,
-    totals,
-    basePosition,
-    limitPosition,
-    globalState,
-    pluginAddress,
-    free0,
-    free1,
-  ] = await Promise.all([
-    vault.token0(),
-    vault.token1(),
-    vault.totalSupply(),
-    vault.deposit1Max(),
-    vault.baseLower(),
-    vault.baseUpper(),
-    vault.limitLower(),
-    vault.limitUpper(),
-    vault.twapPeriod(),
-    vault.auxTwapPeriod(),
-    vault.getTotalAmounts(),
-    vault.getBasePosition(),
-    vault.getLimitPosition(),
-    sourcePool.globalState(),
-    sourcePool.plugin(),
-    weth.balanceOf(ADDRESSES.vault),
-    usdc.balanceOf(ADDRESSES.vault),
-  ]);
-  expect(token0.toLowerCase()).to.equal(ADDRESSES.weth);
-  expect(token1.toLowerCase()).to.equal(ADDRESSES.usdc);
-  expect(globalState.unlocked).to.equal(true);
-
-  const oracle = await ethers.getContractAt(ORACLE_ABI, pluginAddress, trader);
-  const [twapData, auxTwapData] = await Promise.all([
-    oracle.getTimepoints([Number(twapPeriod), 0]),
-    Number(auxTwapPeriod) > 0
-      ? oracle.getTimepoints([Number(auxTwapPeriod), 0])
-      : Promise.resolve(null),
-  ]);
-  const twapTick = consultTick(twapData.tickCumulatives, Number(twapPeriod));
-  const auxTwapTick = auxTwapData
-    ? consultTick(auxTwapData.tickCumulatives, Number(auxTwapPeriod))
-    : twapTick;
-
-  return {
-      token0,
-      token1,
-      deposit1Max: BigInt(deposit1Max),
-      totalSupply: BigInt(totalSupply),
-      total0: BigInt(totals.total0),
-      total1: BigInt(totals.total1),
-      free0: BigInt(free0),
-      free1: BigInt(free1),
-      sqrtPriceX96: BigInt(globalState.price),
-      spotTick: Number(globalState.tick),
-      twapTick,
-      auxTwapTick,
-      basePosition: {
-        tickLower: Number(baseLower),
-        tickUpper: Number(baseUpper),
-        liquidity: BigInt(basePosition.liquidity),
-      },
-      limitPosition: {
-        tickLower: Number(limitLower),
-        tickUpper: Number(limitUpper),
-        liquidity: BigInt(limitPosition.liquidity),
-      },
+    modelSnapshot,
   };
 }
 
@@ -258,6 +142,18 @@ async function executeAndMeasure({ trader, vault, modelSnapshot, size }) {
 }
 
 describe("local ICHI immediate-exit model on the Base fork", function () {
+  it("loads a coherent snapshot of the reviewed Vault descriptor", async function () {
+    const { modelSnapshot } = await networkHelpers.loadFixture(fixture);
+
+    expect(modelSnapshot.chainId).to.equal(8453);
+    expect(modelSnapshot.blockHash).to.match(/^0x[0-9a-f]{64}$/);
+    expect(modelSnapshot.sourceCommunityFee).to.equal(1_000);
+    expect(modelSnapshot.twapPeriod).to.equal(1_200);
+    expect(modelSnapshot.auxTwapPeriod).to.equal(60);
+    expect(modelSnapshot.basePosition.liquidity).to.be.greaterThan(0n);
+    expect(modelSnapshot.limitPosition.liquidity).to.be.greaterThan(0n);
+  });
+
   it("bounds its candidate-selection error against real deposit and withdraw", async function () {
     const { trader, vault, modelSnapshot } =
       await networkHelpers.loadFixture(fixture);
@@ -284,12 +180,31 @@ describe("local ICHI immediate-exit model on the Base fork", function () {
   it("measures the stale-fee error after an unpoked Hydrex swap", async function () {
     const fixtureState = await networkHelpers.loadFixture(fixture);
     const { trader, vault, swapActor } = fixtureState;
-    await swapActor.swapExactInput(
-      ADDRESSES.weth,
-      ethers.parseEther("0.01"),
-      trader.address,
-    );
-    const modelSnapshot = await readModelSnapshot(fixtureState);
+    const swapReceipt = await (
+      await swapActor.swapExactInput(
+        ADDRESSES.weth,
+        ethers.parseEther("0.01"),
+        trader.address,
+      )
+    ).wait();
+    const sourceSwaps = swapReceipt.logs
+      .filter((log) => log.address.toLowerCase() === ADDRESSES.sourcePool)
+      .map(decodeConcentratedLiquidityLog)
+      .filter((event) => event?.kind === "swap");
+    expect(sourceSwaps).to.have.length(1);
+    expect(sourceSwaps[0].sqrtPriceX96).to.be.greaterThan(0n);
+    const modelSnapshot = await loadIchiVaultSnapshot({
+      provider: ethers.provider,
+      vaultAddress: ADDRESSES.vault,
+      sourcePoolAddress: ADDRESSES.sourcePool,
+      sourcePluginAddress: ADDRESSES.sourcePlugin,
+      token0Address: ADDRESSES.weth,
+      token1Address: ADDRESSES.usdc,
+      expectedTwapPeriod: 1_200,
+      expectedAuxTwapPeriod: 60,
+      blockTag: "latest",
+      quoteOrigin: trader.address,
+    });
     const metrics = await executeAndMeasure({
       trader,
       vault,

@@ -93,10 +93,11 @@ describe("concentrated-liquidity state", function () {
     ).to.throw("parent hash mismatch");
   });
 
-  it("normalizes the Aerodrome and extended Pancake Swap events", function () {
+  it("normalizes Aerodrome, Pancake and Hydrex Swap events", function () {
     const iface = new Interface([
       "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick)",
       "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint128 protocolFeesToken0, uint128 protocolFeesToken1)",
+      "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 overrideFee, uint24 pluginFee)",
     ]);
     const values = [
       "0x0000000000000000000000000000000000000001",
@@ -133,6 +134,12 @@ describe("concentrated-liquidity state", function () {
     expect(
       decode(
         "Swap(address,address,int256,int256,uint160,uint128,int24,uint128,uint128)",
+        [8n, 9n],
+      ),
+    ).to.deep.equal(expected);
+    expect(
+      decode(
+        "Swap(address,address,int256,int256,uint160,uint128,int24,uint24,uint24)",
         [8n, 9n],
       ),
     ).to.deep.equal(expected);

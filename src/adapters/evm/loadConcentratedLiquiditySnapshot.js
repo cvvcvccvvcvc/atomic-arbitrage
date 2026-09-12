@@ -1,4 +1,9 @@
-import { Contract, Interface, getAddress } from "ethers";
+import { Interface, getAddress } from "ethers";
+
+import {
+  MULTICALL3_ADDRESS,
+  readMulticall3,
+} from "./readMulticall3.js";
 
 const POOL_ABI = [
   "function token0() view returns (address)",
@@ -11,38 +16,8 @@ const POOL_ABI = [
   "function ticks(int24 tick) view returns (uint128 liquidityGross, int128 liquidityNet)",
 ];
 const TOKEN_ABI = ["function decimals() view returns (uint8)"];
-const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11";
-const MULTICALL3_ABI = [
-  "function aggregate3((address target, bool allowFailure, bytes callData)[] calls) payable returns ((bool success, bytes returnData)[] returnData)",
-];
 const poolInterface = new Interface(POOL_ABI);
 const tokenInterface = new Interface(TOKEN_ABI);
-
-async function readBatch(provider, requests, blockTag, from, multicallAddress) {
-  const multicall = new Contract(multicallAddress, MULTICALL3_ABI, provider);
-  const calls = requests.map((request) => ({
-    target: request.target,
-    allowFailure: false,
-    callData: request.interface.encodeFunctionData(
-      request.functionName,
-      request.args ?? [],
-    ),
-  }));
-  const results = await multicall.aggregate3.staticCall(calls, {
-    blockTag,
-    ...(from ? { from } : {}),
-  });
-  return results.map((result, index) => {
-    if (!result.success) {
-      throw new Error(`multicall request ${index} failed`);
-    }
-    const request = requests[index];
-    return request.interface.decodeFunctionResult(
-      request.functionName,
-      result.returnData,
-    );
-  });
-}
 
 function populatedBits(bitmap) {
   const bits = [];
@@ -82,9 +57,9 @@ export async function loadConcentratedLiquiditySnapshot({
   });
   const [network, poolReads] = await Promise.all([
     provider.getNetwork(),
-    readBatch(
+    readMulticall3({
       provider,
-      [
+      requests: [
         poolRequest("token0"),
         poolRequest("token1"),
         poolRequest("tickSpacing"),
@@ -92,10 +67,10 @@ export async function loadConcentratedLiquiditySnapshot({
         poolRequest("liquidity"),
         poolRequest("slot0"),
       ],
-      resolvedTag,
-      checkedOrigin,
+      blockTag: resolvedTag,
+      from: checkedOrigin,
       multicallAddress,
-    ),
+    }),
   ]);
   const token0Address = poolReads[0][0];
   const token1Address = poolReads[1][0];
@@ -117,17 +92,17 @@ export async function loadConcentratedLiquiditySnapshot({
     interface: tokenInterface,
     functionName: "decimals",
   });
-  const secondaryReads = await readBatch(
+  const secondaryReads = await readMulticall3({
     provider,
-    [
+    requests: [
       tokenRequest(token0),
       tokenRequest(token1),
       ...wordPositions.map((word) => poolRequest("tickBitmap", [word])),
     ],
-    resolvedTag,
-    checkedOrigin,
+    blockTag: resolvedTag,
+    from: checkedOrigin,
     multicallAddress,
-  );
+  });
   const decimals0 = secondaryReads[0][0];
   const decimals1 = secondaryReads[1][0];
   const bitmapValues = secondaryReads.slice(2).map((result) => result[0]);
@@ -141,13 +116,13 @@ export async function loadConcentratedLiquiditySnapshot({
       if (index >= -887272 && index <= 887272) tickIndexes.push(index);
     }
   }
-  const tickValues = await readBatch(
+  const tickValues = await readMulticall3({
     provider,
-    tickIndexes.map((index) => poolRequest("ticks", [index])),
-    resolvedTag,
-    checkedOrigin,
+    requests: tickIndexes.map((index) => poolRequest("ticks", [index])),
+    blockTag: resolvedTag,
+    from: checkedOrigin,
     multicallAddress,
-  );
+  });
   const ticks = new Map(
     tickIndexes.map((index, offset) => [
       index,
