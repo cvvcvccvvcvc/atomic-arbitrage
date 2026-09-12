@@ -31,14 +31,40 @@ const pancakeInterface = new Interface([
   "function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint32 feeProtocol, bool unlocked)",
   "function liquidity() view returns (uint128)",
 ]);
+const sourcePoolInterface = new Interface([
+  "function globalState() view returns (uint160 price, int24 tick, uint16 lastFee, uint8 pluginConfig, uint16 communityFee, bool unlocked)",
+]);
+const tokenInterface = new Interface([
+  "function balanceOf(address account) view returns (uint256)",
+]);
+const extendedVaultInterface = new Interface([
+  "function getBasePosition() view returns (uint128 liquidity, uint256 amount0, uint256 amount1)",
+  "function getLimitPosition() view returns (uint128 liquidity, uint256 amount0, uint256 amount1)",
+]);
+const gasPriceOracleInterface = new Interface([
+  "function getL1FeeUpperBound(uint256 unsignedTxSize) view returns (uint256)",
+  "function getOperatorFee(uint256 gasUsed) view returns (uint256)",
+]);
 
 function marketReadResults() {
   return [
     vaultInterface.encodeFunctionResult("getTotalAmounts", [100n, 200n]),
     vaultInterface.encodeFunctionResult("deposit1Max", [5_000_000_000n]),
     vaultInterface.encodeFunctionResult("totalSupply", [300n]),
+    extendedVaultInterface.encodeFunctionResult("getBasePosition", [31n, 32n, 33n]),
+    extendedVaultInterface.encodeFunctionResult("getLimitPosition", [41n, 42n, 43n]),
+    sourcePoolInterface.encodeFunctionResult("globalState", [44n, -45, 0, 0, 1_000, true]),
+    tokenInterface.encodeFunctionResult("balanceOf", [46n]),
+    tokenInterface.encodeFunctionResult("balanceOf", [47n]),
     pancakeInterface.encodeFunctionResult("slot0", [400n, -5, 0, 1, 1, 0, true]),
     pancakeInterface.encodeFunctionResult("liquidity", [500n]),
+  ].map((returnData) => ({ status: "0x1", gasUsed: "0x10", returnData }));
+}
+
+function feeReadResults() {
+  return [
+    gasPriceOracleInterface.encodeFunctionResult("getL1FeeUpperBound", [600n]),
+    gasPriceOracleInterface.encodeFunctionResult("getOperatorFee", [700n]),
   ].map((returnData) => ({ status: "0x1", gasUsed: "0x10", returnData }));
 }
 
@@ -70,6 +96,7 @@ describe("pending Morpho simulation", function () {
             timestamp: "0x100",
             calls: [
               ...marketReadResults(),
+              ...feeReadResults(),
               { status: "0x1", gasUsed: "0x100", returnData: "0x", logs: [] },
               {
                 status: "0x1",
@@ -94,9 +121,9 @@ describe("pending Morpho simulation", function () {
     expect(request.method).to.equal("eth_simulateV1");
     expect(request.params[1]).to.equal("pending");
     const calls = request.params[0].blockStateCalls[0].calls;
-    expect(calls).to.have.length(7);
+    expect(calls).to.have.length(14);
     expect(
-      calls.slice(0, 5).every(
+      calls.slice(0, 12).every(
         (call) => call.from === "0x3000000000000000000000000000000000000003",
       ),
     ).to.equal(true);
@@ -120,9 +147,25 @@ describe("pending Morpho simulation", function () {
       vaultTotalUSDC: 200n,
       vaultDepositLimitUSDC: 5_000_000_000n,
       vaultTotalSupply: 300n,
+      vaultBaseLiquidity: 31n,
+      vaultBaseWETH: 32n,
+      vaultBaseUSDC: 33n,
+      vaultLimitLiquidity: 41n,
+      vaultLimitWETH: 42n,
+      vaultLimitUSDC: 43n,
+      sourceSqrtPriceX96: 44n,
+      sourceTick: -45,
+      vaultFreeWETH: 46n,
+      vaultFreeUSDC: 47n,
       pancakeSqrtPriceX96: 400n,
       pancakeTick: -5,
       pancakeLiquidity: 500n,
+    });
+    expect(result.feeUpperBounds).to.deep.equal({
+      unsignedTransactionSizeUpperBound: 256n,
+      operatorFeeGasUpperBound: 2_000_000n,
+      l1DataFeeUpperBoundWei: 600n,
+      operatorFeeWei: 700n,
     });
   });
 
@@ -139,6 +182,7 @@ describe("pending Morpho simulation", function () {
             timestamp: "0x100",
             calls: [
               ...marketReadResults(),
+              ...feeReadResults(),
               { status: "0x1", gasUsed: "0x100", returnData: "0x" },
               {
                 status: "0x0",

@@ -73,6 +73,7 @@ function publicPoolState(id, snapshot) {
     token0: snapshot.token0,
     token1: snapshot.token1,
     feePips: snapshot.feePips,
+    sqrtPriceX96: snapshot.sqrtPriceX96,
     tick: snapshot.tick,
     liquidity: snapshot.liquidity,
   });

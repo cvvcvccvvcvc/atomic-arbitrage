@@ -218,6 +218,13 @@ export class PendingIchiMarketProjection {
     const relevant = this.#header
       ? this.#relevantTransactions.get(this.#header.number)
       : null;
+    const appliedRelevant =
+      relevant === undefined || relevant === null
+        ? []
+        : [...relevant.values()].filter(
+            (transaction) =>
+              transaction.transactionIndex < this.#header.transactionCount,
+          );
     return Object.freeze({
       ready: this.#view !== null,
       awaitingBoundary: this.#awaitingBoundary,
@@ -225,16 +232,17 @@ export class PendingIchiMarketProjection {
       connectionEpoch: this.#connectionEpoch,
       blockNumber: this.#header?.number ?? null,
       blockHash: this.#header?.hash ?? null,
+      parentHash: this.#header?.parentHash ?? null,
+      timestamp: this.#header?.timestamp ?? null,
       transactionCount: this.#header?.transactionCount ?? null,
+      lastTransaction: this.#header?.transactionHashes?.at(-1) ?? null,
       observedTransactionCount: observations?.size ?? 0,
-      relevantTransactionCount: relevant?.size ?? 0,
-      relevantLogCount:
-        relevant === undefined || relevant === null
-          ? 0
-          : [...relevant.values()].reduce(
-              (total, transaction) => total + transaction.logs.length,
-              0,
-            ),
+      marketRevision: appliedRelevant.length,
+      relevantTransactionCount: appliedRelevant.length,
+      relevantLogCount: appliedRelevant.reduce(
+        (total, transaction) => total + transaction.logs.length,
+        0,
+      ),
     });
   }
 

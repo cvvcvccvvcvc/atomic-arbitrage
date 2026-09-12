@@ -19,9 +19,9 @@ executor до base unit. Read-only adapter загружает descriptor, balanc
 positions, Hydrex spot, raw oracle history и оба TWAP в одном block identity,
 проверяя также beacon implementation. Каноническая реплика применяет Hydrex
 swap и внешний Vault deposit локально; сложное событие, gap или reorg вызывают
-полный reload. Модель пока не подключена к pending watcher: один полный executor
-simulation остаётся обязательным
-разрешением на сделку.
+полный reload. Full-transaction pending watcher локально выбирает размер только
+при новом market revision и выполняет одну полную executor simulation выбранного
+calldata. Эта simulation остаётся обязательным разрешением на сделку.
 Multi-venue контракт пока не реализован.
 Публичный deploy и движение реального капитала не разрешены. До canary нужны
 актуальный fork engine, shadow-наблюдение на Base Flashblocks, полный E5 review и
@@ -62,7 +62,10 @@ npm run collect:shadow
 транзакцию и раз в десять новых block numbers. Пока одна evaluation выполняется,
 в очереди хранится только самый свежий trigger. Для сохранения очищенного JSONL
 задайте новый путь в `SHADOW_OUTPUT_FILE`; существующий файл не перезаписывается.
-Run остаётся read-only.
+В full-transaction режиме локальная модель выбирает размер `$100–$5,000`, exact
+simulation запускается для положительного кандидата и периодически проверяет
+отрицательную классификацию. JSONL завершается строкой `kind=summary`. Run
+остаётся read-only.
 
 ## Границы проектов
 
@@ -116,6 +119,10 @@ Run остаётся read-only.
   — как reconnect отмечает потерю состояния и ограничивает повторные подписки.
 - [`docs/decisions/0011-atomic-pending-transaction-events.md`](docs/decisions/0011-atomic-pending-transaction-events.md)
   — как pending logs группируются по настоящей границе EVM-транзакции.
+- [`docs/decisions/0012-complete-pending-market-projection.md`](docs/decisions/0012-complete-pending-market-projection.md)
+  — как overlay доказывает полноту каждого pending block.
+- [`docs/decisions/0013-local-pending-sizing-shadow.md`](docs/decisions/0013-local-pending-sizing-shadow.md)
+  — как локальный размер соединён с одной exact simulation без блокировки WSS.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.

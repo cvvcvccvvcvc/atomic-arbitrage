@@ -21,7 +21,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E2b | Окупает ли бесплатный Morpho flash loan свою сложность? | Функционально подтверждён; production gate закрыт | [`e2b-morpho-fork-results.md`](e2b-morpho-fork-results.md) |
 | E3 | Когда split Pancake/Aerodrome/Hydrex улучшает single-Pancake? | Локальная модель подтверждена; market gate открыт | [`e3-local-routing-results.md`](e3-local-routing-results.md) |
 | E4 | Укладываются ли detect/simulate/submit в доступное preconfirmation window? | Функциональный pending probe подтверждён; latency/economics gate открыт | [`e4-pending-probe-results.md`](e4-pending-probe-results.md) |
-| E4d | Можно ли выбирать deposit локально и оставить одну exact simulation? | Полная pending market projection подтверждена; collector integration следующий | [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md) |
+| E4d | Можно ли выбирать deposit локально и оставить одну exact simulation? | Collector integration подтверждена; длительный market gate открыт | [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md) |
 | E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
 
@@ -146,10 +146,15 @@ Shadow подписывается на Base Flashblocks WSS, на каждом �
 поддерживает `newFlashblocks` и фильтрованный `pendingLogs` с примерно 200-мс
 частотой. Источник событий не должен менять evaluator и формат метрик.
 
-В каждом bundle перед deployment читаются Vault totals/limit/supply и
-Pancake price/liquidity. Отдельный reader не меняет nonce deployer, а fingerprint
-не позволяет сравнивать размеры, рассчитанные на разных market states. Net
-estimate учитывает Base execution gas, L1 data fee upper bound и operator fee.
+В каждом bundle перед deployment читаются totals/limit/supply Vault, обе
+позиции, свободные balances, Hydrex spot и Pancake price/liquidity. Отдельный
+reader не меняет nonce deployer, а 17-полевой fingerprint не позволяет
+сравнивать локальный размер и exact result из разных market states. Metadata
+контекста блока хранится отдельно: Base документирует, что эти поля Flashblocks
+могут быть кэшированными и отставать. L1 data fee upper bound и operator fee
+читаются в том же bundle для консервативных transaction-size/gas caps; evaluator
+проверяет, что финальная транзакция укладывается в них. Поэтому после exact
+simulation нет дополнительного fee RPC round.
 Результат короткого smoke и его ограничения зафиксированы в
 [`e4-pending-probe-results.md`](e4-pending-probe-results.md).
 
@@ -214,9 +219,10 @@ Fork gate для математики пройден. Canonical replica такж
 общим canonical block hash; Base-fork smoke загрузил реальные Vault, Pancake и
 Aerodrome через этот барьер, а частичный update не становится видимым planner.
 Pending/Flashblock identity barrier и recovery при неполном payload завершены.
-Hot-path gate остаётся открытым на уровне collector: он должен взять размер из
-этого локального view, выполнить одну полную simulation неизменённого calldata
-и сравнить pure/exact PnL. Подробности и latency:
+Collector берёт размер из локального view и выполняет одну полную simulation
+неизменённого calldata; отрицательные состояния проверяются периодически. Live
+shadow подтвердил bounded latest-only обработку и совпадение расширенного
+market fingerprint. Открытым остаётся длительный market gate, а не wiring:
 [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md).
 
 ## E5: безопасность

@@ -220,8 +220,10 @@ Pure-модель уже побитно совпала с Vault на max/p99/neg
 Vault/pool события, gap и reorg вызывают reload. Canonical Vault и exit pools
 закрыты одним неизменяемым market generation. Pending overlay ждёт первую
 полную границу блока, проверяет все transaction indexes и чисто проецирует
-накопленные receipt logs поверх canonical parent. Текущий E4 collector ещё не
-использует этот view для выбора размера и симулирует фиксированные размеры.
+накопленные receipt logs поверх canonical parent. E4 collector использует этот
+view для локального выбора размера и выполняет одну полную simulation выбранного
+Pancake calldata. Нерелевантные partial headers без нового `marketRevision` не
+запускают повторный расчёт.
 
 На max/p99 E2-blocks exact `$2k/$3k/$5k` выходы составляли `0.265–0.631 WETH`.
 Для всех них optimum остался 100% Pancake. На max block Aerodrome leg впервые
@@ -339,6 +341,11 @@ Denim; источник сигналов поэтому является сме�
 оценка идёт, ожидающий marker заменяется более свежим, чтобы не исполнять очередь
 заведомо устаревших states.
 
+В full-transaction shadow canonical sync и evaluation выполняются двумя
+отдельными latest-only runners вне socket callback. Локальный planner запускается
+один раз на новое сочетание высоты и market revision, поэтому рост общего числа
+транзакций блока сам по себе не создаёт очередь exact simulations.
+
 Transport wrapper после разрыва публикует один gap, повторяет подписки с
 ограниченным exponential backoff и назначает новому соединению следующий epoch.
 Ошибка consumer callback или исчерпание восьми повторов останавливает run.
@@ -426,14 +433,27 @@ liquidity, порядок нескольких swaps, allowance и финаль�
 `executeFlash`. После simulation код и все изменения исчезают. После реального
 deploy тот же интерфейс переходит на обычный `eth_call` готового calldata.
 
+Перед временным deploy тот же bundle читает 17 полей состояния Vault, обеих LP
+позиций, Hydrex и Pancake. Эти поля сравниваются с локальным view. Возвращённые
+`block.number/timestamp/basefee` записываются отдельно: Base предупреждает, что
+Flashblocks RPC может отдавать актуальное preconfirmed state с кэшированными
+метаданными контекста нескольких предыдущих блоков.
+
+Два следующих read-only вызова bundle получают `getL1FeeUpperBound(256)` и
+`getOperatorFee(2_000_000)`. После построения unsigned transaction evaluator
+проверяет её реальный размер и фактически использованный gas против этих caps.
+Несовпадение является ошибкой, поэтому ускорение не может тихо занизить fee.
+
 Simulator возвращает итоговый USDC, WETH/shares dust, gas estimate и revert
 reason. Возврат `executeFlash` обязан совпасть с `Executed` event. Изменение
 calldata после успешной симуляции требует новой симуляции.
 
 Экономическая оценка добавляет к execution gas transaction overhead, запас к
 наблюдаемой цене газа, верхнюю границу L1 data fee и operator fee из системного
-Base `GasPriceOracle`. Эти расходы переводятся в USDC по среднему исполнимому
-курсу того же swap. Возможность проходит дальше только по положительному net.
+Base `GasPriceOracle`. Fee reads идут внутри exact bundle, а `eth_gasPrice`
+стартует параллельно с ним. Эти расходы переводятся в USDC по среднему
+исполнимому курсу того же swap. Возможность проходит дальше только по
+положительному net.
 
 ### Restricted executor
 

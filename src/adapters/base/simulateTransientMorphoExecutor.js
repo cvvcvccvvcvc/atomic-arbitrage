@@ -12,11 +12,27 @@ const STANDARD_ERRORS = new Interface([
 const DEFAULT_OPERATOR = "0x1000000000000000000000000000000000000001";
 const MARKET_READER = "0x3000000000000000000000000000000000000003";
 const VAULT_ADDRESS = "0x0C9be6dF4e114D5Cb04Cbb934172Be1FcC5526c6";
+const SOURCE_POOL_ADDRESS = "0x82dbe18346a8656dBB5E76F74bf3AE279cC16B29";
 const PANCAKE_POOL_ADDRESS = "0x72AB388E2E2F6FaceF59E3C3FA2C4E29011c2D38";
+const WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
+const USDC_ADDRESS = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const GAS_PRICE_ORACLE = "0x420000000000000000000000000000000000000F";
 const VAULT_INTERFACE = new Interface([
   "function getTotalAmounts() view returns (uint256 total0, uint256 total1)",
   "function deposit1Max() view returns (uint256)",
   "function totalSupply() view returns (uint256)",
+  "function getBasePosition() view returns (uint128 liquidity, uint256 amount0, uint256 amount1)",
+  "function getLimitPosition() view returns (uint128 liquidity, uint256 amount0, uint256 amount1)",
+]);
+const SOURCE_POOL_INTERFACE = new Interface([
+  "function globalState() view returns (uint160 price, int24 tick, uint16 lastFee, uint8 pluginConfig, uint16 communityFee, bool unlocked)",
+]);
+const TOKEN_INTERFACE = new Interface([
+  "function balanceOf(address account) view returns (uint256)",
+]);
+const GAS_PRICE_ORACLE_INTERFACE = new Interface([
+  "function getL1FeeUpperBound(uint256 unsignedTxSize) view returns (uint256)",
+  "function getOperatorFee(uint256 gasUsed) view returns (uint256)",
 ]);
 const PANCAKE_INTERFACE = new Interface([
   "function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint32 feeProtocol, bool unlocked)",
@@ -26,9 +42,41 @@ const MARKET_READS = Object.freeze([
   { address: VAULT_ADDRESS, iface: VAULT_INTERFACE, functionName: "getTotalAmounts" },
   { address: VAULT_ADDRESS, iface: VAULT_INTERFACE, functionName: "deposit1Max" },
   { address: VAULT_ADDRESS, iface: VAULT_INTERFACE, functionName: "totalSupply" },
+  { address: VAULT_ADDRESS, iface: VAULT_INTERFACE, functionName: "getBasePosition" },
+  { address: VAULT_ADDRESS, iface: VAULT_INTERFACE, functionName: "getLimitPosition" },
+  { address: SOURCE_POOL_ADDRESS, iface: SOURCE_POOL_INTERFACE, functionName: "globalState" },
+  {
+    address: WETH_ADDRESS,
+    iface: TOKEN_INTERFACE,
+    functionName: "balanceOf",
+    args: [VAULT_ADDRESS],
+  },
+  {
+    address: USDC_ADDRESS,
+    iface: TOKEN_INTERFACE,
+    functionName: "balanceOf",
+    args: [VAULT_ADDRESS],
+  },
   { address: PANCAKE_POOL_ADDRESS, iface: PANCAKE_INTERFACE, functionName: "slot0" },
   { address: PANCAKE_POOL_ADDRESS, iface: PANCAKE_INTERFACE, functionName: "liquidity" },
 ]);
+
+function feeReads(unsignedTransactionSizeUpperBound, operatorFeeGasUpperBound) {
+  return [
+    {
+      address: GAS_PRICE_ORACLE,
+      iface: GAS_PRICE_ORACLE_INTERFACE,
+      functionName: "getL1FeeUpperBound",
+      args: [unsignedTransactionSizeUpperBound],
+    },
+    {
+      address: GAS_PRICE_ORACLE,
+      iface: GAS_PRICE_ORACLE_INTERFACE,
+      functionName: "getOperatorFee",
+      args: [operatorFeeGasUpperBound],
+    },
+  ];
+}
 
 function requireBigInt(name, value, { positive = false } = {}) {
   if (typeof value !== "bigint" || (positive ? value <= 0n : value < 0n)) {
@@ -125,9 +173,43 @@ function marketFingerprint(calls) {
     vaultTotalUSDC: BigInt(decoded[0][1]),
     vaultDepositLimitUSDC: BigInt(decoded[1][0]),
     vaultTotalSupply: BigInt(decoded[2][0]),
-    pancakeSqrtPriceX96: BigInt(decoded[3][0]),
-    pancakeTick: Number(decoded[3][1]),
-    pancakeLiquidity: BigInt(decoded[4][0]),
+    vaultBaseLiquidity: BigInt(decoded[3][0]),
+    vaultBaseWETH: BigInt(decoded[3][1]),
+    vaultBaseUSDC: BigInt(decoded[3][2]),
+    vaultLimitLiquidity: BigInt(decoded[4][0]),
+    vaultLimitWETH: BigInt(decoded[4][1]),
+    vaultLimitUSDC: BigInt(decoded[4][2]),
+    sourceSqrtPriceX96: BigInt(decoded[5][0]),
+    sourceTick: Number(decoded[5][1]),
+    vaultFreeWETH: BigInt(decoded[6][0]),
+    vaultFreeUSDC: BigInt(decoded[7][0]),
+    pancakeSqrtPriceX96: BigInt(decoded[8][0]),
+    pancakeTick: Number(decoded[8][1]),
+    pancakeLiquidity: BigInt(decoded[9][0]),
+  });
+}
+
+function feeUpperBounds(
+  calls,
+  unsignedTransactionSizeUpperBound,
+  operatorFeeGasUpperBound,
+) {
+  const reads = feeReads(
+    unsignedTransactionSizeUpperBound,
+    operatorFeeGasUpperBound,
+  );
+  const decoded = reads.map((read, offset) => {
+    const call = calls[MARKET_READS.length + offset];
+    if (call?.status !== "0x1") {
+      throw new Error(`fee upper-bound call ${read.functionName} failed`);
+    }
+    return read.iface.decodeFunctionResult(read.functionName, call.returnData);
+  });
+  return Object.freeze({
+    unsignedTransactionSizeUpperBound,
+    operatorFeeGasUpperBound,
+    l1DataFeeUpperBoundWei: BigInt(decoded[0][0]),
+    operatorFeeWei: BigInt(decoded[1][0]),
   });
 }
 
@@ -138,11 +220,19 @@ export async function buildTransientMorphoSimulation({
   deadline,
   operatorAddress = DEFAULT_OPERATOR,
   gasLimit = 12_000_000n,
+  unsignedTransactionSizeUpperBound = 256n,
+  operatorFeeGasUpperBound = 2_000_000n,
 }) {
   requireBigInt("amountInUSDC", amountInUSDC, { positive: true });
   requireBigInt("minimumSurplusUSDC", minimumSurplusUSDC);
   requireBigInt("deadline", deadline, { positive: true });
   requireBigInt("gasLimit", gasLimit, { positive: true });
+  requireBigInt("unsignedTransactionSizeUpperBound", unsignedTransactionSizeUpperBound, {
+    positive: true,
+  });
+  requireBigInt("operatorFeeGasUpperBound", operatorFeeGasUpperBound, {
+    positive: true,
+  });
   if (
     !executorArtifact ||
     !Array.isArray(executorArtifact.abi) ||
@@ -169,7 +259,16 @@ export async function buildTransientMorphoSimulation({
     from: MARKET_READER,
     to: read.address,
     gas: quantity(1_000_000n),
-    data: read.iface.encodeFunctionData(read.functionName),
+    data: read.iface.encodeFunctionData(read.functionName, read.args ?? []),
+  }));
+  const feeCalls = feeReads(
+    unsignedTransactionSizeUpperBound,
+    operatorFeeGasUpperBound,
+  ).map((read) => ({
+    from: MARKET_READER,
+    to: read.address,
+    gas: quantity(1_000_000n),
+    data: read.iface.encodeFunctionData(read.functionName, read.args),
   }));
   const executionCall = {
     from: operator,
@@ -187,6 +286,7 @@ export async function buildTransientMorphoSimulation({
         {
           calls: [
             ...marketCalls,
+            ...feeCalls,
             {
               from: operator,
               gas: quantity(gasLimit),
@@ -223,6 +323,8 @@ export async function simulateTransientMorphoExecutor({
   deadline,
   operatorAddress = DEFAULT_OPERATOR,
   gasLimit = 12_000_000n,
+  unsignedTransactionSizeUpperBound = 256n,
+  operatorFeeGasUpperBound = 2_000_000n,
   blockParameter = "pending",
   now = () => performance.now(),
 }) {
@@ -236,6 +338,8 @@ export async function simulateTransientMorphoExecutor({
     deadline,
     operatorAddress,
     gasLimit,
+    unsignedTransactionSizeUpperBound,
+    operatorFeeGasUpperBound,
   });
   const startedAt = now();
   const result = await rpcClient.request("eth_simulateV1", [
@@ -245,13 +349,18 @@ export async function simulateTransientMorphoExecutor({
   const rpcLatencyMs = now() - startedAt;
   const blockResult = result?.[0];
   const calls = blockResult?.calls;
-  if (!Array.isArray(calls) || calls.length !== MARKET_READS.length + 2) {
+  if (!Array.isArray(calls) || calls.length !== MARKET_READS.length + 4) {
     throw new Error("eth_simulateV1 returned an unexpected call structure");
   }
   const deployment = calls.at(-2);
   const execution = calls.at(-1);
   const context = simulationContext(blockResult);
   const fingerprint = marketFingerprint(calls);
+  const fees = feeUpperBounds(
+    calls,
+    unsignedTransactionSizeUpperBound,
+    operatorFeeGasUpperBound,
+  );
   if (deployment.status !== "0x1") {
     throw new Error("transient executor deployment failed in simulation");
   }
@@ -267,6 +376,7 @@ export async function simulateTransientMorphoExecutor({
       rpcLatencyMs,
       simulationContext: context,
       marketFingerprint: fingerprint,
+      feeUpperBounds: fees,
       executionCall: built.executionCall,
       revert: decodeRevert(execution, built.executorInterface),
     };
@@ -299,6 +409,7 @@ export async function simulateTransientMorphoExecutor({
     rpcLatencyMs,
     simulationContext: context,
     marketFingerprint: fingerprint,
+    feeUpperBounds: fees,
     executionCall: built.executionCall,
   };
 }

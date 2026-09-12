@@ -1,7 +1,8 @@
 # E4d: локальная модель ICHI и выбор размера
 
-Дата измерения: 12 сентября 2026 года. Все действия выполнены на локальных Base
-fork; транзакции, deploy и подписи в публичную сеть не отправлялись.
+Даты измерений: 12–13 сентября 2026 года. Использовались локальные Base fork и
+read-only live Flashblocks/RPC; транзакции, постоянный deploy и подписи в
+публичную сеть не отправлялись.
 
 ## Что реализовано
 
@@ -94,9 +95,53 @@ payload. Source отдаёт полный релевантный receipt до к
 11 релевантных транзакций без gap. Дополнительных RPC не было; время от header
 до доказанной полноты p50/p95/max составило `0.079/0.200/11.969 ms`.
 
-Следующий gate — подключить view к локальному optimizer в collector, выполнить
-одну exact simulation выбранного calldata и измерить pure/exact PnL вместе с
-полной signal→plan→simulation latency.
+View подключён к локальному optimizer в collector. Canonical sync и evaluation
+работают вне socket callback через два latest-only runner. Один и тот же
+`blockNumber:marketRevision` не оценивается повторно при каждом нерелевантном
+partial header. При положительном локальном gross PnL выполняется ровно одна
+полная simulation выбранного Pancake calldata; отрицательные состояния
+проверяются с настраиваемой периодичностью.
+
+30-секундный live run обработал 22 локальных view на 15 высотах без gap и
+ошибок. Signal→start дал p50/p95/max `50.555/117.778/147.650 ms`, а pure planner
+`1.465/2.490/9.174 ms`. Рынок был отрицательным, поэтому 20 exact вызовов были
+пропущены и две контрольные simulation подтвердили отрицательную классификацию.
+Обе совпали с локальной моделью по расширенному 17-полевому fingerprint.
+
+Более плотный 20-секундный run проверял exact на каждом view: 14 simulations,
+signal→start p50/p95/max `26.835/90.187/102.513 ms`, RPC
+`138.323/226.881/228.095 ms`, ошибок, gap и backlog не было. В 13 случаях
+fingerprint и отрицательная классификация совпали. В одном случае между
+локальным сигналом и simulation изменились `sqrtPrice`, tick и liquidity
+Pancake; fingerprint корректно пометил сравнение несопоставимым.
+
+Fingerprint включает totals/limit/supply Vault, ликвидность и суммы обеих LP
+positions, свободные WETH/USDC, Hydrex spot и состояние Pancake. На фиксированном
+положительном блоке `51,221,460` все 17 полей совпали; локальный и exact gross
+PnL составили `273587` micro-USDC, Pancake output совпал до base unit. Exact
+withdraw дал на `6,051,186 wei` меньше WETH, поэтому локальная модель остаётся
+только выборщиком кандидата.
+
+Номер и timestamp, возвращённые `eth_simulateV1`, могут отставать на несколько
+блоков даже при совпадающем preconfirmed market state. Это документированное
+ограничение Base Flashblocks; metadata сохраняется для диагностики, но
+сравнимость определяется фактическим fingerprint. Попытка заменить simulation
+на `eth_call` с code/state override не ускорила путь: на пяти одинаковых
+исторических состояниях медиана была `152.820 ms` против `149.181 ms`, а max
+`587.936 ms` против `180.378 ms`. Этот второй механизм не добавлен.
+
+После положительной simulation оставался отдельный RPC round к Base
+`GasPriceOracle`. Его методы `getL1FeeUpperBound` и `getOperatorFee` перенесены в
+тот же `eth_simulateV1` bundle с консервативными caps `256 bytes` и
+`2,000,000` фактически использованного gas. Финальный unsigned transaction
+обязан уложиться в оба cap,
+иначе evaluator завершается ошибкой. На пяти повторах положительного блока
+полный evaluator ускорился с p50 `310.410 ms` до `201.825 ms`; вызовы RPC на
+повтор составляли только параллельные `eth_gasPrice` и `eth_simulateV1`.
+
+Следующий gate — 72-часовой capture распределения прибыльных возможностей,
+полного signal→simulation времени и ожидаемого failed-gas. Текущий результат
+подтверждает wiring и точность, но не разрешает submit.
 
 Отдельный Base-fork smoke загрузил настоящий Vault, Pancake и Aerodrome на одном
 локальном block hash через новый координатор; обе WETH→USDC quotes рассчитались
@@ -118,8 +163,11 @@ npm run test:planner
 REPORT_ICHI_MODEL=1 FORK_CASE=max npm run test:ichi:fork
 REPORT_ICHI_MODEL=1 FORK_CASE=p99 npm run test:ichi:fork:p99
 REPORT_ICHI_MODEL=1 FORK_CASE=negative npm run test:ichi:fork:negative
+SHADOW_FULL_TRANSACTIONS=1 SHADOW_OUTPUT_FILE=/new/path/run.jsonl npm run collect:shadow
 ```
 
 Источники механики: [verified ICHIVault](https://base.blockscout.com/address/0x0C9be6dF4e114D5Cb04Cbb934172Be1FcC5526c6?tab=contract),
 [verified Hydrex/Algebra plugin](https://base.blockscout.com/address/0xAF11628e68e8bD45375560E549Ab8411FA034D4F?tab=contract),
-[Algebra Integral interfaces](https://github.com/cryptoalgebra/Algebra/tree/main/src/core/contracts/interfaces).
+[Algebra Integral interfaces](https://github.com/cryptoalgebra/Algebra/tree/main/src/core/contracts/interfaces),
+[Base `eth_call`](https://docs.base.org/base-chain/api-reference/ethereum-json-rpc-api/eth_call),
+[OP Stack GasPriceOracle](https://specs.optimism.io/protocol/fjord/predeploys.html).
