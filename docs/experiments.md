@@ -140,9 +140,10 @@ Shadow подписывается на Base Flashblocks WSS, на каждом �
 Первый read-only probe не требует заранее развёрнутого контракта: он временно
 создаёт текущий Morpho executor и вызывает его в одном `eth_simulateV1` bundle на
 `pending`. Candidate sizes симулируются независимыми параллельными запросами.
-Публичный Base endpoint является HTTP-only, поэтому он используется для polling
-smoke; длительный run получит сменный WSS либо будущий canonical 200-ms source.
-Источник событий не должен менять evaluator и формат метрик.
+Публичный Base WSS оказался недоступен из текущего окружения, поэтому HTTP
+используется только для polling smoke. Настроенный Alchemy Base endpoint уже
+поддерживает `newFlashblocks` и фильтрованный `pendingLogs` с примерно 200-мс
+частотой. Источник событий не должен менять evaluator и формат метрик.
 
 В каждом bundle перед deployment читаются Vault totals/limit/supply и
 Pancake price/liquidity. Отдельный reader не меняет nonce deployer, а fingerprint
@@ -150,6 +151,12 @@ Pancake price/liquidity. Отдельный reader не меняет nonce deplo
 estimate учитывает Base execution gas, L1 data fee upper bound и operator fee.
 Результат короткого smoke и его ограничения зафиксированы в
 [`e4-pending-probe-results.md`](e4-pending-probe-results.md).
+
+WSS signal adapter подписывается на `newFlashblocks` и одну `pendingLogs` с
+массивом адресов Vault/Hydrex/Pancake/Aerodrome. В callback запрещена тяжёлая
+работа: он только передаёт state marker планировщику. Disconnect до или после
+подписки закрывает текущий run; перед 72-часовым сбором добавляются bounded
+reconnect, resubscribe и gap marker с принудительной полной resimulation.
 
 ### Метрики
 

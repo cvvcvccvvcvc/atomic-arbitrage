@@ -1,0 +1,114 @@
+import { FlashblocksWebSocketSource } from "../src/adapters/base/flashblocksWebSocketSource.js";
+
+const ADDRESSES = Object.freeze({
+  vault: "0x0C9be6dF4e114D5Cb04Cbb934172Be1FcC5526c6",
+  hydrex: "0x82dbe18346a8656dBB5E76F74bf3AE279cC16B29",
+  pancake: "0x72AB388E2E2F6FaceF59E3C3FA2C4E29011c2D38",
+  aerodrome: "0x4e392fbfe4d0557c82d2f97f02ec39daa31516dd",
+});
+
+function positiveInteger(name, raw, fallback) {
+  const value = raw === undefined ? fallback : Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return value;
+}
+
+function websocketUrl() {
+  if (process.env.BASE_PRECONF_WSS_URL) return process.env.BASE_PRECONF_WSS_URL;
+  if (!process.env.BASE_RPC_URL) {
+    throw new Error("BASE_PRECONF_WSS_URL or BASE_RPC_URL is required");
+  }
+  const url = new URL(process.env.BASE_RPC_URL);
+  url.protocol = "wss:";
+  return url.toString();
+}
+
+function distribution(values) {
+  if (values.length === 0) return { count: 0 };
+  const ordered = [...values].sort((left, right) => left - right);
+  const percentile = (p) => ordered[Math.floor((ordered.length - 1) * p)];
+  return {
+    count: values.length,
+    minMs: Number(ordered[0].toFixed(3)),
+    p50Ms: Number(percentile(0.5).toFixed(3)),
+    p95Ms: Number(percentile(0.95).toFixed(3)),
+    maxMs: Number(ordered.at(-1).toFixed(3)),
+  };
+}
+
+const durationSeconds = positiveInteger(
+  "SHADOW_STREAM_SECONDS",
+  process.env.SHADOW_STREAM_SECONDS,
+  15,
+);
+const startedAtMs = performance.now();
+const flashblockTimes = [];
+const flashblockNumbers = new Set();
+const relevantLogs = Object.fromEntries(
+  Object.keys(ADDRESSES).map((name) => [name, 0]),
+);
+const addressNames = new Map(
+  Object.entries(ADDRESSES).map(([name, address]) => [address.toLowerCase(), name]),
+);
+const topicCounts = new Map();
+let disconnected = null;
+
+const source = new FlashblocksWebSocketSource({
+  url: websocketUrl(),
+  addresses: Object.values(ADDRESSES),
+});
+await source.start({
+  onEvent(event) {
+    if (event.kind === "flashblock") {
+      flashblockTimes.push(event.receivedAtMs);
+      if (typeof event.payload?.number === "string") {
+        flashblockNumbers.add(event.payload.number);
+      }
+      return;
+    }
+    const name = addressNames.get(event.payload?.address?.toLowerCase());
+    if (name) relevantLogs[name] += 1;
+    const topic = event.payload?.topics?.[0];
+    if (typeof topic === "string") {
+      topicCounts.set(topic, (topicCounts.get(topic) ?? 0) + 1);
+    }
+  },
+  onDisconnect(error) {
+    disconnected = error.message;
+  },
+});
+
+await new Promise((resolve) => setTimeout(resolve, durationSeconds * 1_000));
+source.stop();
+const intervals = flashblockTimes
+  .slice(1)
+  .map((time, index) => time - flashblockTimes[index]);
+
+console.log(
+  JSON.stringify(
+    {
+      observedAt: new Date().toISOString(),
+      durationSeconds,
+      rpcClass: process.env.BASE_PRECONF_WSS_URL
+        ? "configured-preconfirmation-wss"
+        : "derived-configured-wss",
+      connectionStayedOpen: disconnected === null,
+      disconnectReason: disconnected,
+      flashblocks: flashblockTimes.length,
+      canonicalBlockNumbersSeen: flashblockNumbers.size,
+      flashblockIntervals: distribution(intervals),
+      relevantLogs,
+      relevantLogCount: Object.values(relevantLogs).reduce(
+        (sum, count) => sum + count,
+        0,
+      ),
+      topicCounts: Object.fromEntries(topicCounts),
+      elapsedMs: Number((performance.now() - startedAtMs).toFixed(3)),
+      sendsTransactions: false,
+    },
+    null,
+    2,
+  ),
+);

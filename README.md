@@ -31,6 +31,7 @@ npm test
 npm run test:fork:p99
 npm run test:fork:negative
 npm run probe:pending
+npm run probe:stream
 ```
 
 `probe:pending` выполняет только чтение: временно разворачивает executor внутри
@@ -38,6 +39,11 @@ npm run probe:pending
 `pending` state и печатает PnL/revert/gas/latency в stdout. По умолчанию
 используется публичный Base HTTP endpoint; собственный endpoint задаётся через
 `BASE_PRECONF_RPC_URL`. Скрипт не содержит метода отправки транзакций.
+
+`probe:stream` за ограниченное время измеряет `newFlashblocks` и считает только
+логи Vault/Hydrex/Pancake/Aerodrome через одну фильтрованную `pendingLogs`
+подписку. Он использует `BASE_PRECONF_WSS_URL` либо безопасно выводит WSS endpoint
+из `BASE_RPC_URL`; URL никогда не попадает в результат.
 
 ## Границы проектов
 

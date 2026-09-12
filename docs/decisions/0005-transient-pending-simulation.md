@@ -59,3 +59,4 @@ net, а не только contract surplus.
 2. Base, [RPC Overview](https://docs.base.org/base-chain/api-reference/rpc-overview).
 3. Base, [Flashblocks overview](https://docs.base.org/base-chain/api-reference/flashblocks-api/flashblocks-api-overview).
 4. Optimism, [`GasPriceOracle`](https://docs.optimism.io/stack/transactions/fees#estimating-the-l1-data-fee).
+5. Alchemy, [Base Flashblocks API quickstart](https://www.alchemy.com/docs/reference/base-flashblocks-api-quickstart).

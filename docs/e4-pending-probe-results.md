@@ -70,3 +70,30 @@ gate.
 V3-модель как дешёвый фильтр, запускать exact simulation только для кандидатов и
 собрать минимум 72 часа opportunity lifetime/capture data. Deployment и submit
 до этого не разрешаются.
+
+## Проверка WSS source
+
+Настроенный Alchemy Base endpoint поддерживает `newFlashblocks` и `pendingLogs`
+с существующим API key. В воспроизводимом 45-секундном run получено 247
+Flashblock updates на 23 канонических высотах. Медианный интервал составил
+`179.5 ms`, p95 — `395.8 ms`, максимум — `516.6 ms`. Одна фильтрованная подписка
+на Vault/Hydrex/Pancake/Aerodrome получила девять релевантных логов: семь от
+Pancake и два от Aerodrome. Соединение не разрывалось. Отдельная короткая
+проверка показала, что обычный `newHeads` по-прежнему приходит примерно раз в две
+секунды, поэтому для hot path нужен именно `newFlashblocks`.
+
+Generated evidence:
+`../research/artifacts/experiments/base-weth-usdc-atomic/20260912Te4b-flashblocks-wss-smoke/`.
+
+Это меняет следующий шаг: нет смысла polling-ом симулировать каждый 200-мс
+state. `pendingLogs` является бесплатным по latency предварительным сигналом;
+точный end-to-end probe нужен только после релевантного изменения и один раз при
+переходе к новому canonical block для TWAP drift. Если simulation ещё идёт,
+новые сигналы должны заменять ожидающий state, а не накапливать очередь старых.
+Локальная V3 replica остаётся источником быстрого sizing/split, но не заменяет
+последнюю полную simulation.
+
+Источник реализован как узкий read-only adapter без signer и методов отправки.
+Он отклоняет запуск, если не подтверждены обе подписки, не передаёт RPC URL в
+события и требует, чтобы callback только ставил работу в очередь. Длительный
+collector дополнительно нуждается в reconnect/resubscribe и явном gap marker.
