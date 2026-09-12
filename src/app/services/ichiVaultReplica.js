@@ -1,5 +1,6 @@
 import { readIchiVaultBlockUpdate } from "../../adapters/evm/advanceIchiVaultSnapshot.js";
 import { loadIchiVaultSnapshot } from "../../adapters/evm/loadIchiVaultSnapshot.js";
+import { decodeIchiVaultStateLog } from "../../adapters/evm/ichiVaultLogDecoder.js";
 import { quoteIchiToken1ImmediateExit } from "../../domain/ichiImmediateExit.js";
 import { applyIchiVaultBlock } from "../../domain/ichiVaultState.js";
 
@@ -35,6 +36,50 @@ function normalizeSpec(spec) {
     throw new TypeError("IchiVaultReplica requires raw oracle history");
   }
   return Object.freeze({ ...spec });
+}
+
+function publicReadView(snapshot, quote) {
+  return Object.freeze({
+    blockNumber: snapshot.blockNumber,
+    blockHash: snapshot.blockHash,
+    snapshot,
+    quoteImmediateExit(deposit1) {
+      return quote(snapshot, deposit1);
+    },
+  });
+}
+
+function projectedUpdate(snapshot, block, logs) {
+  if (!Array.isArray(logs)) throw new TypeError("logs must be an array");
+  const ownedAddresses = new Set(
+    [
+      snapshot.vaultAddress,
+      snapshot.sourcePoolAddress,
+      snapshot.sourcePluginAddress,
+      snapshot.sourcePluginBeaconAddress,
+      snapshot.token0,
+      snapshot.token1,
+    ].map((value) => value.toLowerCase()),
+  );
+  const ownedLogs = logs.filter(
+    (log) =>
+      typeof log?.address === "string" &&
+      ownedAddresses.has(log.address.toLowerCase()),
+  );
+  for (const log of ownedLogs) {
+    if (Number(log.blockNumber) !== Number(block.number) || log.removed === true) {
+      throw new Error("ICHI projection log has the wrong block identity");
+    }
+  }
+  return {
+    number: Number(block.number),
+    hash: block.hash,
+    parentHash: block.parentHash,
+    timestamp: Number(block.timestamp),
+    events: ownedLogs
+      .map((log) => decodeIchiVaultStateLog(log, snapshot))
+      .filter((event) => event !== null),
+  };
 }
 
 /** Owns one immutable, canonical generation of the ICHI pricing snapshot. */
@@ -95,16 +140,16 @@ export class IchiVaultReplica {
 
   readView() {
     if (!this.#snapshot) throw new Error("ICHI Vault replica is not initialized");
-    const snapshot = this.#snapshot;
-    const quote = this.#quote;
-    return Object.freeze({
-      blockNumber: snapshot.blockNumber,
-      blockHash: snapshot.blockHash,
-      snapshot,
-      quoteImmediateExit(deposit1) {
-        return quote(snapshot, deposit1);
-      },
-    });
+    return publicReadView(this.#snapshot, this.#quote);
+  }
+
+  projectBlock({ block, logs }) {
+    if (!this.#snapshot) throw new Error("ICHI Vault replica is not initialized");
+    const projected = this.#applyBlock(
+      this.#snapshot,
+      projectedUpdate(this.#snapshot, block, logs),
+    );
+    return publicReadView(projected, this.#quote);
   }
 
   #enqueue(operation) {

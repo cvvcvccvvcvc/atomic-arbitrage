@@ -2,6 +2,7 @@ import { readConcentratedLiquidityBlockUpdate } from "../../adapters/evm/advance
 import { loadConcentratedLiquiditySnapshot } from "../../adapters/evm/loadConcentratedLiquiditySnapshot.js";
 import { quoteConcentratedLiquidityExactInput } from "../../domain/concentratedLiquidity.js";
 import { applyConcentratedLiquidityBlock } from "../../domain/concentratedLiquidityState.js";
+import { decodeConcentratedLiquidityLog } from "../../adapters/evm/concentratedLiquidityLogDecoder.js";
 
 function requireBlock(block, label) {
   if (!block || !Number.isInteger(Number(block.number)) || !block.hash) {
@@ -77,6 +78,27 @@ function publicPoolState(id, snapshot) {
   });
 }
 
+function publicReadView(poolSpecs, snapshots, quote, identity) {
+  return Object.freeze({
+    blockNumber: identity.number,
+    blockHash: identity.hash,
+    pools: poolSpecs.map((spec) => publicPoolState(spec.id, snapshots.get(spec.id))),
+    quoteExactInput(poolId, tokenIn, amountIn) {
+      const snapshot = snapshots.get(poolId);
+      if (!snapshot) throw new Error(`unknown pool ${poolId}`);
+      return quote(snapshot, tokenIn, amountIn);
+    },
+  });
+}
+
+function feeForPool(feePipsByPool, poolId, fallback) {
+  const value =
+    feePipsByPool instanceof Map
+      ? feePipsByPool.get(poolId)
+      : feePipsByPool?.[poolId];
+  return value ?? fallback;
+}
+
 /**
  * Keeps a group of V3-compatible pool replicas at one canonical block. A read
  * view captures one immutable generation so a split search cannot mix blocks.
@@ -145,21 +167,52 @@ export class ConcentratedLiquidityReplicaSet {
     if (!this.#identity || !this.#snapshots) {
       throw new Error("concentrated-liquidity replicas are not initialized");
     }
-    const identity = this.#identity;
-    const snapshots = this.#snapshots;
-    const quote = this.#quote;
-    return Object.freeze({
-      blockNumber: identity.number,
-      blockHash: identity.hash,
-      pools: this.#poolSpecs.map((spec) =>
-        publicPoolState(spec.id, snapshots.get(spec.id)),
-      ),
-      quoteExactInput(poolId, tokenIn, amountIn) {
-        const snapshot = snapshots.get(poolId);
-        if (!snapshot) throw new Error(`unknown pool ${poolId}`);
-        return quote(snapshot, tokenIn, amountIn);
-      },
-    });
+    return publicReadView(
+      this.#poolSpecs,
+      this.#snapshots,
+      this.#quote,
+      this.#identity,
+    );
+  }
+
+  projectBlock({ block, logs, feePipsByPool = null }) {
+    if (!this.#identity || !this.#snapshots) {
+      throw new Error("concentrated-liquidity replicas are not initialized");
+    }
+    if (!Array.isArray(logs)) throw new TypeError("logs must be an array");
+    const blockNumber = Number(block?.number);
+    const projected = new Map();
+    for (const spec of this.#poolSpecs) {
+      const snapshot = this.#snapshots.get(spec.id);
+      const poolLogs = logs.filter(
+        (log) =>
+          typeof log?.address === "string" &&
+          log.address.toLowerCase() === snapshot.poolAddress.toLowerCase(),
+      );
+      for (const log of poolLogs) {
+        if (Number(log.blockNumber) !== blockNumber || log.removed === true) {
+          throw new Error(`pool ${spec.id} projection log has the wrong block identity`);
+        }
+      }
+      projected.set(
+        spec.id,
+        this.#applyBlock(snapshot, {
+          number: blockNumber,
+          hash: block.hash,
+          parentHash: block.parentHash,
+          feePips: feeForPool(feePipsByPool, spec.id, snapshot.feePips),
+          events: poolLogs
+            .map(decodeConcentratedLiquidityLog)
+            .filter((event) => event !== null),
+        }),
+      );
+    }
+    const identity = Object.freeze({ number: blockNumber, hash: block.hash });
+    assertSynchronized(projected, block, this.#poolSpecs);
+    if ([...projected.values()].some(needsRecentering)) {
+      throw new Error("pending pool projection left the loaded tick window");
+    }
+    return publicReadView(this.#poolSpecs, projected, this.#quote, identity);
   }
 
   #enqueue(operation) {

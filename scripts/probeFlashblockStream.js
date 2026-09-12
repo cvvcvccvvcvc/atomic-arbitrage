@@ -69,6 +69,7 @@ const providerShapes = new Map();
 let disconnected = null;
 let gapCount = 0;
 let lastGapReason = null;
+let observedTransactionCount = 0;
 
 const source = new ReconnectingFlashblocksSource({
   url: websocketUrl(),
@@ -107,6 +108,10 @@ await source.start({
           topicCounts.set(topic, (topicCounts.get(topic) ?? 0) + 1);
         }
       }
+      return;
+    }
+    if (event.kind === "transaction-observed") {
+      observedTransactionCount += 1;
       return;
     }
     if (event.kind === "gap") {
@@ -156,6 +161,7 @@ console.log(
         (sum, count) => sum + count,
         0,
       ),
+      observedTransactionCount,
       topicCounts: Object.fromEntries(topicCounts),
       elapsedMs: Number((performance.now() - startedAtMs).toFixed(3)),
       sendsTransactions: false,

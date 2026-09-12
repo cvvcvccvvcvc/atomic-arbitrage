@@ -182,4 +182,20 @@ describe("concentrated-liquidity replica set", function () {
     expect(calls.updates).to.have.length(4);
     expect(replicas.status().blockNumber).to.equal(102);
   });
+
+  it("projects a pending block without changing canonical pool snapshots", async function () {
+    const { replicas } = harness();
+    await replicas.bootstrap(100);
+
+    const projected = replicas.projectBlock({
+      block: block(101, "0x101", "0x100"),
+      logs: [],
+    });
+
+    expect(projected.blockNumber).to.equal(101);
+    expect((await projected.quoteExactInput("pancake", "unused", 1n)).amountOut).to.equal(
+      101n,
+    );
+    expect(replicas.status().blockNumber).to.equal(100);
+  });
 });

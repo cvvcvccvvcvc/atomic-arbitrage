@@ -218,9 +218,10 @@ Pure-модель уже побитно совпала с Vault на max/p99/neg
 со свежим snapshot после реального Hydrex swap и внешнего Vault deposit. Она
 повторяет Algebra cumulative tick и обновляет LP principal локально; сложные
 Vault/pool события, gap и reorg вызывают reload. Canonical Vault и exit pools
-уже закрыты одним неизменяемым market generation. Pending/Flashblock replica
-ещё не подключена, поэтому текущий E4 collector по-прежнему симулирует
-фиксированные размеры.
+закрыты одним неизменяемым market generation. Pending overlay ждёт первую
+полную границу блока, проверяет все transaction indexes и чисто проецирует
+накопленные receipt logs поверх canonical parent. Текущий E4 collector ещё не
+использует этот view для выбора размера и симулирует фиксированные размеры.
 
 На max/p99 E2-blocks exact `$2k/$3k/$5k` выходы составляли `0.265–0.631 WETH`.
 Для всех них optimum остался 100% Pancake. На max block Aerodrome leg впервые
@@ -343,11 +344,14 @@ Transport wrapper после разрыва публикует один gap, п�
 Ошибка consumer callback или исчерпание восьми повторов останавливает run.
 Pending replica после gap не используется до восстановления canonical parent.
 
-Для точной pending-проекции source может заменить `pendingLogs` на
-`newFlashblockTransactions(true)`. Тогда все релевантные logs одной транзакции
-передаются одним событием, а failed и нерелевантные транзакции отбрасываются до
-planner. Этот режим opt-in из-за входящего full-chain трафика; обычный shadow
-сохраняет фильтрованную подписку.
+Для точной pending-проекции source заменяет `pendingLogs` на
+`newFlashblockTransactions(true)`. Все релевантные logs одной транзакции
+передаются одним событием. Каждая транзакция, включая failed и нерелевантную,
+также даёт компактный marker: только так overlay доказывает, что увидел все
+индексы до `transactionCount`. После запуска или reconnect он пропускает
+остаток текущего блока и начинает публиковать view со следующей полной границы.
+Режим opt-in из-за входящего full-chain трафика; обычный shadow сохраняет
+фильтрованную подписку.
 
 Wire format не считается частью domain-контракта. Base raw stream содержит
 `payload_id/index/base/diff`, а текущий provider возвращает накопленный block

@@ -128,6 +128,10 @@ function publicFlashblock(candidate, previous, duplicate = false) {
     providerShape: candidate.shape,
     index: candidate.index,
     payloadId: candidate.payloadId,
+    transactionHashes:
+      candidate.transactions === null
+        ? null
+        : Object.freeze([...candidate.transactions]),
     transactionCount: candidate.transactionCount,
     transactionsAdded: duplicate
       ? 0

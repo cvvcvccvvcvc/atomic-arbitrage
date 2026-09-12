@@ -19,6 +19,37 @@ function childReplica({ kind, failAt, wrongHashAt, calls, delayAt } = {}) {
     };
     return identity;
   };
+  const viewFor = (captured) => {
+    if (kind === "vault") {
+      return Object.freeze({
+        blockNumber: captured.number,
+        blockHash: captured.hash,
+        snapshot: Object.freeze({
+          token0: TOKEN0,
+          token1: TOKEN1,
+          generation: captured.number,
+        }),
+        quoteImmediateExit: (amount) => ({ generation: captured.number, amount }),
+      });
+    }
+    return Object.freeze({
+      blockNumber: captured.number,
+      blockHash: captured.hash,
+      pools: Object.freeze([
+        Object.freeze({
+          id: "pancake",
+          token0: Object.freeze({ address: TOKEN1 }),
+          token1: Object.freeze({ address: TOKEN0 }),
+        }),
+      ]),
+      quoteExactInput: (poolId, tokenIn, amountIn) => ({
+        generation: captured.number,
+        poolId,
+        tokenIn,
+        amountIn,
+      }),
+    });
+  };
   return {
     bootstrap(blockNumber) {
       return update(blockNumber, "bootstrap");
@@ -27,35 +58,12 @@ function childReplica({ kind, failAt, wrongHashAt, calls, delayAt } = {}) {
       return update(blockNumber, "syncTo");
     },
     readView() {
-      const captured = identity;
-      if (kind === "vault") {
-        return Object.freeze({
-          blockNumber: captured.number,
-          blockHash: captured.hash,
-          snapshot: Object.freeze({
-            token0: TOKEN0,
-            token1: TOKEN1,
-            generation: captured.number,
-          }),
-          quoteImmediateExit: (amount) => ({ generation: captured.number, amount }),
-        });
-      }
-      return Object.freeze({
-        blockNumber: captured.number,
-        blockHash: captured.hash,
-        pools: Object.freeze([
-          Object.freeze({
-            id: "pancake",
-            token0: Object.freeze({ address: TOKEN1 }),
-            token1: Object.freeze({ address: TOKEN0 }),
-          }),
-        ]),
-        quoteExactInput: (poolId, tokenIn, amountIn) => ({
-          generation: captured.number,
-          poolId,
-          tokenIn,
-          amountIn,
-        }),
+      return viewFor(identity);
+    },
+    projectBlock({ block: projectedBlock }) {
+      return viewFor({
+        number: Number(projectedBlock.number),
+        hash: projectedBlock.hash,
       });
     },
   };
@@ -148,6 +156,28 @@ describe("ICHI exit-market replica set", function () {
 
     expect(replica.status()).to.include({ blockNumber: 100, blockHash: "0x100" });
     expect(reads).to.deep.equal([]);
+  });
+
+  it("projects a pending child block without publishing it", async function () {
+    const { replica } = harness();
+    await replica.bootstrap(100);
+
+    const pending = replica.projectBlock({
+      block: {
+        number: 101,
+        hash: "0x101",
+        parentHash: "0x100",
+        timestamp: 1_101,
+      },
+      logs: [],
+    });
+
+    expect(pending.blockNumber).to.equal(101);
+    expect(pending.quoteImmediateExit(4n)).to.deep.equal({
+      generation: 101,
+      amount: 4n,
+    });
+    expect(replica.status().blockNumber).to.equal(100);
   });
 
   it("serializes concurrent updates", async function () {

@@ -245,6 +245,7 @@ await source.start({
       });
       return;
     }
+    if (event.kind === "transaction-observed") return;
     const blockNumber = event.flashblock.identity.number;
     if (blockNumber === latestBlockNumber) return;
     latestBlockNumber = blockNumber;

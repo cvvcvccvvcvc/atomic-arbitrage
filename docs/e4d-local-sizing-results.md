@@ -76,12 +76,27 @@ free balance/total supply после внешнего deposit. Fork-провер
 deposit, затем сравнили результат со свежим snapshot того же блока. Spot, оба
 TWAP, totals, free balances, supply и positions совпали до base unit.
 
-## Следующий gate
+## Pending hot path
 
 Canonical Vault/Hydrex updater завершён. `IchiExitMarketReplicaSet` уже
 публикует Vault и exit pools одним canonical block identity, сохраняет старый
 read view при частичной ошибке и принимает готовый Flashblock header без
-дополнительного чтения. Для pending hot path остаётся доказать полноту payload:
+дополнительного чтения.
+
+Full-transaction source и `PendingIchiMarketProjection` закрывают полноту
+payload. Source отдаёт полный релевантный receipt до компактного marker каждой
+транзакции. Overlay ждёт новую высоту после запуска/reconnect, требует все
+индексы `0..transactionCount-1` и применяет накопленные logs только поверх
+точного canonical parent. Gap, конфликт identity или неполный prefix удаляют
+временный view.
+
+12-секундный live smoke получил 1 296 transaction markers, 55 полных headers и
+11 релевантных транзакций без gap. Дополнительных RPC не было; время от header
+до доказанной полноты p50/p95/max составило `0.079/0.200/11.969 ms`.
+
+Следующий gate — подключить view к локальному optimizer в collector, выполнить
+одну exact simulation выбранного calldata и измерить pure/exact PnL вместе с
+полной signal→plan→simulation latency.
 
 Отдельный Base-fork smoke загрузил настоящий Vault, Pancake и Aerodrome на одном
 локальном block hash через новый координатор; обе WETH→USDC quotes рассчитались

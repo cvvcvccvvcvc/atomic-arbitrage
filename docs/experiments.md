@@ -21,7 +21,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E2b | Окупает ли бесплатный Morpho flash loan свою сложность? | Функционально подтверждён; production gate закрыт | [`e2b-morpho-fork-results.md`](e2b-morpho-fork-results.md) |
 | E3 | Когда split Pancake/Aerodrome/Hydrex улучшает single-Pancake? | Локальная модель подтверждена; market gate открыт | [`e3-local-routing-results.md`](e3-local-routing-results.md) |
 | E4 | Укладываются ли detect/simulate/submit в доступное preconfirmation window? | Функциональный pending probe подтверждён; latency/economics gate открыт | [`e4-pending-probe-results.md`](e4-pending-probe-results.md) |
-| E4d | Можно ли выбирать deposit локально и оставить одну exact simulation? | Canonical Vault + exit market generation подтверждено; pending replica не подключена | [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md) |
+| E4d | Можно ли выбирать deposit локально и оставить одну exact simulation? | Полная pending market projection подтверждена; collector integration следующий | [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md) |
 | E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
 
@@ -161,10 +161,12 @@ WSS signal adapter подписывается на `newFlashblocks` и одну 
 
 Sequence tracker уже нормализует официальный raw diff и фактический accumulated
 block format провайдера, проверяет index/transaction prefix и выдаёт gap event.
-Opt-in full-transaction stream уже выдаёт один атомарный набор релевантных logs;
-15-секундный live smoke увидел девять таких транзакций без gap. До включения
-pending local model остаётся спроецировать накопленные транзакции от canonical
-parent. Архитектура учитывает будущий Denim:
+Opt-in full-transaction stream выдаёт один атомарный набор релевантных logs и
+marker каждого transaction index. Pending overlay ждёт полную границу после
+подписки/reconnect, проверяет все индексы до `transactionCount` и проецирует
+накопленные receipts от canonical parent без RPC. 12-секундный live smoke
+получил 55 полных headers; задержка доказательства полноты была p50 `0.079 ms`,
+p95 `0.200 ms`, max `11.969 ms`, без gap. Архитектура учитывает будущий Denim:
 transport сменится на canonical `newHeads/logs`, когда Base назначит активацию.
 
 Первый event-driven smoke использует latest-only runner: текущая exact evaluation
@@ -211,10 +213,10 @@ Fork gate для математики пройден. Canonical replica такж
 координатор теперь публикует Vault и exit pools только как одно поколение с
 общим canonical block hash; Base-fork smoke загрузил реальные Vault, Pancake и
 Aerodrome через этот барьер, а частичный update не становится видимым planner.
-Hot-path gate остаётся открытым: требуется построить тот же барьер для pending/
-Flashblock identity и подтвердить recovery при неполном payload. После этого
-collector заменит три полных simulations одной simulation локально выбранного
-calldata. Подробности и latency:
+Pending/Flashblock identity barrier и recovery при неполном payload завершены.
+Hot-path gate остаётся открытым на уровне collector: он должен взять размер из
+этого локального view, выполнить одну полную simulation неизменённого calldata
+и сравнить pure/exact PnL. Подробности и latency:
 [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md).
 
 ## E5: безопасность

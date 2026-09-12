@@ -3,9 +3,12 @@ function requireReplica(replica, label) {
     !replica ||
     typeof replica.bootstrap !== "function" ||
     typeof replica.syncTo !== "function" ||
-    typeof replica.readView !== "function"
+    typeof replica.readView !== "function" ||
+    typeof replica.projectBlock !== "function"
   ) {
-    throw new TypeError(`${label} must implement bootstrap, syncTo, and readView`);
+    throw new TypeError(
+      `${label} must implement bootstrap, syncTo, readView, and projectBlock`,
+    );
   }
   return replica;
 }
@@ -54,6 +57,21 @@ function assertCompatiblePair(vaultView, exitPoolsView) {
       throw new Error(`pool ${pool.id} does not match the Vault token pair`);
     }
   }
+}
+
+function publicReadView(generation) {
+  return Object.freeze({
+    blockNumber: generation.blockNumber,
+    blockHash: generation.blockHash,
+    vaultSnapshot: generation.vaultView.snapshot,
+    pools: generation.exitPoolsView.pools,
+    quoteImmediateExit(deposit1) {
+      return generation.vaultView.quoteImmediateExit(deposit1);
+    },
+    quoteExactInput(poolId, tokenIn, amountIn) {
+      return generation.exitPoolsView.quoteExactInput(poolId, tokenIn, amountIn);
+    },
+  });
 }
 
 function failedUpdateMessage(results) {
@@ -110,19 +128,39 @@ export class IchiExitMarketReplicaSet {
     if (!this.#generation) {
       throw new Error("ICHI exit-market replicas are not initialized");
     }
-    const generation = this.#generation;
-    return Object.freeze({
-      blockNumber: generation.blockNumber,
-      blockHash: generation.blockHash,
-      vaultSnapshot: generation.vaultView.snapshot,
-      pools: generation.exitPoolsView.pools,
-      quoteImmediateExit(deposit1) {
-        return generation.vaultView.quoteImmediateExit(deposit1);
-      },
-      quoteExactInput(poolId, tokenIn, amountIn) {
-        return generation.exitPoolsView.quoteExactInput(poolId, tokenIn, amountIn);
-      },
+    return publicReadView(this.#generation);
+  }
+
+  projectBlock({ block, logs, feePipsByPool = null }) {
+    if (!this.#generation) {
+      throw new Error("ICHI exit-market replicas are not initialized");
+    }
+    if (
+      Number(block?.number) !== this.#generation.blockNumber + 1 ||
+      typeof block?.parentHash !== "string" ||
+      block.parentHash.toLowerCase() !== this.#generation.blockHash.toLowerCase()
+    ) {
+      throw new Error("pending block does not extend the published canonical market");
+    }
+    const vaultView = this.#vaultReplica.projectBlock({ block, logs });
+    const exitPoolsView = this.#exitPoolsReplica.projectBlock({
+      block,
+      logs,
+      feePipsByPool,
     });
+    const target = requireBlock(block, "pending block identity");
+    if (!sameBlock(vaultView, target) || !sameBlock(exitPoolsView, target)) {
+      throw new Error("pending market projection has mismatched child identities");
+    }
+    assertCompatiblePair(vaultView, exitPoolsView);
+    return publicReadView(
+      Object.freeze({
+        blockNumber: target.number,
+        blockHash: target.hash,
+        vaultView,
+        exitPoolsView,
+      }),
+    );
   }
 
   #enqueue(operation) {

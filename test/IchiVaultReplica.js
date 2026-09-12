@@ -41,9 +41,16 @@ function harness({ blocks, failAt } = {}) {
     const chainBlock = chain.get(Number(blockTag));
     calls.loads.push(Number(blockTag));
     return Object.freeze({
+      vaultAddress: vaultSpec.vaultAddress,
+      sourcePoolAddress: vaultSpec.sourcePoolAddress,
+      sourcePluginAddress: vaultSpec.sourcePluginAddress,
+      sourcePluginBeaconAddress: vaultSpec.sourcePluginBeaconAddress,
+      token0: vaultSpec.token0Address,
+      token1: vaultSpec.token1Address,
       blockNumber: chainBlock.number,
       blockHash: chainBlock.hash,
       parentHash: chainBlock.parentHash,
+      blockTimestamp: chainBlock.timestamp,
       spotTick: chainBlock.number,
       twapTick: chainBlock.number - 1,
       auxTwapTick: chainBlock.number - 2,
@@ -134,5 +141,22 @@ describe("ICHI Vault replica service", function () {
     expect(second).to.include({ mode: "incremental", blockNumber: 102 });
     expect(calls.updates).to.deep.equal([101, 102]);
     expect(replica.status().blockNumber).to.equal(102);
+  });
+
+  it("projects a pending block without changing the canonical snapshot", async function () {
+    const { replica } = harness();
+    await replica.bootstrap(100);
+
+    const projected = replica.projectBlock({
+      block: block(101, "0x101", "0x100"),
+      logs: [],
+    });
+
+    expect(projected.blockNumber).to.equal(101);
+    expect(projected.quoteImmediateExit(3n)).to.deep.equal({
+      blockNumber: 101,
+      deposit1: 3n,
+    });
+    expect(replica.status().blockNumber).to.equal(100);
   });
 });

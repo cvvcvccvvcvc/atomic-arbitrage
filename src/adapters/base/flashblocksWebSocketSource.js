@@ -42,7 +42,35 @@ function transactionHash(value, label) {
   return value.toLowerCase();
 }
 
-function compactRelevantTransaction(transaction, isRelevantLog) {
+function compactTransactionObservation(transaction) {
+  if (!transaction || typeof transaction !== "object") {
+    throw new Error("Flashblocks returned an invalid full transaction");
+  }
+  const blockNumberKey = quantityKey(
+    transaction.blockNumber,
+    "Flashblocks transaction block number",
+  );
+  const transactionIndexKey = quantityKey(
+    transaction.transactionIndex,
+    "Flashblocks transaction index",
+  );
+  if (
+    BigInt(blockNumberKey) > BigInt(Number.MAX_SAFE_INTEGER) ||
+    BigInt(transactionIndexKey) > BigInt(Number.MAX_SAFE_INTEGER)
+  ) {
+    throw new Error("Flashblocks transaction identity exceeds the safe integer range");
+  }
+  return Object.freeze({
+    transactionHash: transactionHash(
+      transaction.hash,
+      "Flashblocks transaction hash",
+    ),
+    blockNumber: Number(blockNumberKey),
+    transactionIndex: Number(transactionIndexKey),
+  });
+}
+
+function compactRelevantTransaction(transaction, isRelevantLog, observation) {
   if (!transaction || typeof transaction !== "object") {
     throw new Error("Flashblocks returned an invalid full transaction");
   }
@@ -52,18 +80,9 @@ function compactRelevantTransaction(transaction, isRelevantLog) {
   if (transaction.status !== "0x1") return null;
   const logs = transaction.logs.filter(isRelevantLog).map(compactLog);
   if (logs.length === 0) return null;
-  const expectedTransactionHash = transactionHash(
-    transaction.hash,
-    "Flashblocks transaction hash",
-  );
-  const expectedBlockNumber = quantityKey(
-    transaction.blockNumber,
-    "Flashblocks transaction block number",
-  );
-  const expectedTransactionIndex = quantityKey(
-    transaction.transactionIndex,
-    "Flashblocks transaction index",
-  );
+  const expectedTransactionHash = observation.transactionHash;
+  const expectedBlockNumber = String(observation.blockNumber);
+  const expectedTransactionIndex = String(observation.transactionIndex);
   const blockHashes = new Set(
     logs.map((log) => transactionHash(log.blockHash, "relevant log block hash")),
   );
@@ -299,16 +318,26 @@ export class FlashblocksWebSocketSource {
             return;
           }
           if (kind === "full-transaction") {
+            const observation = compactTransactionObservation(message.params.result);
             const transaction = compactRelevantTransaction(
               message.params.result,
               this.#isRelevantTransactionLog,
+              observation,
             );
-            if (!transaction) return;
+            if (transaction) {
+              onEvent(
+                Object.freeze({
+                  kind: "relevant-transaction",
+                  receivedAtMs,
+                  payload: transaction,
+                }),
+              );
+            }
             onEvent(
               Object.freeze({
-                kind: "relevant-transaction",
+                kind: "transaction-observed",
                 receivedAtMs,
-                payload: transaction,
+                payload: observation,
               }),
             );
             return;

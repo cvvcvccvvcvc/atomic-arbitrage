@@ -174,7 +174,7 @@ describe("Flashblocks WebSocket source", function () {
       ],
     });
 
-    expect(events).to.have.length(1);
+    expect(events).to.have.length(2);
     expect(events[0].kind).to.equal("relevant-transaction");
     expect(events[0].payload).to.include({
       transactionHash: hash(700),
@@ -183,6 +183,47 @@ describe("Flashblocks WebSocket source", function () {
       transactionIndex: "0x2",
     });
     expect(events[0].payload.logs).to.have.length(1);
+    expect(events[1]).to.deep.include({
+      kind: "transaction-observed",
+      receivedAtMs: events[0].receivedAtMs,
+    });
+    expect(events[1].payload).to.deep.equal({
+      transactionHash: hash(700),
+      blockNumber: 16,
+      transactionIndex: 2,
+    });
+    source.stop();
+  });
+
+  it("observes irrelevant and failed transactions for block completeness", async function () {
+    const socket = new FakeWebSocket();
+    const events = [];
+    const source = new FlashblocksWebSocketSource({
+      url: "wss://unused.invalid",
+      addresses: ["0x0000000000000000000000000000000000000001"],
+      includeFullTransactions: true,
+      webSocketFactory() {
+        queueMicrotask(() => socket.emit("open"));
+        return socket;
+      },
+    });
+    await source.start({ onEvent: (event) => events.push(event) });
+
+    for (const [transactionIndex, status] of [[0, "0x1"], [1, "0x0"]]) {
+      socket.notify("log-sub", {
+        hash: hash(710 + transactionIndex),
+        blockNumber: "0x10",
+        transactionIndex: `0x${transactionIndex.toString(16)}`,
+        status,
+        logs: [],
+      });
+    }
+
+    expect(events.map(({ kind }) => kind)).to.deep.equal([
+      "transaction-observed",
+      "transaction-observed",
+    ]);
+    expect(events.map(({ payload }) => payload.transactionIndex)).to.deep.equal([0, 1]);
     source.stop();
   });
 
