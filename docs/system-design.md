@@ -182,9 +182,15 @@ Pancake V3, Aerodrome Slipstream и Hydrex Integral используют кон�
 точного крупного split; нужны tick bitmap/liquidity net или официальные quoter
 вызовы. Математика V3 описана в whitepaper Uniswap.^4
 
-Первая shadow-версия может проверить небольшую сетку split через параллельный
-RPC batch. Для latency-критичного runtime предпочтителен локальный tick cache и
-детерминированный solver:
+E3 реализовал общий локальный tick cache и детерминированный двухпуловый solver.
+Начальный snapshot загружается через Multicall, затем `Swap/Mint/Burn` применяются
+строго по последовательным block identities. Gap, reorg или выход quote за
+загруженное bitmap-окно требуют полной перезагрузки. Aerodrome dynamic fee
+читается от имени EOA оператора, потому что fee module поддерживает скидку по
+`tx.origin`.
+
+Локальная модель является быстрым поисковиком кандидата, а не разрешением на
+submit. Поток остаётся таким:
 
 1. получить `Q(D)` полным Vault simulation для каждого candidate deposit;
 2. найти лучший single-pool quote;
@@ -193,9 +199,12 @@ RPC batch. Для latency-критичного runtime предпочтител�
 5. выполнить один полный `eth_call` выбранного executor calldata;
 6. сравнить exact PnL с простым маршрутом и route increment.
 
-Пока размеры малы и Pancake заметно глубже, фиксированная сетка депозитов
-`$2k/$3k/$5k` и single-Pancake route дают более ценный и безопасный прототип,
-чем ранняя реализация универсального smart-order-router.
+На max/p99 E2-blocks exact `$2k/$3k/$5k` выходы составляли `0.265–0.631 WETH`.
+Для всех них optimum остался 100% Pancake. На max block Aerodrome leg впервые
+появился около `5 WETH`: split улучшил gross output на $0.163969. Поэтому
+single-Pancake executor сохраняется, а общая модель уже готова собирать E3
+shadow evidence. Подробности находятся в
+[`e3-local-routing-results.md`](e3-local-routing-results.md).
 
 ### Предварительный swap в Hydrex
 
@@ -305,9 +314,15 @@ Quote service принадлежит chain adapter. Он собирает оди
 и предоставляет:
 
 - точный `deposit → withdraw` result для candidate `D`;
-- exact-output curves разрешённых pools;
+- exact-input output curves разрешённых pools;
 - gas estimate полного route;
 - block/flashblock identity и observation time.
+
+Для V3-совместимых exit pools adapter хранит `slot0`, active liquidity, fee,
+bitmap и liquidity net по тикам. Общая domain-математика не знает адресов или
+RPC. Pancake/Aerodrome adapters отвечают за ABI и fee semantics. Добавление
+нового DEX требует доказать совпадение его swap math и сравнить локальный output
+с реальным Quoter/router; похожий интерфейс сам по себе недостаточен.
 
 Результат с разными block identities недействителен. Ошибка pool/quoter не
 становится частичным успехом: planner может оценить subset без этого venue только

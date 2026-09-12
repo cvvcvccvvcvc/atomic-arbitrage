@@ -19,7 +19,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E1 | Может ли продажа обратно в Hydrex быть прибыльной? | Аналитически завершён | `system-design.md` |
 | E2 | Проходит ли полный атомарный цикл на историческом Base state? | Функционально подтверждён, gate открыт | [`e2-fork-results.md`](e2-fork-results.md) |
 | E2b | Окупает ли бесплатный Morpho flash loan свою сложность? | Функционально подтверждён; production gate закрыт | [`e2b-morpho-fork-results.md`](e2b-morpho-fork-results.md) |
-| E3 | Когда split Pancake/Aerodrome/Hydrex улучшает single-Pancake? | Запланирован | exact quote surface и subset comparison |
+| E3 | Когда split Pancake/Aerodrome/Hydrex улучшает single-Pancake? | Локальная модель подтверждена; market gate открыт | [`e3-local-routing-results.md`](e3-local-routing-results.md) |
 | E4 | Укладываются ли detect/simulate/submit в Flashblock? | Запланирован | shadow latency/capture distribution |
 | E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
@@ -88,6 +88,13 @@ E2b принимает Morpho как funding candidate для Base: premium ра
 актуальности EDR, E5 review, shadow и canary остаются обязательными.
 
 ## E3: оптимальный split
+
+Первый Base fork этап завершён: локальная модель побитно совпала с Pancake
+QuoterV2 и Aerodrome SwapRouter в обе стороны на max/p99/negative блоках. Для
+точных `$2k/$3k/$5k` Vault-выходов Aerodrome не дал gross improvement; на max
+block split появился только около `5 WETH`. Поэтому новый venue в executor не
+добавлен. Числа и latency находятся в
+[`e3-local-routing-results.md`](e3-local-routing-results.md).
 
 ### Данные
 

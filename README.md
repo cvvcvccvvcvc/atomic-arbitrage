@@ -10,6 +10,8 @@ USDC → ICHI WETH/USDC Vault deposit → withdraw → DEX sale → USDC
 Проект находится на стадии приватного fork-прототипа. Два ограниченных executor
 реализуют один фиксированный маршрут через Pancake V3: контрольный вариант с
 USDC оператора и экспериментальный вариант с fee-free Morpho flash loan.
+Off-chain E3-модель локально сопровождает тики Pancake и Aerodrome и ищет split
+без RPC на каждую точку; multi-venue контракт пока не реализован.
 Публичный deploy и движение реального капитала не разрешены. До canary нужны
 актуальный fork engine, shadow-наблюдение на Base Flashblocks, полный E5 review и
 отдельное решение о production.
@@ -52,12 +54,16 @@ npm run test:fork:negative
   balance invariants, trace allowlist и незакрытые ограничения E2.
 - [`docs/e2b-morpho-fork-results.md`](docs/e2b-morpho-fork-results.md) — точное
   сравнение owned-capital и Morpho funding на тех же fork-состояниях.
+- [`docs/e3-local-routing-results.md`](docs/e3-local-routing-results.md) — точность
+  локальной V3-модели, split-результат и latency.
 - [`docs/decisions/0001-separate-repository.md`](docs/decisions/0001-separate-repository.md)
   — почему проект отделён от CEX–DEX бота.
 - [`docs/decisions/0002-restricted-executor.md`](docs/decisions/0002-restricted-executor.md)
   — почему план строится off-chain, а контракт остаётся ограниченным.
 - [`docs/decisions/0003-morpho-flash-executor.md`](docs/decisions/0003-morpho-flash-executor.md)
   — почему Morpho funding реализован отдельным executor.
+- [`docs/decisions/0004-local-concentrated-liquidity-model.md`](docs/decisions/0004-local-concentrated-liquidity-model.md)
+  — как локально поддерживается состояние Pancake/Aerodrome.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.

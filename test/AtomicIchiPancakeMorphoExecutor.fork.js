@@ -158,6 +158,18 @@ async function traceCall(from, to, data) {
   ]);
 }
 
+function executedEvent(executor, receipt) {
+  return receipt.logs
+    .map((log) => {
+      try {
+        return executor.interface.parseLog(log);
+      } catch {
+        return null;
+      }
+    })
+    .find((event) => event?.name === "Executed");
+}
+
 describe("AtomicIchiPancakeMorphoExecutor on the Base fork", function () {
   it("repays Morpho exactly and pays only the surplus to an unfunded operator", async function () {
     const fixture = await networkHelpers.loadFixture(deployFlashFixture);
@@ -176,6 +188,8 @@ describe("AtomicIchiPancakeMorphoExecutor on the Base fork", function () {
       .connect(operator)
       .executeFlash(amount, quotedSurplus, deadline);
     const receipt = await transaction.wait();
+    const executed = executedEvent(executor, receipt);
+    expect(executed).not.to.equal(undefined);
     const callTargets = await executionCallTargets(transaction.hash);
     const expectedTargets = [
       ...STATIC_EXECUTION_TARGETS,
@@ -188,6 +202,8 @@ describe("AtomicIchiPancakeMorphoExecutor on the Base fork", function () {
           forkCase: FORK_CASE,
           funding: "morpho",
           depositUSDC: "5000",
+          wethSold: ethers.formatEther(executed.args.wethSold),
+          swapOutputUSDC: ethers.formatUnits(executed.args.swapOutputUSDC, 6),
           surplusUSDC: ethers.formatUnits(quotedSurplus, 6),
           gasUsed: receipt.gasUsed.toString(),
           callTargets,
@@ -223,6 +239,46 @@ describe("AtomicIchiPancakeMorphoExecutor on the Base fork", function () {
         ownedExecutor.connect(operator).execute.staticCall(amount, 0, deadline),
       ]);
       expect(flashSurplus, `${size} USDC`).to.equal(ownedSurplus);
+    }
+  });
+
+  it("executes candidate sizes from one fork state", async function () {
+    const { executor, operator } =
+      await networkHelpers.loadFixture(deployFlashFixture);
+    const deadline = await deadlineAfter();
+
+    for (const size of ["2000", "3000", "5000"]) {
+      const stateSnapshot = await networkHelpers.takeSnapshot();
+      const amount = USDC(size);
+      const quotedSurplus = await executor
+        .connect(operator)
+        .executeFlash.staticCall(amount, 0, deadline);
+      const transaction = await executor
+        .connect(operator)
+        .executeFlash(amount, quotedSurplus, deadline);
+      const receipt = await transaction.wait();
+      const executed = executedEvent(executor, receipt);
+      expect(executed).not.to.equal(undefined);
+      expect(executed.args.surplusUSDC).to.equal(quotedSurplus);
+
+      if (process.env.REPORT_FORK_METRICS === "1") {
+        console.log(
+          JSON.stringify({
+            forkCase: FORK_CASE,
+            funding: "morpho",
+            depositUSDC: size,
+            shares: executed.args.shares.toString(),
+            wethSold: ethers.formatEther(executed.args.wethSold),
+            swapOutputUSDC: ethers.formatUnits(
+              executed.args.swapOutputUSDC,
+              6,
+            ),
+            surplusUSDC: ethers.formatUnits(quotedSurplus, 6),
+            gasUsed: receipt.gasUsed.toString(),
+          }),
+        );
+      }
+      await stateSnapshot.restore();
     }
   });
 
