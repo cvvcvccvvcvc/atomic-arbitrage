@@ -427,6 +427,7 @@ if (includeFullTransactions) {
   }
   const canonicalProvider = new JsonRpcProvider(canonicalRpcUrl, 8453, {
     staticNetwork: true,
+    batchMaxCount: 1,
   });
   const vaultReplica = new IchiVaultReplica({
     provider: canonicalProvider,
