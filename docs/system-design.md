@@ -338,6 +338,17 @@ Denim; источник сигналов поэтому является сме�
 оценка идёт, ожидающий marker заменяется более свежим, чтобы не исполнять очередь
 заведомо устаревших states.
 
+Wire format не считается частью domain-контракта. Base raw stream содержит
+`payload_id/index/base/diff`, а текущий provider возвращает накопленный block
+object. Adapter нормализует оба варианта, проверяет последовательный raw index
+или transaction prefix и передаёт явный gap в recovery. Нестабильный
+`metadata` не используется.
+
+Base планирует заменить Flashblocks каноническими блоками по 200 ms в Denim;
+срок mainnet activation пока не определён. После перехода source использует
+`newHeads/logs`, market replicas и planner остаются теми же, а pending overlay
+и pending simulation заменяются проверкой последнего canonical state.
+
 ### Quote service
 
 Quote service принадлежит chain adapter. Он собирает один согласованный snapshot

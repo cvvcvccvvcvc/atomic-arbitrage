@@ -98,6 +98,27 @@ state. `pendingLogs` является бесплатным по latency пред
 события и требует, чтобы callback только ставил работу в очередь. Длительный
 collector дополнительно нуждается в reconnect/resubscribe и явном gap marker.
 
+Повторная проверка 12 сентября обнаружила два поддерживаемых wire format.
+Официальный Base stream использует `payload_id/index/base/diff`, а настроенный
+provider отдаёт накопленный стандартный block object с растущим массивом
+transactions. Новый sequence tracker проверяет raw indexes либо accumulated
+transaction prefix и создаёт явный gap marker при пропуске, смене parent/hash
+или wire format. При новой accumulated-высоте он требует canonical parent sync:
+провайдер не присылает последний partial hash перед сменой блока. Shadow scripts
+теперь считают provider shape и gaps.
+
+Полный `newFlashblockTransactions(true)` даёт границу одной транзакции и все её
+logs, но короткий live sample составил `58.2 tx/s` и `0.317 MB/s`; постоянно
+парсить весь Base traffic ради нескольких адресов невыгодно. Recovery-чтение
+pending header и трёх фильтрованных log batches заняло p50 `153.624 ms`,
+p95/max `618.390 ms` на 12 samples. Поэтому оно годится после gap, но возвращать
+его в каждую возможность нельзя.
+
+Base также документировал будущий Denim, где Flashblocks заменяются canonical
+200-ms blocks. Mainnet activation пока не назначен. Transport поэтому остаётся
+отделённым от market replicas: после Denim `newHeads/logs` заменят текущие
+subscriptions, а локальная V3/ICHI математика сохранится.
+
 ## Event-driven end-to-end smoke
 
 Минутный collector связал реальный WSS stream с тем же exact evaluator. Trigger

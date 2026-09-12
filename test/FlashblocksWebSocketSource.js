@@ -2,6 +2,18 @@ import { expect } from "chai";
 
 import { FlashblocksWebSocketSource } from "../src/adapters/base/flashblocksWebSocketSource.js";
 
+const hash = (value) => `0x${value.toString(16).padStart(64, "0")}`;
+
+function flashblock(transactions = [hash(100)]) {
+  return {
+    number: "0x10",
+    hash: hash(16),
+    parentHash: hash(15),
+    timestamp: "0x100",
+    transactions,
+  };
+}
+
 class FakeWebSocket {
   listeners = new Map();
   sent = [];
@@ -72,7 +84,7 @@ describe("Flashblocks WebSocket source", function () {
       "0x0000000000000000000000000000000000000001",
     ]);
 
-    socket.notify("flash-sub", { number: "0x10" });
+    socket.notify("flash-sub", flashblock());
     clock = 20;
     socket.notify("log-sub", { address: "0x0000000000000000000000000000000000000001" });
     expect(events.map((event) => event.kind)).to.deep.equal([
@@ -80,9 +92,39 @@ describe("Flashblocks WebSocket source", function () {
       "relevant-log",
     ]);
     expect(events.map((event) => event.receivedAtMs)).to.deep.equal([10, 20]);
+    expect(events[0].flashblock.identity).to.deep.equal({
+      number: 16,
+      hash: hash(16),
+      parentHash: hash(15),
+      timestamp: 256,
+    });
 
     source.stop();
     expect(socket.closed).to.equal(true);
+  });
+
+  it("emits a gap before accepting a complete replacement payload", async function () {
+    const socket = new FakeWebSocket();
+    const events = [];
+    const source = new FlashblocksWebSocketSource({
+      url: "wss://unused.invalid",
+      addresses: ["0x0000000000000000000000000000000000000001"],
+      webSocketFactory() {
+        queueMicrotask(() => socket.emit("open"));
+        return socket;
+      },
+    });
+    await source.start({ onEvent: (event) => events.push(event) });
+    socket.notify("flash-sub", flashblock([hash(100)]));
+    socket.notify("flash-sub", flashblock([hash(999)]));
+
+    expect(events.map((event) => event.kind)).to.deep.equal([
+      "flashblock",
+      "gap",
+      "flashblock",
+    ]);
+    expect(events[1].reason).to.equal("accumulated transaction prefix changed");
+    source.stop();
   });
 
   it("fails closed when either subscription is rejected", async function () {

@@ -1,5 +1,7 @@
 import { getAddress } from "ethers";
 
+import { FlashblockSequenceTracker } from "../../domain/flashblockSequence.js";
+
 function requirePositiveInteger(name, value) {
   if (!Number.isInteger(value) || value <= 0) {
     throw new TypeError(`${name} must be a positive integer`);
@@ -28,6 +30,7 @@ export class FlashblocksWebSocketSource {
   #started = false;
   #stopped = false;
   #subscriptions = new Map();
+  #sequence = new FlashblockSequenceTracker();
 
   constructor({
     url,
@@ -61,6 +64,7 @@ export class FlashblocksWebSocketSource {
     }
     this.#started = true;
     this.#stopped = false;
+    this.#sequence.reset();
     const socket = this.#webSocketFactory(this.#url);
     this.#socket = socket;
 
@@ -155,10 +159,33 @@ export class FlashblocksWebSocketSource {
         const kind = this.#subscriptions.get(message.params?.subscription);
         if (!kind) return;
         try {
+          const receivedAtMs = this.#now();
+          if (kind === "flashblock") {
+            const normalized = this.#sequence.accept(message.params.result);
+            if (normalized.gap) {
+              onEvent(
+                Object.freeze({
+                  kind: "gap",
+                  receivedAtMs,
+                  ...normalized.gap,
+                }),
+              );
+            }
+            if (!normalized.flashblock) return;
+            onEvent(
+              Object.freeze({
+                kind,
+                receivedAtMs,
+                payload: message.params.result,
+                flashblock: normalized.flashblock,
+              }),
+            );
+            return;
+          }
           onEvent(
             Object.freeze({
               kind,
-              receivedAtMs: this.#now(),
+              receivedAtMs,
               payload: message.params.result,
             }),
           );

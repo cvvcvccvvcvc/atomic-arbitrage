@@ -108,6 +108,8 @@ Run остаётся read-only.
   — как события обновляют Vault/Hydrex snapshot и когда требуется reload.
 - [`docs/decisions/0008-coherent-market-generation.md`](docs/decisions/0008-coherent-market-generation.md)
   — как Vault и все exit pools публикуются planner только на одном block identity.
+- [`docs/decisions/0009-base-state-stream.md`](docs/decisions/0009-base-state-stream.md)
+  — как проверяется последовательность Flashblocks и сохраняется путь к Denim.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.

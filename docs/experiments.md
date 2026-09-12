@@ -159,6 +159,12 @@ WSS signal adapter подписывается на `newFlashblocks` и одну 
 подписки закрывает текущий run; перед 72-часовым сбором добавляются bounded
 reconnect, resubscribe и gap marker с принудительной полной resimulation.
 
+Sequence tracker уже нормализует официальный raw diff и фактический accumulated
+block format провайдера, проверяет index/transaction prefix и выдаёт gap event.
+Reconnect/resubscribe и сбор всех событий одной релевантной транзакции всё ещё
+нужны до включения pending local model. Архитектура учитывает будущий Denim:
+transport сменится на canonical `newHeads/logs`, когда Base назначит активацию.
+
 Первый event-driven smoke использует latest-only runner: текущая exact evaluation
 не прерывается, но из всех пришедших за это время signals сохраняется только
 последний. Это ограничивает очередь одним элементом и измеряет

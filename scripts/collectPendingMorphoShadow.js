@@ -109,6 +109,8 @@ const summary = {
   errorCount: 0,
   lastErrors: [],
   disconnectReason: null,
+  gapCount: 0,
+  lastGapReason: null,
   sendsTransactions: false,
 };
 const recentTransactions = new Map();
@@ -184,6 +186,11 @@ const source = new FlashblocksWebSocketSource({
 });
 await source.start({
   onEvent(event) {
+    if (event.kind === "gap") {
+      summary.gapCount += 1;
+      summary.lastGapReason = event.reason;
+      return;
+    }
     if (event.kind === "relevant-log") {
       const transactionHash = event.payload?.transactionHash;
       const blockNumber = event.payload?.blockNumber ?? null;
@@ -200,8 +207,8 @@ await source.start({
       });
       return;
     }
-    const blockNumber = event.payload?.number;
-    if (typeof blockNumber !== "string" || blockNumber === latestBlockNumber) return;
+    const blockNumber = event.flashblock.identity.number;
+    if (blockNumber === latestBlockNumber) return;
     latestBlockNumber = blockNumber;
     canonicalTransitions += 1;
     if (periodicBlocks > 0 && canonicalTransitions % periodicBlocks === 0) {

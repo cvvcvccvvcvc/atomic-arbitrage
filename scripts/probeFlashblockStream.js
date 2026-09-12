@@ -53,7 +53,10 @@ const addressNames = new Map(
   Object.entries(ADDRESSES).map(([name, address]) => [address.toLowerCase(), name]),
 );
 const topicCounts = new Map();
+const providerShapes = new Map();
 let disconnected = null;
+let gapCount = 0;
+let lastGapReason = null;
 
 const source = new FlashblocksWebSocketSource({
   url: websocketUrl(),
@@ -63,9 +66,14 @@ await source.start({
   onEvent(event) {
     if (event.kind === "flashblock") {
       flashblockTimes.push(event.receivedAtMs);
-      if (typeof event.payload?.number === "string") {
-        flashblockNumbers.add(event.payload.number);
-      }
+      flashblockNumbers.add(event.flashblock.identity.number);
+      const shape = event.flashblock.providerShape;
+      providerShapes.set(shape, (providerShapes.get(shape) ?? 0) + 1);
+      return;
+    }
+    if (event.kind === "gap") {
+      gapCount += 1;
+      lastGapReason = event.reason;
       return;
     }
     const name = addressNames.get(event.payload?.address?.toLowerCase());
@@ -98,6 +106,9 @@ console.log(
       disconnectReason: disconnected,
       flashblocks: flashblockTimes.length,
       canonicalBlockNumbersSeen: flashblockNumbers.size,
+      providerShapes: Object.fromEntries(providerShapes),
+      gapCount,
+      lastGapReason,
       flashblockIntervals: distribution(intervals),
       relevantLogs,
       relevantLogCount: Object.values(relevantLogs).reduce(
