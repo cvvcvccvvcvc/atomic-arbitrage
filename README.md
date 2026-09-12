@@ -32,6 +32,7 @@ npm run test:fork:p99
 npm run test:fork:negative
 npm run probe:pending
 npm run probe:stream
+npm run collect:shadow
 ```
 
 `probe:pending` выполняет только чтение: временно разворачивает executor внутри
@@ -44,6 +45,13 @@ npm run probe:stream
 логи Vault/Hydrex/Pancake/Aerodrome через одну фильтрованную `pendingLogs`
 подписку. Он использует `BASE_PRECONF_WSS_URL` либо безопасно выводит WSS endpoint
 из `BASE_RPC_URL`; URL никогда не попадает в результат.
+
+`collect:shadow` связывает этот поток с exact Morpho evaluator. По умолчанию run
+длится 60 секунд, проверяет `$2k/$3k/$5k`, реагирует на уникальную релевантную
+транзакцию и раз в десять новых block numbers. Пока одна evaluation выполняется,
+в очереди хранится только самый свежий trigger. Для сохранения очищенного JSONL
+задайте новый путь в `SHADOW_OUTPUT_FILE`; существующий файл не перезаписывается.
+Run остаётся read-only.
 
 ## Границы проектов
 

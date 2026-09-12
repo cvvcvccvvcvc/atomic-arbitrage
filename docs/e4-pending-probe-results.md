@@ -97,3 +97,46 @@ state. `pendingLogs` является бесплатным по latency пред
 Он отклоняет запуск, если не подтверждены обе подписки, не передаёт RPC URL в
 события и требует, чтобы callback только ставил работу в очередь. Длительный
 collector дополнительно нуждается в reconnect/resubscribe и явном gap marker.
+
+## Event-driven end-to-end smoke
+
+Минутный collector связал реальный WSS stream с тем же exact evaluator. Trigger
+создавался для каждой уникальной транзакции с релевантным логом, при старте и раз
+в десять новых block numbers. Медленная работа выполнялась последовательно; во
+время неё сохранялся только самый свежий ожидающий state.
+
+| Метрика | Результат |
+|---|---:|
+| Всего triggers / probes | `9 / 9` |
+| Уникальные market transactions | `5` |
+| Periodic / initial probes | `3 / 1` |
+| Candidate observations | `27` |
+| Executable / positive-net candidates | `0 / 0` |
+| Candidate simulation p50 / p95 / max | `260.9 / 387.5 / 467.2 ms` |
+| State-read p50 / max | `213.2 / 891.6 ms` |
+| Signal-to-evaluation-start p50 / max | `0.063 / 795.7 ms` |
+| Errors / disconnects | `0 / 0` |
+
+Ожидание `795.7 ms` возникло, когда новый trigger пришёл во время уже идущей
+evaluation. В более плотном потоке очередь заменит старый ожидающий marker новым,
+а не увеличит отставание. В этом коротком run замена не понадобилась.
+
+Внутренние market fingerprints трёх candidates совпали в `9/9` probes.
+Block-context number simulation совпал с предварительно прочитанным pending
+header только один раз; медианное числовое отставание составило три блока,
+максимальное — четыре. Документация Base отдельно предупреждает, что
+`block.number/timestamp/basefee` внутри pending call могут отражать закэшированный
+исторический Flashblock. Поэтому это поле является диагностикой метаданных, а не
+доказательством stale storage. Для сравнения candidates используется market
+fingerprint внутри каждого bundle; связь результата с конкретным WSS trigger
+ещё требует отдельной проверки.
+
+Generated evidence:
+`../research/artifacts/experiments/base-weth-usdc-atomic/20260912Te4c-event-driven-shadow-smoke/`.
+
+При текущей частоте событий поддерживать отдельный pending tick overlay только
+ради сокращения числа probes преждевременно: за минуту было пять релевантных
+транзакций против сотен Flashblocks. Локальная V3-модель уже нужна для выбора
+размера и split без десятков Quoter calls. Следующий latency-инкремент должен
+выбрать один лучший размер локально и оставить одну обязательную full simulation
+перед submit. Перед 72-часовым run также нужны reconnect/resubscribe и gap marker.

@@ -6,7 +6,8 @@ This repository owns an atomic ICHI Vault DEX–DEX arbitrage prototype. The
 current phase permits the restricted owned-capital and Morpho-funded
 single-Pancake executors, the off-chain E3 concentrated-liquidity model,
 read-only historical Base-fork tests, and read-only pending simulation through
-`eth_simulateV1` without persistent deployment.
+`eth_simulateV1` without persistent deployment, including bounded WSS-triggered
+shadow collection.
 Do not deploy, submit a public transaction, add keys or capital-moving
 configuration, or implement Hydrex manipulation or multi-venue routing without
 a later explicit decision.

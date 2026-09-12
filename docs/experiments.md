@@ -158,6 +158,12 @@ WSS signal adapter подписывается на `newFlashblocks` и одну 
 подписки закрывает текущий run; перед 72-часовым сбором добавляются bounded
 reconnect, resubscribe и gap marker с принудительной полной resimulation.
 
+Первый event-driven smoke использует latest-only runner: текущая exact evaluation
+не прерывается, но из всех пришедших за это время signals сохраняется только
+последний. Это ограничивает очередь одним элементом и измеряет
+`signal_to_evaluation_start` для реально обработанных states. Машинные результаты
+пишутся только в новый JSONL artifact; URL и ключи в записи не попадают.
+
 ### Метрики
 
 - `state_seen_at`, `filter_finished_at`, `eth_call_finished_at`;
