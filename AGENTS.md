@@ -7,7 +7,9 @@ current phase permits the restricted owned-capital and Morpho-funded
 single-Pancake executors, the off-chain E3 concentrated-liquidity model,
 read-only historical Base-fork tests, and read-only pending simulation through
 `eth_simulateV1` without persistent deployment, including bounded WSS-triggered
-shadow collection.
+shadow collection. It also permits the pure local ICHI immediate-exit model and
+deposit-size planner; these remain candidate generators behind a mandatory full
+transaction simulation.
 Do not deploy, submit a public transaction, add keys or capital-moving
 configuration, or implement Hydrex manipulation or multi-venue routing without
 a later explicit decision.

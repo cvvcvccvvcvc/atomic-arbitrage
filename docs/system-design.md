@@ -197,14 +197,20 @@ Pancake и Aerodrome объединяются в один replica set. Новы�
 перезагрузку на target block.
 
 Локальная модель является быстрым поисковиком кандидата, а не разрешением на
-submit. Поток остаётся таким:
+submit. После E4d поток проектируется так:
 
-1. получить `Q(D)` полным Vault simulation для каждого candidate deposit;
-2. найти лучший single-pool quote;
-3. для каждого дополнительного разрешённого pool оценить marginal output;
-4. бинарным поиском найти split, где marginal outputs сравнялись;
+1. получить один согласованный Vault/source/exit-pool snapshot;
+2. локально вычислять `Q(D)` для каждого candidate deposit;
+3. найти лучший single-pool quote и разрешённый split;
+4. логарифмическим поиском выбрать `D`, максимизирующий полный net PnL;
 5. выполнить один полный `eth_call` выбранного executor calldata;
-6. сравнить exact PnL с простым маршрутом и route increment.
+6. разрешить submit только по exact PnL, gas cap и неизменившемуся plan.
+
+Pure-модель уже побитно совпала с Vault на max/p99/negative fork-состояниях и с
+полным executor для выбранного размера. Pending replica Vault/source-oracle ещё
+не подключена, поэтому текущий E4 collector по-прежнему симулирует фиксированные
+размеры. Переход на одну simulation произойдёт только после проверки целостности
+snapshot и recovery при gap/reorg.
 
 На max/p99 E2-blocks exact `$2k/$3k/$5k` выходы составляли `0.265–0.631 WETH`.
 Для всех них optimum остался 100% Pancake. На max block Aerodrome leg впервые
@@ -327,7 +333,8 @@ Denim; источник сигналов поэтому является сме�
 Quote service принадлежит chain adapter. Он собирает один согласованный snapshot
 и предоставляет:
 
-- точный `deposit → withdraw` result для candidate `D`;
+- локальный integer `deposit → withdraw` result для candidate `D` из Vault
+  supply/totals/free balances, двух LP positions, spot и обоих TWAP;
 - exact-input output curves разрешённых pools;
 - gas estimate полного route;
 - block/flashblock identity и observation time.
@@ -341,6 +348,11 @@ RPC. Pancake/Aerodrome adapters отвечают за ABI и fee semantics. До
 Результат с разными block identities недействителен. Ошибка pool/quoter не
 становится частичным успехом: planner может оценить subset без этого venue только
 если такой subset явно разрешён и полностью котирован.
+
+Локальный Vault result не является safety proof. ICHI синхронизирует position
+fees через `burn(0)` перед mint shares, а configuration и oracle plugin могут
+измениться. Поэтому descriptor mismatch, неизвестный event, gap или reorg
+инвалидируют replica, а полный executor simulation остаётся последней проверкой.
 
 ### Opportunity planner
 

@@ -46,7 +46,7 @@ function leastSignificantBit(value) {
   return bit;
 }
 
-function sqrtRatioAtTick(tick) {
+export function sqrtRatioAtTick(tick) {
   if (!Number.isInteger(tick) || tick < MIN_TICK || tick > MAX_TICK) {
     throw new RangeError(`tick ${tick} is outside the V3 range`);
   }
@@ -114,6 +114,43 @@ function amount1Delta(sqrtA, sqrtB, liquidity, roundUp) {
   if (sqrtA > sqrtB) [sqrtA, sqrtB] = [sqrtB, sqrtA];
   const product = liquidity * (sqrtB - sqrtA);
   return roundUp ? divideRoundingUp(product, Q96) : product / Q96;
+}
+
+/**
+ * Token amounts represented by concentrated liquidity at one pool price.
+ * This matches Algebra/Uniswap LiquidityAmounts and rounds both outputs down.
+ */
+export function amountsForConcentratedLiquidity(
+  sqrtPriceX96,
+  sqrtLowerX96,
+  sqrtUpperX96,
+  liquidity,
+) {
+  if (typeof liquidity !== "bigint" || liquidity < 0n) {
+    throw new TypeError("liquidity must be a non-negative bigint");
+  }
+  if (sqrtLowerX96 > sqrtUpperX96) {
+    [sqrtLowerX96, sqrtUpperX96] = [sqrtUpperX96, sqrtLowerX96];
+  }
+  if (sqrtLowerX96 <= 0n || sqrtLowerX96 === sqrtUpperX96) {
+    throw new RangeError("liquidity price range must be positive and non-empty");
+  }
+  if (sqrtPriceX96 <= sqrtLowerX96) {
+    return {
+      amount0: amount0Delta(sqrtLowerX96, sqrtUpperX96, liquidity, false),
+      amount1: 0n,
+    };
+  }
+  if (sqrtPriceX96 < sqrtUpperX96) {
+    return {
+      amount0: amount0Delta(sqrtPriceX96, sqrtUpperX96, liquidity, false),
+      amount1: amount1Delta(sqrtLowerX96, sqrtPriceX96, liquidity, false),
+    };
+  }
+  return {
+    amount0: 0n,
+    amount1: amount1Delta(sqrtLowerX96, sqrtUpperX96, liquidity, false),
+  };
 }
 
 function nextSqrtFromAmount0RoundingUp(sqrtPrice, liquidity, amount, add) {

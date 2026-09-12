@@ -13,6 +13,10 @@ USDC оператора и экспериментальный вариант с 
 Off-chain E3-модель локально сопровождает тики Pancake и Aerodrome и ищет split
 без RPC на каждую точку. Оба пула публикуются planner одним canonical snapshot;
 gap, reorg и уход цены из центра tick-окна приводят к точной перезагрузке.
+E4d добавил точную integer-модель ICHI `deposit → withdraw` и логарифмический
+поиск размера; на трёх fork-состояниях результат совпал с Vault и полным
+executor до base unit. Модель пока не подключена к pending watcher: один полный
+executor simulation остаётся обязательным разрешением на сделку.
 Multi-venue контракт пока не реализован.
 Публичный deploy и движение реального капитала не разрешены. До canary нужны
 актуальный fork engine, shadow-наблюдение на Base Flashblocks, полный E5 review и
@@ -91,6 +95,10 @@ Run остаётся read-only.
   — как выполнять полный live pending probe без публичного deploy.
 - [`docs/e4-pending-probe-results.md`](docs/e4-pending-probe-results.md)
   — что подтвердил первый live smoke и почему длительный capture run ещё нужен.
+- [`docs/e4d-local-sizing-results.md`](docs/e4d-local-sizing-results.md) — точность
+  локальной модели Vault, выбранные размеры и стоимость расчёта.
+- [`docs/decisions/0006-local-ichi-sizing.md`](docs/decisions/0006-local-ichi-sizing.md)
+  — почему локальная модель выбирает кандидата, но не разрешает отправку.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.

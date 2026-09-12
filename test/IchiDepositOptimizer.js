@@ -1,0 +1,75 @@
+import { expect } from "chai";
+
+import { optimizeIchiToken1Deposit } from "../src/domain/ichiDepositOptimizer.js";
+
+const TOKEN0 = "0x0000000000000000000000000000000000000001";
+const TOKEN1 = "0x0000000000000000000000000000000000000002";
+
+function vaultSnapshot() {
+  return {
+    token0: TOKEN0,
+    token1: TOKEN1,
+    deposit1Max: 10_001n,
+    totalSupply: 10_000n,
+    total0: 0n,
+    total1: 10_000n,
+    free0: 0n,
+    free1: 10_000n,
+    sqrtPriceX96: 1n << 96n,
+    spotTick: 0,
+    twapTick: 0,
+    auxTwapTick: 0,
+    basePosition: { tickLower: -100, tickUpper: 100, liquidity: 0n },
+    limitPosition: { tickLower: -200, tickUpper: -100, liquidity: 0n },
+  };
+}
+
+describe("ICHI deposit optimizer", function () {
+  it("finds a single-peaked optimum with logarithmic candidate evaluations", async function () {
+    const result = await optimizeIchiToken1Deposit({
+      vaultSnapshot: vaultSnapshot(),
+      quoteToken0Exit: async () => 0n,
+      minimumDeposit: 1_000n,
+      maximumDeposit: 10_000n,
+      depositResolution: 100n,
+      fixedCostToken1: 0n,
+      minimumNetProfit: 0n,
+    });
+
+    // The synthetic Vault returns the deposit exactly, so every point ties and
+    // the deterministic search keeps the smallest boundary candidate.
+    expect(result.optimum.deposit1).to.equal(1_000n);
+    expect(result.optimum.netProfit).to.equal(0n);
+    expect(result.quoteCalls).to.be.lessThan(25);
+    expect(result.selected).to.equal(result.optimum);
+  });
+
+  it("caps the search one base unit below deposit1Max and applies the net gate", async function () {
+    const result = await optimizeIchiToken1Deposit({
+      vaultSnapshot: vaultSnapshot(),
+      quoteToken0Exit: () => 0n,
+      minimumDeposit: 1_000n,
+      maximumDeposit: 50_000n,
+      depositResolution: 1n,
+      fixedCostToken1: 1n,
+      minimumNetProfit: 0n,
+    });
+
+    expect(result.boundedMaximum).to.equal(10_000n);
+    expect(result.optimum.netProfit).to.equal(-1n);
+    expect(result.selected).to.equal(null);
+  });
+
+  it("evaluates exact configured bounds when they are off the search grid", async function () {
+    const result = await optimizeIchiToken1Deposit({
+      vaultSnapshot: vaultSnapshot(),
+      quoteToken0Exit: () => 0n,
+      minimumDeposit: 1_049n,
+      maximumDeposit: 9_951n,
+      depositResolution: 100n,
+    });
+
+    expect(result.optimum.deposit1).to.equal(1_049n);
+    expect(result.optimum.netProfit).to.equal(0n);
+  });
+});
