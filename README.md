@@ -106,6 +106,8 @@ Run остаётся read-only.
   — почему локальная модель выбирает кандидата, но не разрешает отправку.
 - [`docs/decisions/0007-canonical-ichi-vault-replica.md`](docs/decisions/0007-canonical-ichi-vault-replica.md)
   — как события обновляют Vault/Hydrex snapshot и когда требуется reload.
+- [`docs/decisions/0008-coherent-market-generation.md`](docs/decisions/0008-coherent-market-generation.md)
+  — как Vault и все exit pools публикуются planner только на одном block identity.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.

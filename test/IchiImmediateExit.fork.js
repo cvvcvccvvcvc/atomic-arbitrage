@@ -5,6 +5,9 @@ import { advanceIchiVaultSnapshot } from "../src/adapters/evm/advanceIchiVaultSn
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
 import { decodeConcentratedLiquidityLog } from "../src/adapters/evm/concentratedLiquidityLogDecoder.js";
 import { loadIchiVaultSnapshot } from "../src/adapters/evm/loadIchiVaultSnapshot.js";
+import { ConcentratedLiquidityReplicaSet } from "../src/app/services/concentratedLiquidityReplicaSet.js";
+import { IchiExitMarketReplicaSet } from "../src/app/services/ichiExitMarketReplicaSet.js";
+import { IchiVaultReplica } from "../src/app/services/ichiVaultReplica.js";
 import { optimizeIchiToken1Deposit } from "../src/domain/ichiDepositOptimizer.js";
 import { quoteIchiToken1ImmediateExit } from "../src/domain/ichiImmediateExit.js";
 import { quoteConcentratedLiquidityExactInput } from "../src/domain/concentratedLiquidity.js";
@@ -19,6 +22,7 @@ const ADDRESSES = Object.freeze({
   weth: "0x4200000000000000000000000000000000000006",
   morpho: "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb",
   pancakePool: "0x72ab388e2e2f6facef59e3c3fa2c4e29011c2d38",
+  aerodromePool: "0x4e392fbfe4d0557c82d2f97f02ec39daa31516dd",
   sourcePlugin: "0xf5cbff5c671379836c431ee0941feb42b1d0e0dd",
   sourcePluginBeacon: "0x106937fc03212a762be17d529893a32e47ba13a1",
   sourcePluginImplementation: "0xaf11628e68e8bd45375560e549ab8411fa034d4f",
@@ -168,6 +172,73 @@ describe("local ICHI immediate-exit model on the Base fork", function () {
     expect(modelSnapshot.auxTwapPeriod).to.equal(60);
     expect(modelSnapshot.basePosition.liquidity).to.be.greaterThan(0n);
     expect(modelSnapshot.limitPosition.liquidity).to.be.greaterThan(0n);
+  });
+
+  it("publishes the real Vault and both exit pools as one fork generation", async function () {
+    if (FORK_CASE !== "max") this.skip();
+    const [trader] = await ethers.getSigners();
+    const vaultReplica = new IchiVaultReplica({
+      provider: ethers.provider,
+      vaultSpec: {
+        vaultAddress: ADDRESSES.vault,
+        sourcePoolAddress: ADDRESSES.sourcePool,
+        sourcePluginAddress: ADDRESSES.sourcePlugin,
+        sourcePluginBeaconAddress: ADDRESSES.sourcePluginBeacon,
+        expectedSourcePluginImplementationAddress:
+          ADDRESSES.sourcePluginImplementation,
+        token0Address: ADDRESSES.weth,
+        token1Address: ADDRESSES.usdc,
+        expectedTwapPeriod: 1_200,
+        expectedAuxTwapPeriod: 60,
+        quoteOrigin: trader.address,
+      },
+    });
+    const exitPoolsReplica = new ConcentratedLiquidityReplicaSet({
+      provider: ethers.provider,
+      pools: [
+        {
+          id: "pancake",
+          poolAddress: ADDRESSES.pancakePool,
+          protocol: "pancake-v3",
+          quoteOrigin: trader.address,
+        },
+        {
+          id: "aerodrome",
+          poolAddress: ADDRESSES.aerodromePool,
+          protocol: "aerodrome-slipstream",
+          quoteOrigin: trader.address,
+        },
+      ],
+    });
+    const market = new IchiExitMarketReplicaSet({
+      provider: ethers.provider,
+      vaultReplica,
+      exitPoolsReplica,
+    });
+    const header = await ethers.provider.getBlock("latest");
+
+    await market.bootstrap({ number: header.number, hash: header.hash });
+    const view = market.readView();
+    const exit = view.quoteImmediateExit(USDC("100"));
+    const pancake = await view.quoteExactInput(
+      "pancake",
+      ADDRESSES.weth,
+      exit.amount0,
+    );
+    const aerodrome = await view.quoteExactInput(
+      "aerodrome",
+      ADDRESSES.weth,
+      exit.amount0,
+    );
+
+    expect(view.blockNumber).to.equal(header.number);
+    expect(view.blockHash).to.equal(header.hash);
+    expect(view.pools.map((pool) => pool.id)).to.deep.equal([
+      "pancake",
+      "aerodrome",
+    ]);
+    expect(pancake.amountOut).to.be.greaterThan(0n);
+    expect(aerodrome.amountOut).to.be.greaterThan(0n);
   });
 
   it("bounds its candidate-selection error against real deposit and withdraw", async function () {

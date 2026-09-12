@@ -78,8 +78,15 @@ TWAP, totals, free balances, supply и positions совпали до base unit.
 
 ## Следующий gate
 
-Canonical Vault/Hydrex updater завершён. До публикации новой версии planner
-нужно связать его с exit-pool replicas одним Flashblock identity:
+Canonical Vault/Hydrex updater завершён. `IchiExitMarketReplicaSet` уже
+публикует Vault и exit pools одним canonical block identity, сохраняет старый
+read view при частичной ошибке и принимает готовый Flashblock header без
+дополнительного чтения. Для pending hot path остаётся доказать полноту payload:
+
+Отдельный Base-fork smoke загрузил настоящий Vault, Pancake и Aerodrome на одном
+локальном block hash через новый координатор; обе WETH→USDC quotes рассчитались
+из опубликованного поколения. Модульные проверки отдельно закрывают частичный
+сбой, несовпадение hash, стабильность старого view и сериализацию обновлений.
 
 - Hydrex Integral `Swap` с дополнительными `uint24 overrideFee/pluginFee` уже
   имеет отдельный decoder;

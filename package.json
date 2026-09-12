@@ -10,7 +10,7 @@
     "compile": "hardhat compile",
     "lint": "solhint --max-warnings 0 'contracts/**/*.sol'",
     "test:chain": "hardhat test mocha test/AtomicIchiPancakeExecutor.chain.js --network hardhatOp",
-    "test:planner": "hardhat test mocha test/ConcentratedLiquidityState.js test/ConcentratedLiquidityReplicaSet.js test/IchiImmediateExit.js test/IchiDepositOptimizer.js test/IchiVaultState.js test/IchiVaultReplica.js --network hardhatOp",
+    "test:planner": "hardhat test mocha test/ConcentratedLiquidityState.js test/ConcentratedLiquidityReplicaSet.js test/IchiImmediateExit.js test/IchiDepositOptimizer.js test/IchiVaultState.js test/IchiVaultReplica.js test/IchiExitMarketReplicaSet.js --network hardhatOp",
     "test:shadow": "hardhat test mocha test/PendingMorphoSimulation.js test/PendingMorphoEvaluator.js test/FlashblocksWebSocketSource.js test/LatestOnlyAsyncRunner.js --network hardhatOp",
     "probe:pending": "node --env-file-if-exists=.env scripts/probePendingMorpho.js",
     "probe:stream": "node --env-file-if-exists=.env scripts/probeFlashblockStream.js",

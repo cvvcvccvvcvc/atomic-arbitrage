@@ -196,6 +196,13 @@ Pancake и Aerodrome объединяются в один replica set. Новы�
 смещение active tick к краю локального bitmap-окна вызывает общую точную
 перезагрузку на target block.
 
+Vault и этот набор exit pools дополнительно публикуются через
+`IchiExitMarketReplicaSet`. Координатор параллельно обновляет обе реплики на
+один block number, проверяет общий hash и пару токенов и только затем меняет
+доступное planner поколение. При частичной ошибке planner продолжает видеть
+предыдущую согласованную версию. Flashblock header можно передать готовым, без
+дополнительного RPC перед локальным расчётом.
+
 Локальная модель является быстрым поисковиком кандидата, а не разрешением на
 submit. После E4d поток проектируется так:
 
@@ -210,9 +217,10 @@ Pure-модель уже побитно совпала с Vault на max/p99/neg
 полным executor для выбранного размера. Canonical replica дополнительно совпала
 со свежим snapshot после реального Hydrex swap и внешнего Vault deposit. Она
 повторяет Algebra cumulative tick и обновляет LP principal локально; сложные
-Vault/pool события, gap и reorg вызывают reload. Pending/Flashblock replica ещё
-не подключена, поэтому текущий E4 collector по-прежнему симулирует фиксированные
-размеры.
+Vault/pool события, gap и reorg вызывают reload. Canonical Vault и exit pools
+уже закрыты одним неизменяемым market generation. Pending/Flashblock replica
+ещё не подключена, поэтому текущий E4 collector по-прежнему симулирует
+фиксированные размеры.
 
 На max/p99 E2-blocks exact `$2k/$3k/$5k` выходы составляли `0.265–0.631 WETH`.
 Для всех них optimum остался 100% Pancake. На max block Aerodrome leg впервые
