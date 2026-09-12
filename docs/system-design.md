@@ -292,10 +292,10 @@ Flash loan не создаёт конкурентного преимуществ
 
 ```mermaid
 flowchart LR
-    F[Base Flashblocks WSS] --> W[State watcher]
+    F[Preconfirmation or canonical state source] --> W[State watcher]
     W --> Q[Vault and DEX quote service]
     Q --> P[Pure opportunity planner]
-    P --> S[Full transaction eth_call]
+    P --> S[Full transaction simulation]
     S -->|profitable| G[Durable action guard]
     G --> B[Signer and private submitter]
     B --> E[Restricted executor]
@@ -309,11 +309,12 @@ flowchart LR
 
 ### State watcher
 
-Watcher подписывается на Flashblocks/pending headers и отслеживает изменения
-Hydrex, ICHI valuation inputs, Vault totals, Pancake и разрешённых альтернатив.
-Base публикует preconfirmation-state приблизительно каждые 200 ms внутри
-двухсекундного canonical block.^6 REST polling остаётся fallback для диагностики,
-но не основным hot path.
+Watcher получает Flashblocks/pending headers от WSS-провайдера и отслеживает
+изменения Hydrex, ICHI valuation inputs, Vault totals, Pancake и разрешённых
+альтернатив. Публичные Base endpoints сейчас доступны только по HTTP, поэтому
+polling используется для функционального smoke, а не считается production hot
+path. Base объявил будущую замену Flashblocks каноническими 200-ms блоками в
+Denim; источник сигналов поэтому является сменным и не меняет planner.^6
 
 ### Quote service
 
@@ -343,13 +344,25 @@ Planner является чистой функцией. Он выбирает de
 
 ### Full-transaction simulator
 
-После дешёвого фильтра один `eth_call` исполняет тот же executor calldata, который
-может быть отправлен. Это важнее отдельных `deposit`, `withdraw` и quoter calls:
-симуляция видит minted shares, сожжённую Hydrex liquidity, порядок нескольких
-swaps, allowance и финальный balance invariant в одном состоянии.
+После дешёвого фильтра full-transaction simulation исполняет тот же executor
+calldata, который может быть отправлен. Это важнее отдельных `deposit`,
+`withdraw` и quoter calls: симуляция видит minted shares, сожжённую Hydrex
+liquidity, порядок нескольких swaps, allowance и финальный balance invariant в
+одном состоянии.
+
+До постоянного deploy E4 использует `eth_simulateV1`: первый call временно
+создаёт неизменённый Morpho executor через state override, второй вызывает
+`executeFlash`. После simulation код и все изменения исчезают. После реального
+deploy тот же интерфейс переходит на обычный `eth_call` готового calldata.
 
 Simulator возвращает итоговый USDC, WETH/shares dust, gas estimate и revert
-reason. Изменение calldata после успешной симуляции требует новой симуляции.
+reason. Возврат `executeFlash` обязан совпасть с `Executed` event. Изменение
+calldata после успешной симуляции требует новой симуляции.
+
+Экономическая оценка добавляет к execution gas transaction overhead, запас к
+наблюдаемой цене газа, верхнюю границу L1 data fee и operator fee из системного
+Base `GasPriceOracle`. Эти расходы переводятся в USDC по среднему исполнимому
+курсу того же swap. Возможность проходит дальше только по положительному net.
 
 ### Restricted executor
 

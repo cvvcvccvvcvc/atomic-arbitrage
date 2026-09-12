@@ -20,7 +20,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E2 | Проходит ли полный атомарный цикл на историческом Base state? | Функционально подтверждён, gate открыт | [`e2-fork-results.md`](e2-fork-results.md) |
 | E2b | Окупает ли бесплатный Morpho flash loan свою сложность? | Функционально подтверждён; production gate закрыт | [`e2b-morpho-fork-results.md`](e2b-morpho-fork-results.md) |
 | E3 | Когда split Pancake/Aerodrome/Hydrex улучшает single-Pancake? | Локальная модель подтверждена; market gate открыт | [`e3-local-routing-results.md`](e3-local-routing-results.md) |
-| E4 | Укладываются ли detect/simulate/submit в Flashblock? | Запланирован | shadow latency/capture distribution |
+| E4 | Укладываются ли detect/simulate/submit в доступное preconfirmation window? | Функциональный pending probe подтверждён; latency/economics gate открыт | [`e4-pending-probe-results.md`](e4-pending-probe-results.md) |
 | E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
 
@@ -136,6 +136,20 @@ single-Pancake остаётся единственным production candidate.
 Shadow подписывается на Base Flashblocks WSS, на каждом релевантном изменении
 считает дешёвый signal, затем полный executor `eth_call` для candidate sizes.
 Транзакции не подписываются и не отправляются.
+
+Первый read-only probe не требует заранее развёрнутого контракта: он временно
+создаёт текущий Morpho executor и вызывает его в одном `eth_simulateV1` bundle на
+`pending`. Candidate sizes симулируются независимыми параллельными запросами.
+Публичный Base endpoint является HTTP-only, поэтому он используется для polling
+smoke; длительный run получит сменный WSS либо будущий canonical 200-ms source.
+Источник событий не должен менять evaluator и формат метрик.
+
+В каждом bundle перед deployment читаются Vault totals/limit/supply и
+Pancake price/liquidity. Отдельный reader не меняет nonce deployer, а fingerprint
+не позволяет сравнивать размеры, рассчитанные на разных market states. Net
+estimate учитывает Base execution gas, L1 data fee upper bound и operator fee.
+Результат короткого smoke и его ограничения зафиксированы в
+[`e4-pending-probe-results.md`](e4-pending-probe-results.md).
 
 ### Метрики
 

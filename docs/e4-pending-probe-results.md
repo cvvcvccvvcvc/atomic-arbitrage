@@ -1,0 +1,72 @@
+# E4: временная pending simulation на Base
+
+Дата проверки: 12 сентября 2026 года. Chain id: `8453`.
+
+## Что проверено
+
+Read-only probe выполнил полный Morpho-funded
+`Vault deposit → withdraw → WETH/USDC swap → flash repayment` на живом
+pre-confirmed `pending` state. Executor временно создавался внутри
+`eth_simulateV1`; код, approvals и balances исчезали после simulation. Скрипт не
+имеет пути отправки транзакции и не использует signer.
+
+Для каждого запуска одновременно проверялись депозиты `$2,000`, `$3,000` и
+`$5,000`. Результат принимался только при ожидаемой структуре ответа, совпадении
+return value с `Executed` event и успешно декодированных market reads. Эти reads
+выполнялись отдельным EOA: использование deployer для чтений увеличивало его
+nonce, меняло адрес создаваемого executor и позволяло ошибочно вызвать пустой
+адрес. Regression test фиксирует правильное разделение адресов.
+
+## Экономическая оценка
+
+Из contract surplus вычитаются:
+
+- execution gas и `30,000` gas transaction overhead;
+- множитель `1.25` к наблюдаемой цене execution gas;
+- `getL1FeeUpperBound` для размера будущей unsigned EIP-1559 transaction;
+- `getOperatorFee` системного Base `GasPriceOracle`.
+
+При наблюдаемой цене газа `6,000,000 wei` execution cost составлял примерно
+`$0.015–$0.017`. L1 upper bound был меньше `$0.000003`, operator fee — ноль.
+Последние два расхода малы в этом режиме, но включены, чтобы расчёт не зависел от
+их текущего нулевого или почти нулевого значения.
+
+Во время разработки один изолированный state дал положительный расчёт после
+execution gas примерно `$0.03/$0.05/$0.09` для трёх размеров. Этот снимок не
+входит в агрегат ниже и подтверждает только работу положительной ветки, а не
+частоту или достижимую прибыль.
+
+## Короткий smoke
+
+Сохранены 10 последовательных запусков, 30 exact simulations. Во всех десяти
+запусках три candidate имели одинаковый Vault/Pancake fingerprint.
+
+| Deposit | Executable | RPC p50 | RPC max |
+|---:|---:|---:|---:|
+| `$2,000` | `0/10` | `336.6 ms` | `748.7 ms` |
+| `$3,000` | `0/10` | `340.0 ms` | `699.5 ms` |
+| `$5,000` | `0/10` | `436.4 ms` | `899.6 ms` |
+
+В каждом запуске public pending header менялся между чтениями до и после.
+Simulation context совпал с наблюдаемым до запуска pending header только в
+`2/10` случаев. Отдельная проверка настроенного `BASE_RPC_URL` поддержала тот же
+метод: три simulations заняли `225–383 ms` и совпали с видимым pending context,
+но один снимок не является latency distribution.
+
+Generated evidence:
+`../research/artifacts/experiments/base-weth-usdc-atomic/20260912Te4-pending-smoke/`.
+
+## Вывод
+
+Функциональная часть E4 подтверждена: до deploy можно безопасно получать exact
+результат полного атомарного маршрута на live state и считать net с Base fees.
+Короткая выборка не подтверждает частоту возможностей и не закрывает production
+gate.
+
+Публичный HTTP polling не подходит как окончательный hot path. Его сотни
+миллисекунд уходят на один уже дорогой exact probe, state часто успевает
+измениться, а возвращённый simulation context может отставать. Следующий этап —
+подключить сменный low-latency WSS/canonical-header source, использовать локальную
+V3-модель как дешёвый фильтр, запускать exact simulation только для кандидатов и
+собрать минимум 72 часа opportunity lifetime/capture data. Deployment и submit
+до этого не разрешаются.

@@ -6,11 +6,13 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "npm run test:planner && npm run test:fork && npm run test:quotes:fork",
+    "test": "npm run test:planner && npm run test:shadow && npm run test:fork && npm run test:quotes:fork",
     "compile": "hardhat compile",
     "lint": "solhint --max-warnings 0 'contracts/**/*.sol'",
     "test:chain": "hardhat test mocha test/AtomicIchiPancakeExecutor.chain.js --network hardhatOp",
     "test:planner": "hardhat test mocha test/ConcentratedLiquidityState.js test/ConcentratedLiquidityReplicaSet.js --network hardhatOp",
+    "test:shadow": "hardhat test mocha test/PendingMorphoSimulation.js --network hardhatOp",
+    "probe:pending": "node scripts/probePendingMorpho.js",
     "test:quotes:fork": "hardhat test mocha test/ConcentratedLiquidityQuoter.fork.js --network baseFork",
     "test:fork": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js test/AtomicIchiPancakeMorphoExecutor.fork.js --network baseFork",
     "test:fork:p99": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js test/AtomicIchiPancakeMorphoExecutor.fork.js --network baseForkP99",

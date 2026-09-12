@@ -30,7 +30,14 @@ npm run test:chain
 npm test
 npm run test:fork:p99
 npm run test:fork:negative
+npm run probe:pending
 ```
+
+`probe:pending` выполняет только чтение: временно разворачивает executor внутри
+`eth_simulateV1`, параллельно проверяет `$2k/$3k/$5k` на pre-confirmed
+`pending` state и печатает PnL/revert/gas/latency в stdout. По умолчанию
+используется публичный Base HTTP endpoint; собственный endpoint задаётся через
+`BASE_PRECONF_RPC_URL`. Скрипт не содержит метода отправки транзакций.
 
 ## Границы проектов
 
@@ -66,6 +73,10 @@ npm run test:fork:negative
   — почему Morpho funding реализован отдельным executor.
 - [`docs/decisions/0004-local-concentrated-liquidity-model.md`](docs/decisions/0004-local-concentrated-liquidity-model.md)
   — как локально поддерживается состояние Pancake/Aerodrome.
+- [`docs/decisions/0005-transient-pending-simulation.md`](docs/decisions/0005-transient-pending-simulation.md)
+  — как выполнять полный live pending probe без публичного deploy.
+- [`docs/e4-pending-probe-results.md`](docs/e4-pending-probe-results.md)
+  — что подтвердил первый live smoke и почему длительный capture run ещё нужен.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.
