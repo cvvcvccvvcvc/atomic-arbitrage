@@ -93,11 +93,12 @@ describe("concentrated-liquidity state", function () {
     ).to.throw("parent hash mismatch");
   });
 
-  it("normalizes the shared Pancake/Aerodrome Swap event", function () {
+  it("normalizes the Aerodrome and extended Pancake Swap events", function () {
     const iface = new Interface([
       "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick)",
+      "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint128 protocolFeesToken0, uint128 protocolFeesToken1)",
     ]);
-    const encoded = iface.encodeEventLog(iface.getEvent("Swap"), [
+    const values = [
       "0x0000000000000000000000000000000000000001",
       "0x0000000000000000000000000000000000000002",
       5n,
@@ -105,22 +106,36 @@ describe("concentrated-liquidity state", function () {
       123n,
       456n,
       -7,
-    ]);
-    expect(
-      decodeConcentratedLiquidityLog({
+    ];
+    const decode = (signature, extraValues = []) => {
+      const encoded = iface.encodeEventLog(iface.getEvent(signature), [
+        ...values,
+        ...extraValues,
+      ]);
+      return decodeConcentratedLiquidityLog({
         topics: encoded.topics,
         data: encoded.data,
         transactionIndex: 2,
         index: 3,
-      }),
-    ).to.deep.equal({
+      });
+    };
+    const expected = {
       kind: "swap",
       sqrtPriceX96: 123n,
       liquidity: 456n,
       tick: -7,
       transactionIndex: 2,
       logIndex: 3,
-    });
+    };
+    expect(
+      decode("Swap(address,address,int256,int256,uint160,uint128,int24)"),
+    ).to.deep.equal(expected);
+    expect(
+      decode(
+        "Swap(address,address,int256,int256,uint160,uint128,int24,uint128,uint128)",
+        [8n, 9n],
+      ),
+    ).to.deep.equal(expected);
   });
 
   it("fails closed when a quote reaches an unloaded bitmap word", async function () {

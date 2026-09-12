@@ -11,7 +11,9 @@ USDC → ICHI WETH/USDC Vault deposit → withdraw → DEX sale → USDC
 реализуют один фиксированный маршрут через Pancake V3: контрольный вариант с
 USDC оператора и экспериментальный вариант с fee-free Morpho flash loan.
 Off-chain E3-модель локально сопровождает тики Pancake и Aerodrome и ищет split
-без RPC на каждую точку; multi-venue контракт пока не реализован.
+без RPC на каждую точку. Оба пула публикуются planner одним canonical snapshot;
+gap, reorg и уход цены из центра tick-окна приводят к точной перезагрузке.
+Multi-venue контракт пока не реализован.
 Публичный deploy и движение реального капитала не разрешены. До canary нужны
 актуальный fork engine, shadow-наблюдение на Base Flashblocks, полный E5 review и
 отдельное решение о production.

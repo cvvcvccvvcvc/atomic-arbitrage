@@ -4,6 +4,7 @@ import { network } from "hardhat";
 
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
 import { advanceConcentratedLiquiditySnapshot } from "../src/adapters/evm/advanceConcentratedLiquiditySnapshot.js";
+import { ConcentratedLiquidityReplicaSet } from "../src/app/services/concentratedLiquidityReplicaSet.js";
 import { quoteConcentratedLiquidityExactInput } from "../src/domain/concentratedLiquidity.js";
 import { optimizeTwoPoolSplit } from "../src/domain/twoPoolSplitOptimizer.js";
 
@@ -283,5 +284,60 @@ describe("local concentrated-liquidity quotes on the Base fork", function () {
       ),
     ]);
     expect(advancedQuote).to.deep.equal(freshQuote);
+  });
+
+  it("keeps Pancake and Aerodrome synchronized across one real block", async function () {
+    const [trader] = await ethers.getSigners();
+    const upstream = new JsonRpcProvider(process.env.BASE_RPC_URL, 8453, {
+      staticNetwork: true,
+    });
+    const pools = [
+      {
+        id: "pancake",
+        poolAddress: ADDRESSES.pancakePool,
+        protocol: "pancake-v3",
+        quoteOrigin: trader.address,
+      },
+      {
+        id: "aerodrome",
+        poolAddress: ADDRESSES.aerodromePool,
+        protocol: "aerodrome-slipstream",
+        quoteOrigin: trader.address,
+      },
+    ];
+    const replicas = new ConcentratedLiquidityReplicaSet({
+      provider: upstream,
+      pools,
+      defaultWordRadius: 1,
+    });
+    await replicas.bootstrap(UPDATE_BLOCK - 1);
+
+    const update = await replicas.syncTo(UPDATE_BLOCK);
+    const view = replicas.readView();
+    const [freshPancake, freshAerodrome] = await Promise.all(
+      pools.map((pool) =>
+        loadConcentratedLiquiditySnapshot({
+          provider: upstream,
+          poolAddress: pool.poolAddress,
+          protocol: pool.protocol,
+          blockTag: UPDATE_BLOCK,
+          quoteOrigin: pool.quoteOrigin,
+          wordRadius: 1,
+        }),
+      ),
+    );
+    const amount = ethers.parseEther("0.3");
+    const [replicaPancake, replicaAerodrome, directPancake, directAerodrome] =
+      await Promise.all([
+        view.quoteExactInput("pancake", ADDRESSES.weth, amount),
+        view.quoteExactInput("aerodrome", ADDRESSES.weth, amount),
+        quoteConcentratedLiquidityExactInput(freshPancake, ADDRESSES.weth, amount),
+        quoteConcentratedLiquidityExactInput(freshAerodrome, ADDRESSES.weth, amount),
+      ]);
+
+    expect(update).to.include({ mode: "incremental", blocksApplied: 1 });
+    expect(view.blockNumber).to.equal(UPDATE_BLOCK);
+    expect(replicaPancake.amountOut).to.equal(directPancake.amountOut);
+    expect(replicaAerodrome.amountOut).to.equal(directAerodrome.amountOut);
   });
 });
