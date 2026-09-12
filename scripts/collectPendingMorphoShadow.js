@@ -420,12 +420,13 @@ const runner = includeFullTransactions
     });
 
 let coordinator = null;
+let canonicalProvider = null;
 if (includeFullTransactions) {
   const canonicalRpcUrl = process.env.BASE_RPC_URL;
   if (!canonicalRpcUrl) {
     throw new Error("BASE_RPC_URL is required for local full-transaction shadow");
   }
-  const canonicalProvider = new JsonRpcProvider(canonicalRpcUrl, 8453, {
+  canonicalProvider = new JsonRpcProvider(canonicalRpcUrl, 8453, {
     staticNetwork: true,
     batchMaxCount: 1,
   });
@@ -593,8 +594,12 @@ if (!includeFullTransactions) {
 
 await new Promise((resolve) => setTimeout(resolve, durationSeconds * 1_000));
 source.stop();
-if (includeFullTransactions) await coordinator.close();
-else await runner.close();
+if (includeFullTransactions) {
+  await coordinator.close();
+  canonicalProvider.destroy();
+} else {
+  await runner.close();
+}
 summary.finishedAt = new Date().toISOString();
 summary.runner = includeFullTransactions ? coordinator.status() : runner.status();
 summary.localPlannerLatency = distribution(localPlannerLatencies);
