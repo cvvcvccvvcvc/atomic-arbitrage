@@ -367,12 +367,10 @@ describe("AtomicIchiPancakeExecutor on the Base fork", function () {
     const depositLimit = await vault.deposit1Max();
 
     await expect(
-      executor
-        .connect(operator)
-        .execute(depositLimit + 1n, 0, await deadlineAfter()),
+      executor.connect(operator).execute(depositLimit, 0, await deadlineAfter()),
     )
       .to.be.revertedWithCustomError(executor, "DepositLimitExceeded")
-      .withArgs(depositLimit + 1n, depositLimit);
+      .withArgs(depositLimit, depositLimit);
     expect(await vaultState.balanceOf(await executor.getAddress())).to.equal(0n);
   });
 

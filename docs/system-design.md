@@ -393,7 +393,8 @@ Executor:
 
 1. запоминает собственные исходные USDC, WETH и Vault-share balances;
 2. получает ровно `amountInUSDC` от оператора или фиксированного Morpho;
-3. даёт Vault точный allowance и вызывает deposit;
+3. проверяет строгую границу `amount < deposit1Max`, даёт Vault точный
+   allowance и вызывает deposit;
 4. withdraw всех minted shares на себя;
 5. продаёт весь WETH по явному split через фиксированные routers/pools;
 6. требует, чтобы WETH/share balances вернулись к исходным значениям в пределах

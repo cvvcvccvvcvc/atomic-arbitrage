@@ -144,7 +144,9 @@ abstract contract AtomicIchiPancakeRoute is Ownable, Pausable, ReentrancyGuard {
         }
 
         uint256 depositLimit = vault.deposit1Max();
-        if (amountInUSDC > depositLimit) {
+        // ICHIVault validates deposits with a strict `< deposit1Max` bound.
+        // Reject equality here before funding is pulled or a flash loan starts.
+        if (amountInUSDC >= depositLimit) {
             revert DepositLimitExceeded(amountInUSDC, depositLimit);
         }
     }
