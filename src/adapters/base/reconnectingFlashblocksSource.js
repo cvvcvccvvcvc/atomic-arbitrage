@@ -31,6 +31,8 @@ export class ReconnectingFlashblocksSource {
     addresses,
     connectionTimeoutMs,
     webSocketFactory,
+    includeFullTransactions,
+    isRelevantTransactionLog,
     maximumReconnectAttempts = 8,
     initialReconnectDelayMs = 250,
     maximumReconnectDelayMs = 10_000,
@@ -60,6 +62,12 @@ export class ReconnectingFlashblocksSource {
           addresses,
           ...(connectionTimeoutMs === undefined ? {} : { connectionTimeoutMs }),
           ...(webSocketFactory === undefined ? {} : { webSocketFactory }),
+          ...(includeFullTransactions === undefined
+            ? {}
+            : { includeFullTransactions }),
+          ...(isRelevantTransactionLog === undefined
+            ? {}
+            : { isRelevantTransactionLog }),
           now,
         }));
     this.#maximumReconnectAttempts = maximumReconnectAttempts;

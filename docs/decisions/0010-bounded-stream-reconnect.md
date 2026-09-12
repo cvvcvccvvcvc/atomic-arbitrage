@@ -33,5 +33,5 @@
 - pending replica обязана выполнить recovery после каждого connection gap;
 - source не накапливает очередь RPC или planner work;
 - reconnect не разрешает deploy, подпись или отправку транзакций;
-- следующий gate — атомарно собирать все релевантные logs одной транзакции и
-  строить временную pending market projection.
+- атомарная full-transaction подписка реализована как opt-in shadow input;
+- следующий gate — строить временную pending market projection.

@@ -127,6 +127,109 @@ describe("Flashblocks WebSocket source", function () {
     source.stop();
   });
 
+  it("forwards one complete relevant transaction in full-stream mode", async function () {
+    const socket = new FakeWebSocket();
+    const events = [];
+    const relevantAddress = "0x0000000000000000000000000000000000000001";
+    const source = new FlashblocksWebSocketSource({
+      url: "wss://unused.invalid",
+      addresses: [relevantAddress],
+      includeFullTransactions: true,
+      webSocketFactory() {
+        queueMicrotask(() => socket.emit("open"));
+        return socket;
+      },
+    });
+    await source.start({ onEvent: (event) => events.push(event) });
+
+    expect(socket.sent[1].params).to.deep.equal([
+      "newFlashblockTransactions",
+      true,
+    ]);
+    socket.notify("log-sub", {
+      hash: hash(700),
+      blockNumber: "0x10",
+      blockTimestamp: "0x100",
+      transactionIndex: "0x2",
+      status: "0x1",
+      logs: [
+        {
+          address: relevantAddress,
+          topics: [hash(800)],
+          data: "0x",
+          blockNumber: "0x10",
+          blockHash: hash(16),
+          blockTimestamp: "0x100",
+          transactionHash: hash(700),
+          transactionIndex: "0x2",
+          logIndex: "0x3",
+          removed: false,
+        },
+        {
+          address: "0x0000000000000000000000000000000000000002",
+          topics: [hash(801)],
+          data: "0x",
+          blockHash: hash(16),
+        },
+      ],
+    });
+
+    expect(events).to.have.length(1);
+    expect(events[0].kind).to.equal("relevant-transaction");
+    expect(events[0].payload).to.include({
+      transactionHash: hash(700),
+      blockNumber: "0x10",
+      blockHash: hash(16),
+      transactionIndex: "0x2",
+    });
+    expect(events[0].payload.logs).to.have.length(1);
+    source.stop();
+  });
+
+  it("disconnects when a relevant log is not part of its full transaction", async function () {
+    const socket = new FakeWebSocket();
+    const disconnects = [];
+    const relevantAddress = "0x0000000000000000000000000000000000000001";
+    const source = new FlashblocksWebSocketSource({
+      url: "wss://unused.invalid",
+      addresses: [relevantAddress],
+      includeFullTransactions: true,
+      webSocketFactory() {
+        queueMicrotask(() => socket.emit("open"));
+        return socket;
+      },
+    });
+    await source.start({
+      onEvent() {},
+      onDisconnect: (error) => disconnects.push(error),
+    });
+
+    socket.notify("log-sub", {
+      hash: hash(700),
+      blockNumber: "0x10",
+      transactionIndex: "0x2",
+      status: "0x1",
+      logs: [
+        {
+          address: relevantAddress,
+          topics: [hash(800)],
+          data: "0x",
+          blockNumber: "0x10",
+          blockHash: hash(16),
+          transactionHash: hash(701),
+          transactionIndex: "0x2",
+          logIndex: "0x3",
+          removed: false,
+        },
+      ],
+    });
+
+    expect(disconnects.map(({ message }) => message)).to.deep.equal([
+      "relevant log does not belong to its full transaction",
+    ]);
+    expect(socket.closed).to.equal(true);
+  });
+
   it("fails closed when either subscription is rejected", async function () {
     const socket = new FakeWebSocket();
     socket.send = function send(data) {

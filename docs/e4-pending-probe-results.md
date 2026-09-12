@@ -111,7 +111,11 @@ transaction prefix и создаёт явный gap marker при пропуск
 
 Полный `newFlashblockTransactions(true)` даёт границу одной транзакции и все её
 logs, но короткий live sample составил `58.2 tx/s` и `0.317 MB/s`; постоянно
-парсить весь Base traffic ради нескольких адресов невыгодно. Recovery-чтение
+парсить весь Base traffic ради нескольких адресов невыгодно. Поэтому он добавлен
+как opt-in `SHADOW_FULL_TRANSACTIONS=1`: matcher пропускает целиком только
+успешные транзакции с Vault/Hydrex/exit-pool событиями или Vault-related token
+transfers. 15-секундный smoke получил 83 Flashblocks и девять релевантных
+транзакций без gap/disconnect. Recovery-чтение
 pending header и трёх фильтрованных log batches заняло p50 `153.624 ms`,
 p95/max `618.390 ms` на 12 samples. Поэтому оно годится после gap, но возвращать
 его в каждую возможность нельзя.

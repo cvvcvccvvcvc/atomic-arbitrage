@@ -53,7 +53,9 @@ npm run collect:shadow
 `probe:stream` за ограниченное время измеряет `newFlashblocks` и считает только
 логи Vault/Hydrex/Pancake/Aerodrome через одну фильтрованную `pendingLogs`
 подписку. Он использует `BASE_PRECONF_WSS_URL` либо безопасно выводит WSS endpoint
-из `BASE_RPC_URL`; URL никогда не попадает в результат.
+из `BASE_RPC_URL`; URL никогда не попадает в результат. Для проверки атомарных
+наборов receipt logs задайте `SHADOW_FULL_TRANSACTIONS=1`; этот режим получает
+весь transaction stream и должен использоваться только как измеряемый shadow.
 
 `collect:shadow` связывает этот поток с exact Morpho evaluator. По умолчанию run
 длится 60 секунд, проверяет `$2k/$3k/$5k`, реагирует на уникальную релевантную
@@ -112,6 +114,8 @@ Run остаётся read-only.
   — как проверяется последовательность Flashblocks и сохраняется путь к Denim.
 - [`docs/decisions/0010-bounded-stream-reconnect.md`](docs/decisions/0010-bounded-stream-reconnect.md)
   — как reconnect отмечает потерю состояния и ограничивает повторные подписки.
+- [`docs/decisions/0011-atomic-pending-transaction-events.md`](docs/decisions/0011-atomic-pending-transaction-events.md)
+  — как pending logs группируются по настоящей границе EVM-транзакции.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.

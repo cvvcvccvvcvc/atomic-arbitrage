@@ -4,6 +4,7 @@ import path from "node:path";
 import { parseUnits } from "ethers";
 
 import { ReconnectingFlashblocksSource } from "../src/adapters/base/reconnectingFlashblocksSource.js";
+import { createIchiMarketLogMatcher } from "../src/adapters/base/ichiMarketLogMatcher.js";
 import { HttpJsonRpcClient } from "../src/adapters/base/httpJsonRpcClient.js";
 import { evaluatePendingMorphoCandidates } from "../src/app/services/evaluatePendingMorphoCandidates.js";
 import { LatestOnlyAsyncRunner } from "../src/app/services/latestOnlyAsyncRunner.js";
@@ -13,7 +14,17 @@ const ADDRESSES = Object.freeze({
   hydrex: "0x82dbe18346a8656dBB5E76F74bf3AE279cC16B29",
   pancake: "0x72AB388E2E2F6FaceF59E3C3FA2C4E29011c2D38",
   aerodrome: "0x4e392fbfe4d0557c82d2f97f02ec39daa31516dd",
+  sourcePlugin: "0xf5cbff5c671379836c431ee0941feb42b1d0e0dd",
+  sourcePluginBeacon: "0x106937fc03212a762be17d529893a32e47ba13a1",
+  weth: "0x4200000000000000000000000000000000000006",
+  usdc: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
 });
+const FILTERED_LOG_ADDRESSES = [
+  ADDRESSES.vault,
+  ADDRESSES.hydrex,
+  ADDRESSES.pancake,
+  ADDRESSES.aerodrome,
+];
 const ARTIFACT_URL = new URL(
   "../artifacts/contracts/AtomicIchiPancakeMorphoExecutor.sol/AtomicIchiPancakeMorphoExecutor.json",
   import.meta.url,
@@ -57,6 +68,7 @@ const durationSeconds = integer(
   60,
   { minimum: 1 },
 );
+const includeFullTransactions = process.env.SHADOW_FULL_TRANSACTIONS === "1";
 const periodicBlocks = integer(
   "SHADOW_PERIODIC_BLOCKS",
   process.env.SHADOW_PERIODIC_BLOCKS,
@@ -113,6 +125,9 @@ const summary = {
   lastGapReason: null,
   connectionCount: 0,
   connectionEpoch: null,
+  signalMode: includeFullTransactions
+    ? "full-transactions"
+    : "filtered-pending-logs",
   sendsTransactions: false,
 };
 const recentTransactions = new Map();
@@ -184,7 +199,22 @@ const runner = new LatestOnlyAsyncRunner({
 
 const source = new ReconnectingFlashblocksSource({
   url: configuredWebSocketUrl(),
-  addresses: Object.values(ADDRESSES),
+  addresses: includeFullTransactions
+    ? Object.values(ADDRESSES)
+    : FILTERED_LOG_ADDRESSES,
+  includeFullTransactions,
+  ...(includeFullTransactions
+    ? {
+        isRelevantTransactionLog: createIchiMarketLogMatcher({
+          vaultAddress: ADDRESSES.vault,
+          sourcePoolAddress: ADDRESSES.hydrex,
+          sourcePluginAddress: ADDRESSES.sourcePlugin,
+          sourcePluginBeaconAddress: ADDRESSES.sourcePluginBeacon,
+          tokenAddresses: [ADDRESSES.weth, ADDRESSES.usdc],
+          exitPoolAddresses: [ADDRESSES.pancake, ADDRESSES.aerodrome],
+        }),
+      }
+    : {}),
 });
 await source.start({
   onEvent(event) {
@@ -193,7 +223,10 @@ await source.start({
       summary.lastGapReason = event.reason;
       return;
     }
-    if (event.kind === "relevant-log") {
+    if (
+      event.kind === "relevant-log" ||
+      event.kind === "relevant-transaction"
+    ) {
       const transactionHash = event.payload?.transactionHash;
       const blockNumber = event.payload?.blockNumber ?? null;
       if (isDuplicateTransaction(blockNumber, transactionHash)) {
@@ -202,7 +235,10 @@ await source.start({
       }
       summary.triggerCount += 1;
       runner.trigger({
-        kind: "market-log",
+        kind:
+          event.kind === "relevant-transaction"
+            ? "market-transaction"
+            : "market-log",
         receivedAtMs: event.receivedAtMs,
         blockNumber,
         transactionHash: transactionHash ?? null,

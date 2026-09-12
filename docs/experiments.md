@@ -161,8 +161,10 @@ WSS signal adapter подписывается на `newFlashblocks` и одну 
 
 Sequence tracker уже нормализует официальный raw diff и фактический accumulated
 block format провайдера, проверяет index/transaction prefix и выдаёт gap event.
-Сбор всех событий одной релевантной транзакции всё ещё нужен до включения
-pending local model. Архитектура учитывает будущий Denim:
+Opt-in full-transaction stream уже выдаёт один атомарный набор релевантных logs;
+15-секундный live smoke увидел девять таких транзакций без gap. До включения
+pending local model остаётся спроецировать накопленные транзакции от canonical
+parent. Архитектура учитывает будущий Denim:
 transport сменится на canonical `newHeads/logs`, когда Base назначит активацию.
 
 Первый event-driven smoke использует latest-only runner: текущая exact evaluation

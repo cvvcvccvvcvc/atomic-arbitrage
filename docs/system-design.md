@@ -343,6 +343,12 @@ Transport wrapper после разрыва публикует один gap, п�
 Ошибка consumer callback или исчерпание восьми повторов останавливает run.
 Pending replica после gap не используется до восстановления canonical parent.
 
+Для точной pending-проекции source может заменить `pendingLogs` на
+`newFlashblockTransactions(true)`. Тогда все релевантные logs одной транзакции
+передаются одним событием, а failed и нерелевантные транзакции отбрасываются до
+planner. Этот режим opt-in из-за входящего full-chain трафика; обычный shadow
+сохраняет фильтрованную подписку.
+
 Wire format не считается частью domain-контракта. Base raw stream содержит
 `payload_id/index/base/diff`, а текущий provider возвращает накопленный block
 object. Adapter нормализует оба варианта, проверяет последовательный raw index

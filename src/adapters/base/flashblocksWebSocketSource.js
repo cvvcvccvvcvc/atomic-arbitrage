@@ -2,6 +2,9 @@ import { getAddress } from "ethers";
 
 import { FlashblockSequenceTracker } from "../../domain/flashblockSequence.js";
 
+const HASH = /^0x[0-9a-fA-F]{64}$/;
+const QUANTITY = /^(?:0x[0-9a-fA-F]+|[0-9]+)$/;
+
 function requirePositiveInteger(name, value) {
   if (!Number.isInteger(value) || value <= 0) {
     throw new TypeError(`${name} must be a positive integer`);
@@ -15,6 +18,89 @@ function normalizeAddresses(addresses) {
   return addresses.map(getAddress);
 }
 
+function compactLog(log) {
+  if (!log || typeof log !== "object" || !Array.isArray(log.topics)) {
+    throw new Error("Flashblocks transaction contains an invalid log");
+  }
+  return Object.freeze({
+    ...log,
+    topics: Object.freeze([...log.topics]),
+  });
+}
+
+function quantityKey(value, label) {
+  if (typeof value !== "string" || !QUANTITY.test(value)) {
+    throw new Error(`${label} is not an integer quantity`);
+  }
+  return BigInt(value).toString();
+}
+
+function transactionHash(value, label) {
+  if (typeof value !== "string" || !HASH.test(value)) {
+    throw new Error(`${label} is not a 32-byte hash`);
+  }
+  return value.toLowerCase();
+}
+
+function compactRelevantTransaction(transaction, isRelevantLog) {
+  if (!transaction || typeof transaction !== "object") {
+    throw new Error("Flashblocks returned an invalid full transaction");
+  }
+  if (!Array.isArray(transaction.logs)) {
+    throw new Error("Flashblocks full transaction has no logs array");
+  }
+  if (transaction.status !== "0x1") return null;
+  const logs = transaction.logs.filter(isRelevantLog).map(compactLog);
+  if (logs.length === 0) return null;
+  const expectedTransactionHash = transactionHash(
+    transaction.hash,
+    "Flashblocks transaction hash",
+  );
+  const expectedBlockNumber = quantityKey(
+    transaction.blockNumber,
+    "Flashblocks transaction block number",
+  );
+  const expectedTransactionIndex = quantityKey(
+    transaction.transactionIndex,
+    "Flashblocks transaction index",
+  );
+  const blockHashes = new Set(
+    logs.map((log) => transactionHash(log.blockHash, "relevant log block hash")),
+  );
+  if (blockHashes.size !== 1) {
+    throw new Error("relevant transaction logs do not share one block hash");
+  }
+  const expectedBlockHash = [...blockHashes][0];
+  if (
+    typeof transaction.blockHash === "string" &&
+    transactionHash(transaction.blockHash, "Flashblocks transaction block hash") !==
+      expectedBlockHash
+  ) {
+    throw new Error("transaction and relevant logs have different block hashes");
+  }
+  for (const log of logs) {
+    if (log.removed === true) throw new Error("relevant transaction log was removed");
+    if (
+      transactionHash(log.transactionHash, "relevant log transaction hash") !==
+        expectedTransactionHash ||
+      quantityKey(log.blockNumber, "relevant log block number") !==
+        expectedBlockNumber ||
+      quantityKey(log.transactionIndex, "relevant log transaction index") !==
+        expectedTransactionIndex
+    ) {
+      throw new Error("relevant log does not belong to its full transaction");
+    }
+  }
+  return Object.freeze({
+    transactionHash: expectedTransactionHash,
+    blockNumber: transaction.blockNumber,
+    blockHash: expectedBlockHash,
+    blockTimestamp: transaction.blockTimestamp ?? logs[0].blockTimestamp ?? null,
+    transactionIndex: transaction.transactionIndex,
+    logs: Object.freeze(logs),
+  });
+}
+
 /**
  * A narrow read-only Base Flashblocks source. The callback must only enqueue
  * work; RPC simulation and other slow processing belong outside the socket
@@ -26,6 +112,8 @@ export class FlashblocksWebSocketSource {
   #connectionTimeoutMs;
   #webSocketFactory;
   #now;
+  #includeFullTransactions;
+  #isRelevantTransactionLog;
   #socket = null;
   #started = false;
   #stopped = false;
@@ -38,6 +126,8 @@ export class FlashblocksWebSocketSource {
     connectionTimeoutMs = 10_000,
     webSocketFactory = (endpoint) => new WebSocket(endpoint),
     now = () => performance.now(),
+    includeFullTransactions = false,
+    isRelevantTransactionLog,
   }) {
     if (typeof url !== "string" || !url.startsWith("wss://")) {
       throw new TypeError("Flashblocks url must be a wss:// endpoint");
@@ -47,11 +137,28 @@ export class FlashblocksWebSocketSource {
       throw new TypeError("webSocketFactory must be a function");
     }
     if (typeof now !== "function") throw new TypeError("now must be a function");
+    if (typeof includeFullTransactions !== "boolean") {
+      throw new TypeError("includeFullTransactions must be a boolean");
+    }
+    if (
+      includeFullTransactions &&
+      isRelevantTransactionLog !== undefined &&
+      typeof isRelevantTransactionLog !== "function"
+    ) {
+      throw new TypeError("isRelevantTransactionLog must be a function");
+    }
     this.#url = url;
     this.#addresses = normalizeAddresses(addresses);
     this.#connectionTimeoutMs = connectionTimeoutMs;
     this.#webSocketFactory = webSocketFactory;
     this.#now = now;
+    this.#includeFullTransactions = includeFullTransactions;
+    const addressSet = new Set(this.#addresses.map((address) => address.toLowerCase()));
+    this.#isRelevantTransactionLog =
+      isRelevantTransactionLog ??
+      ((log) =>
+        typeof log?.address === "string" &&
+        addressSet.has(log.address.toLowerCase()));
   }
 
   async start({ onEvent, onDisconnect = () => undefined }) {
@@ -105,7 +212,14 @@ export class FlashblocksWebSocketSource {
           failStartup(new Error("Flashblocks returned an invalid subscription id"));
           return;
         }
-        const kind = id === 1 ? "flashblock" : id === 2 ? "relevant-log" : null;
+        const kind =
+          id === 1
+            ? "flashblock"
+            : id === 2
+              ? this.#includeFullTransactions
+                ? "full-transaction"
+                : "relevant-log"
+              : null;
         if (!kind) return;
         this.#subscriptions.set(subscriptionId, kind);
         acknowledgements.add(id);
@@ -131,7 +245,9 @@ export class FlashblocksWebSocketSource {
             jsonrpc: "2.0",
             id: 2,
             method: "eth_subscribe",
-            params: ["pendingLogs", { address: this.#addresses }],
+            params: this.#includeFullTransactions
+              ? ["newFlashblockTransactions", true]
+              : ["pendingLogs", { address: this.#addresses }],
           }),
         );
       });
@@ -178,6 +294,21 @@ export class FlashblocksWebSocketSource {
                 receivedAtMs,
                 payload: message.params.result,
                 flashblock: normalized.flashblock,
+              }),
+            );
+            return;
+          }
+          if (kind === "full-transaction") {
+            const transaction = compactRelevantTransaction(
+              message.params.result,
+              this.#isRelevantTransactionLog,
+            );
+            if (!transaction) return;
+            onEvent(
+              Object.freeze({
+                kind: "relevant-transaction",
+                receivedAtMs,
+                payload: transaction,
               }),
             );
             return;
