@@ -16,9 +16,11 @@ gap, reorg и уход цены из центра tick-окна приводят
 E4d добавил точную integer-модель ICHI `deposit → withdraw` и логарифмический
 поиск размера; на трёх fork-состояниях результат совпал с Vault и полным
 executor до base unit. Read-only adapter загружает descriptor, balances,
-positions, Hydrex spot и оба TWAP одним Multicall и отклоняет смену адресов,
-orientation, decimals, периодов или fee policy. Модель пока не подключена к
-pending watcher: один полный executor simulation остаётся обязательным
+positions, Hydrex spot, raw oracle history и оба TWAP в одном block identity,
+проверяя также beacon implementation. Каноническая реплика применяет Hydrex
+swap и внешний Vault deposit локально; сложное событие, gap или reorg вызывают
+полный reload. Модель пока не подключена к pending watcher: один полный executor
+simulation остаётся обязательным
 разрешением на сделку.
 Multi-venue контракт пока не реализован.
 Публичный deploy и движение реального капитала не разрешены. До canary нужны
@@ -102,6 +104,8 @@ Run остаётся read-only.
   локальной модели Vault, выбранные размеры и стоимость расчёта.
 - [`docs/decisions/0006-local-ichi-sizing.md`](docs/decisions/0006-local-ichi-sizing.md)
   — почему локальная модель выбирает кандидата, но не разрешает отправку.
+- [`docs/decisions/0007-canonical-ichi-vault-replica.md`](docs/decisions/0007-canonical-ichi-vault-replica.md)
+  — как события обновляют Vault/Hydrex snapshot и когда требуется reload.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.

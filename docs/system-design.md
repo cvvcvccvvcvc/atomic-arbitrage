@@ -207,10 +207,12 @@ submit. После E4d поток проектируется так:
 6. разрешить submit только по exact PnL, gas cap и неизменившемуся plan.
 
 Pure-модель уже побитно совпала с Vault на max/p99/negative fork-состояниях и с
-полным executor для выбранного размера. Pending replica Vault/source-oracle ещё
+полным executor для выбранного размера. Canonical replica дополнительно совпала
+со свежим snapshot после реального Hydrex swap и внешнего Vault deposit. Она
+повторяет Algebra cumulative tick и обновляет LP principal локально; сложные
+Vault/pool события, gap и reorg вызывают reload. Pending/Flashblock replica ещё
 не подключена, поэтому текущий E4 collector по-прежнему симулирует фиксированные
-размеры. Переход на одну simulation произойдёт только после проверки целостности
-snapshot и recovery при gap/reorg.
+размеры.
 
 На max/p99 E2-blocks exact `$2k/$3k/$5k` выходы составляли `0.265–0.631 WETH`.
 Для всех них optimum остался 100% Pancake. На max block Aerodrome leg впервые
@@ -345,12 +347,22 @@ RPC. Pancake/Aerodrome adapters отвечают за ABI и fee semantics. До
 нового DEX требует доказать совпадение его swap math и сравнить локальный output
 с реальным Quoter/router; похожий интерфейс сам по себе недостаточен.
 
-Начальный ICHI snapshot загружается одним Multicall на фиксированном block:
-Vault descriptor/totals/free balances/positions, Hydrex state/plugin и оба
-TWAP. Loader проверяет block hash до и после чтения и отклоняет изменение
-ожидаемых адресов, orientation, decimals, TWAP periods или community fee.
-Измеренная live-загрузка занимает около `502 ms` p50, поэтому это путь запуска
-и recovery. В hot path уже готовая replica должна обновляться из событий.
+Начальный ICHI snapshot загружается серией Multicall на фиксированном block:
+основной вызов читает Vault descriptor/totals/free balances/positions, Hydrex
+state/plugin, оба TWAP и plugin beacon implementation; один или несколько
+пакетов добавляют raw oracle history до максимального TWAP period. Loader
+проверяет block hash до и после чтения, точное воспроизведение TWAP и totals и
+отклоняет изменение ожидаемых адресов, orientation, decimals, периодов,
+implementation или fee policy. Десять live-загрузок полной history дали p50
+`713.157 ms`, p95/max `1361.442 ms`, поэтому это путь запуска и recovery.
+
+Canonical replica применяет упорядоченные логи только следующего block. Первый
+Hydrex swap в новом timestamp записывает cumulative tick с pre-swap spot;
+следующие swap того же timestamp меняют только конечный spot. Token transfers,
+внешний token1-only deposit и `DepositMax` обновляются локально. `Withdraw`,
+`Rebalance`, fee-bearing изменения позиции, смена plugin/community fee/beacon,
+неизвестный event, gap или reorg требуют полной перезагрузки. Один immutable
+read view не меняется, пока новая версия ещё собирается.
 
 Результат с разными block identities недействителен. Ошибка pool/quoter не
 становится частичным успехом: planner может оценить subset без этого venue только

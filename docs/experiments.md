@@ -21,7 +21,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E2b | Окупает ли бесплатный Morpho flash loan свою сложность? | Функционально подтверждён; production gate закрыт | [`e2b-morpho-fork-results.md`](e2b-morpho-fork-results.md) |
 | E3 | Когда split Pancake/Aerodrome/Hydrex улучшает single-Pancake? | Локальная модель подтверждена; market gate открыт | [`e3-local-routing-results.md`](e3-local-routing-results.md) |
 | E4 | Укладываются ли detect/simulate/submit в доступное preconfirmation window? | Функциональный pending probe подтверждён; latency/economics gate открыт | [`e4-pending-probe-results.md`](e4-pending-probe-results.md) |
-| E4d | Можно ли выбирать deposit локально и оставить одну exact simulation? | Fork-модель подтверждена; pending replica не подключена | [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md) |
+| E4d | Можно ли выбирать deposit локально и оставить одну exact simulation? | Canonical replica подтверждена; pending replica не подключена | [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md) |
 | E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
 
@@ -198,11 +198,12 @@ mint shares, пропорциональный burn обеих positions и во�
 совпали с реальным `deposit → withdraw` до base unit. На положительных блоках
 выбранные `$5k` совпали с полным executor; отрицательный блок был отклонён.
 
-Fork gate для математики пройден. Hot-path gate остаётся открытым: требуется
-согласованная pending replica Vault, Hydrex spot/TWAP и exit pools с обязательной
-инвалидацией при неизвестном событии, gap, reorg или смене descriptor. После её
-проверки collector заменит три полных simulations одной simulation локально
-выбранного calldata. Подробности и latency:
+Fork gate для математики пройден. Canonical replica также побитно совпала со
+свежим snapshot после настоящего Hydrex swap и внешнего Vault deposit. Hot-path
+gate остаётся открытым: требуется связать Vault и exit pools одним pending/
+Flashblock identity и подтвердить recovery при частичном payload. После этого
+collector заменит три полных simulations одной simulation локально выбранного
+calldata. Подробности и latency:
 [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md).
 
 ## E5: безопасность

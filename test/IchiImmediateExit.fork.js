@@ -1,6 +1,7 @@
 import { expect } from "chai";
 import { network } from "hardhat";
 
+import { advanceIchiVaultSnapshot } from "../src/adapters/evm/advanceIchiVaultSnapshot.js";
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
 import { decodeConcentratedLiquidityLog } from "../src/adapters/evm/concentratedLiquidityLogDecoder.js";
 import { loadIchiVaultSnapshot } from "../src/adapters/evm/loadIchiVaultSnapshot.js";
@@ -19,6 +20,8 @@ const ADDRESSES = Object.freeze({
   morpho: "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb",
   pancakePool: "0x72ab388e2e2f6facef59e3c3fa2c4e29011c2d38",
   sourcePlugin: "0xf5cbff5c671379836c431ee0941feb42b1d0e0dd",
+  sourcePluginBeacon: "0x106937fc03212a762be17d529893a32e47ba13a1",
+  sourcePluginImplementation: "0xaf11628e68e8bd45375560e549ab8411fa034d4f",
 });
 
 const ERC20_ABI = [
@@ -84,10 +87,14 @@ async function fixture() {
     vaultAddress: ADDRESSES.vault,
     sourcePoolAddress: ADDRESSES.sourcePool,
     sourcePluginAddress: ADDRESSES.sourcePlugin,
+    sourcePluginBeaconAddress: ADDRESSES.sourcePluginBeacon,
+    expectedSourcePluginImplementationAddress:
+      ADDRESSES.sourcePluginImplementation,
     token0Address: ADDRESSES.weth,
     token1Address: ADDRESSES.usdc,
     expectedTwapPeriod: 1_200,
     expectedAuxTwapPeriod: 60,
+    includeOracleHistory: FORK_CASE === "max",
     blockTag: "latest",
     quoteOrigin: trader.address,
   });
@@ -142,12 +149,21 @@ async function executeAndMeasure({ trader, vault, modelSnapshot, size }) {
 }
 
 describe("local ICHI immediate-exit model on the Base fork", function () {
+  // A cold historical Hardhat fork may lazily fetch many Vault and pool slots.
+  this.timeout(300_000);
+
   it("loads a coherent snapshot of the reviewed Vault descriptor", async function () {
     const { modelSnapshot } = await networkHelpers.loadFixture(fixture);
 
     expect(modelSnapshot.chainId).to.equal(8453);
     expect(modelSnapshot.blockHash).to.match(/^0x[0-9a-f]{64}$/);
     expect(modelSnapshot.sourceCommunityFee).to.equal(1_000);
+    expect(modelSnapshot.sourcePluginBeaconAddress.toLowerCase()).to.equal(
+      ADDRESSES.sourcePluginBeacon,
+    );
+    expect(modelSnapshot.sourcePluginImplementationAddress.toLowerCase()).to.equal(
+      ADDRESSES.sourcePluginImplementation,
+    );
     expect(modelSnapshot.twapPeriod).to.equal(1_200);
     expect(modelSnapshot.auxTwapPeriod).to.equal(60);
     expect(modelSnapshot.basePosition.liquidity).to.be.greaterThan(0n);
@@ -198,10 +214,14 @@ describe("local ICHI immediate-exit model on the Base fork", function () {
       vaultAddress: ADDRESSES.vault,
       sourcePoolAddress: ADDRESSES.sourcePool,
       sourcePluginAddress: ADDRESSES.sourcePlugin,
+      sourcePluginBeaconAddress: ADDRESSES.sourcePluginBeacon,
+      expectedSourcePluginImplementationAddress:
+        ADDRESSES.sourcePluginImplementation,
       token0Address: ADDRESSES.weth,
       token1Address: ADDRESSES.usdc,
       expectedTwapPeriod: 1_200,
       expectedAuxTwapPeriod: 60,
+      includeOracleHistory: FORK_CASE === "max",
       blockTag: "latest",
       quoteOrigin: trader.address,
     });
@@ -218,6 +238,95 @@ describe("local ICHI immediate-exit model on the Base fork", function () {
     expect(BigInt(metrics.shareErrorPpm)).to.be.lessThan(100n);
     expect(BigInt(metrics.wethErrorPpm)).to.be.lessThan(100n);
     expect(BigInt(metrics.usdcErrorPpm)).to.be.lessThan(100n);
+  });
+
+  it("keeps the canonical replica exact across a real Hydrex swap", async function () {
+    if (FORK_CASE !== "max") this.skip();
+    const { trader, swapActor, modelSnapshot } =
+      await networkHelpers.loadFixture(fixture);
+    const swapReceipt = await (
+      await swapActor.swapExactInput(
+        ADDRESSES.weth,
+        ethers.parseEther("0.01"),
+        trader.address,
+      )
+    ).wait();
+    expect(swapReceipt.blockNumber).to.equal(modelSnapshot.blockNumber + 1);
+
+    const advanced = await advanceIchiVaultSnapshot({
+      provider: ethers.provider,
+      snapshot: modelSnapshot,
+    });
+    const fresh = await loadIchiVaultSnapshot({
+      provider: ethers.provider,
+      vaultAddress: ADDRESSES.vault,
+      sourcePoolAddress: ADDRESSES.sourcePool,
+      sourcePluginAddress: ADDRESSES.sourcePlugin,
+      sourcePluginBeaconAddress: ADDRESSES.sourcePluginBeacon,
+      expectedSourcePluginImplementationAddress:
+        ADDRESSES.sourcePluginImplementation,
+      token0Address: ADDRESSES.weth,
+      token1Address: ADDRESSES.usdc,
+      expectedTwapPeriod: 1_200,
+      expectedAuxTwapPeriod: 60,
+      blockTag: swapReceipt.blockNumber,
+      quoteOrigin: trader.address,
+    });
+
+    expect(advanced.blockHash).to.equal(fresh.blockHash);
+    expect(advanced.blockTimestamp).to.equal(fresh.blockTimestamp);
+    expect(advanced.sqrtPriceX96).to.equal(fresh.sqrtPriceX96);
+    expect(advanced.spotTick).to.equal(fresh.spotTick);
+    expect(advanced.twapTick).to.equal(fresh.twapTick);
+    expect(advanced.auxTwapTick).to.equal(fresh.auxTwapTick);
+    expect(advanced.total0).to.equal(fresh.total0);
+    expect(advanced.total1).to.equal(fresh.total1);
+    expect(advanced.free0).to.equal(fresh.free0);
+    expect(advanced.free1).to.equal(fresh.free1);
+    expect(advanced.totalSupply).to.equal(fresh.totalSupply);
+    expect(advanced.basePosition).to.deep.equal(fresh.basePosition);
+    expect(advanced.limitPosition).to.deep.equal(fresh.limitPosition);
+  });
+
+  it("keeps the canonical replica exact across an external Vault deposit", async function () {
+    if (FORK_CASE !== "max") this.skip();
+    const { trader, vault, modelSnapshot } =
+      await networkHelpers.loadFixture(fixture);
+    const depositReceipt = await (
+      await vault.deposit(0, USDC("100"), trader.address)
+    ).wait();
+    expect(depositReceipt.blockNumber).to.equal(modelSnapshot.blockNumber + 1);
+
+    const advanced = await advanceIchiVaultSnapshot({
+      provider: ethers.provider,
+      snapshot: modelSnapshot,
+    });
+    const fresh = await loadIchiVaultSnapshot({
+      provider: ethers.provider,
+      vaultAddress: ADDRESSES.vault,
+      sourcePoolAddress: ADDRESSES.sourcePool,
+      sourcePluginAddress: ADDRESSES.sourcePlugin,
+      sourcePluginBeaconAddress: ADDRESSES.sourcePluginBeacon,
+      expectedSourcePluginImplementationAddress:
+        ADDRESSES.sourcePluginImplementation,
+      token0Address: ADDRESSES.weth,
+      token1Address: ADDRESSES.usdc,
+      expectedTwapPeriod: 1_200,
+      expectedAuxTwapPeriod: 60,
+      blockTag: depositReceipt.blockNumber,
+      quoteOrigin: trader.address,
+    });
+
+    expect(advanced.blockHash).to.equal(fresh.blockHash);
+    expect(advanced.totalSupply).to.equal(fresh.totalSupply);
+    expect(advanced.total0).to.equal(fresh.total0);
+    expect(advanced.total1).to.equal(fresh.total1);
+    expect(advanced.free0).to.equal(fresh.free0);
+    expect(advanced.free1).to.equal(fresh.free1);
+    expect(advanced.twapTick).to.equal(fresh.twapTick);
+    expect(advanced.auxTwapTick).to.equal(fresh.auxTwapTick);
+    expect(advanced.basePosition).to.deep.equal(fresh.basePosition);
+    expect(advanced.limitPosition).to.deep.equal(fresh.limitPosition);
   });
 
   it("matches the complete executor when selecting a deposit", async function () {
@@ -248,6 +357,21 @@ describe("local ICHI immediate-exit model on the Base fork", function () {
       });
       durations.push(performance.now() - started);
     }
+    let exhaustive = null;
+    for (
+      let deposit1 = USDC("100");
+      deposit1 <= maximumDeposit;
+      deposit1 += USDC("1")
+    ) {
+      const vaultExit = quoteIchiToken1ImmediateExit(modelSnapshot, deposit1);
+      const marketOutput = await quoteToken0Exit(vaultExit.amount0);
+      const grossProfit = vaultExit.amount1 + marketOutput - deposit1;
+      if (exhaustive === null || grossProfit > exhaustive.grossProfit) {
+        exhaustive = { deposit1, grossProfit };
+      }
+    }
+    expect(result.optimum.deposit1).to.equal(exhaustive.deposit1);
+    expect(result.optimum.grossProfit).to.equal(exhaustive.grossProfit);
     const deadline = BigInt((await ethers.provider.getBlock("latest")).timestamp + 600);
     let exactSurplus = null;
     if (result.selected === null) {

@@ -18,13 +18,14 @@ fork; транзакции, deploy и подписи в публичную се�
 сетке. Результат не разрешает сделку: полный executor simulation обязателен.
 
 Read-only loader получает Vault descriptor, supply, deposit limit, totals,
-free balances, обе positions, Hydrex `globalState`, plugin и три oracle
-cumulative значения одним Multicall на фиксированном block. Hash блока
-проверяется до и после чтения. Adapter требует известные адреса, token1-only
-orientation, decimals `18/6`, периоды `1200/60`, unlocked pool и
-`communityFee = 1000`; любое изменение завершает загрузку ошибкой. Hydrex
-Integral `Swap/Burn` ABI с дополнительными fee fields добавлен в общий decoder
-и проверен реальным fork swap.
+free balances, обе positions, Hydrex `globalState`, plugin, три oracle
+cumulative значения, raw oracle history и beacon implementation на одном
+фиксированном block. Hash блока проверяется до и после чтения. Adapter требует
+известные адреса, token1-only orientation, decimals `18/6`, периоды `1200/60`,
+unlocked pool, закреплённую implementation и `communityFee = 1000`; raw history
+обязана точно воспроизводить on-chain TWAP. Hydrex Integral `Swap/Burn` ABI с
+дополнительными fee fields добавлен в общий decoder и проверен реальным fork
+swap.
 
 ## Точность Vault
 
@@ -47,6 +48,8 @@ liquidity. Для другого пула или fee policy нужен отде�
 ## Выбор размера и latency
 
 Поиск шёл от `$100` до `$5,000` с шагом `$1`; каждый прогон повторён 100 раз.
+На каждом fork-блоке выбранный максимум дополнительно совпал с полным перебором
+всех 4 901 значений сетки.
 
 | Fork | Результат | Полный executor | Локальных точек | p50 / p99 |
 |---|---:|---:|---:|---:|
@@ -59,23 +62,30 @@ liquidity. Для другого пула или fee policy нужен отде�
 `Q(D)` тремя полными simulations. Реальное сокращение latency появится только
 после pending replica Vault/source oracle и замены трёх simulations одной.
 
-Сам полный snapshot нельзя читать после каждого сигнала на критическом пути:
-20 последовательных live-загрузок через настроенный Base RPC дали p50
-`502.432 ms`, p95 `685.526 ms`, max `979.566 ms`. В эту величину входят
-получение block identity, Multicall и повторная проверка hash. Loader подходит
-для запуска и recovery, а нормальная работа должна применять события к уже
-загруженной локальной копии.
+Сам полный snapshot нельзя читать после каждого сигнала на критическом пути.
+До добавления raw history 20 последовательных live-загрузок дали p50
+`502.432 ms`. Полный вариант с history в десяти новых чтениях хранил 17 raw
+timepoints и дал min/p50/p95/max `613.516/713.157/1361.442/1361.442 ms`.
+Loader подходит для запуска и recovery, а нормальная работа применяет события
+к уже загруженной локальной копии.
+
+Canonical replica повторяет точную Algebra-интерполяцию cumulative tick,
+пересчитывает principal двух Vault positions после Hydrex swap и обновляет
+free balance/total supply после внешнего deposit. Fork-проверки применили к
+старому snapshot реальный `0.01 WETH` Hydrex swap и отдельный `$100` Vault
+deposit, затем сравнили результат со свежим snapshot того же блока. Spot, оба
+TWAP, totals, free balances, supply и positions совпали до base unit.
 
 ## Следующий gate
 
-Нужно инициализировать согласованный snapshot Vault, Hydrex oracle и exit pools,
-затем обновлять его по Flashblocks events. До публикации новой версии planner:
+Canonical Vault/Hydrex updater завершён. До публикации новой версии planner
+нужно связать его с exit-pool replicas одним Flashblock identity:
 
 - Hydrex Integral `Swap` с дополнительными `uint24 overrideFee/pluginFee` уже
   имеет отдельный decoder;
-- изменение Vault parameters, positions или token balances инвалидирует snapshot;
-- gap, reorg, смена plugin/beacon implementation или неизвестный event вызывают
-  полную перезагрузку;
+- обычный внешний deposit и token balances уже обновляются локально;
+- сложное изменение Vault/position, gap, reorg, смена plugin/beacon
+  implementation или неизвестный event уже вызывают полную перезагрузку;
 - локально выбранный размер сравнивается с полной simulation того же calldata;
 - shadow измеряет total signal→plan→simulation latency и ошибку выбранного PnL.
 

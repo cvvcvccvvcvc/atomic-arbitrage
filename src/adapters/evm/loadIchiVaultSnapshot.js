@@ -1,6 +1,14 @@
 import { Interface, getAddress } from "ethers";
 
 import {
+  amountsForConcentratedLiquidity,
+  sqrtRatioAtTick,
+} from "../../domain/concentratedLiquidity.js";
+import {
+  arithmeticMeanTick,
+  consultLocalTwapTick,
+} from "../../domain/ichiVaultState.js";
+import {
   MULTICALL3_ADDRESS,
   readMulticall3,
 } from "./readMulticall3.js";
@@ -33,7 +41,17 @@ const TOKEN_INTERFACE = new Interface([
 ]);
 const ORACLE_INTERFACE = new Interface([
   "function getTimepoints(uint32[] secondsAgos) view returns (int56[] tickCumulatives, uint88[] volatilityCumulatives)",
+  "function timepointIndex() view returns (uint16)",
+  "function lastTimepointTimestamp() view returns (uint32)",
+  "function isInitialized() view returns (bool)",
+  "function timepoints(uint256 index) view returns (bool initialized, uint32 blockTimestamp, int56 tickCumulative, uint88 volatilityCumulative, int24 tick, int24 averageTick, uint16 windowStartIndex)",
+  "function pool() view returns (address)",
 ]);
+const BEACON_INTERFACE = new Interface([
+  "function implementation() view returns (address)",
+]);
+const EIP1967_BEACON_SLOT =
+  "0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50";
 
 function request(target, iface, functionName, args = []) {
   return { target, interface: iface, functionName, args };
@@ -41,16 +59,101 @@ function request(target, iface, functionName, args = []) {
 
 function consultTick(tickCumulatives, period) {
   const delta = BigInt(tickCumulatives[1]) - BigInt(tickCumulatives[0]);
-  const divisor = BigInt(period);
-  let tick = delta / divisor;
-  if (delta < 0n && delta % divisor !== 0n) tick -= 1n;
-  return Number(tick);
+  return arithmeticMeanTick(delta, period);
 }
 
 function requireAddress(name, actual, expected) {
   if (getAddress(actual) !== expected) {
     throw new Error(`${name} mismatch: expected ${expected}, received ${actual}`);
   }
+}
+
+function positionWithOwed({ position, tickLower, tickUpper, sqrtPriceX96 }) {
+  const liquidity = BigInt(position.liquidity);
+  const principal = amountsForConcentratedLiquidity(
+    sqrtPriceX96,
+    sqrtRatioAtTick(tickLower),
+    sqrtRatioAtTick(tickUpper),
+    liquidity,
+  );
+  const amount0 = BigInt(position.amount0);
+  const amount1 = BigInt(position.amount1);
+  if (amount0 < principal.amount0 || amount1 < principal.amount1) {
+    throw new Error("Vault position amount is smaller than its LP principal");
+  }
+  return Object.freeze({
+    tickLower,
+    tickUpper,
+    liquidity,
+    tokensOwed0: amount0 - principal.amount0,
+    tokensOwed1: amount1 - principal.amount1,
+  });
+}
+
+async function loadOracleHistory({
+  provider,
+  sourcePlugin,
+  blockTag,
+  origin,
+  multicallAddress,
+  latestIndex,
+  latestTimestamp,
+  oldestRequiredTimestamp,
+  batchSize,
+  maximumTimepoints,
+}) {
+  const descending = [];
+  let covered = false;
+  for (let offset = 0; offset < maximumTimepoints; offset += batchSize) {
+    const count = Math.min(batchSize, maximumTimepoints - offset);
+    const indexes = Array.from(
+      { length: count },
+      (_, index) => (latestIndex - offset - index + 65_536) % 65_536,
+    );
+    const reads = await readMulticall3({
+      provider,
+      blockTag,
+      from: origin,
+      multicallAddress,
+      requests: indexes.map((index) =>
+        request(sourcePlugin, ORACLE_INTERFACE, "timepoints", [index]),
+      ),
+    });
+    for (let index = 0; index < reads.length; index += 1) {
+      const point = reads[index];
+      if (!point.initialized) break;
+      const timestamp = Number(point.blockTimestamp);
+      descending.push({
+        index: indexes[index],
+        timestamp,
+        tickCumulative: BigInt(point.tickCumulative),
+        tick: Number(point.tick),
+      });
+      if (timestamp <= oldestRequiredTimestamp) {
+        covered = true;
+        break;
+      }
+    }
+    if (covered) break;
+  }
+  if (!covered) {
+    throw new Error(
+      `oracle history does not cover timestamp ${oldestRequiredTimestamp} within ${maximumTimepoints} timepoints`,
+    );
+  }
+  if (
+    descending[0]?.index !== latestIndex ||
+    descending[0]?.timestamp !== latestTimestamp
+  ) {
+    throw new Error("latest raw oracle timepoint does not match plugin state");
+  }
+  const ascending = descending.reverse();
+  for (let index = 1; index < ascending.length; index += 1) {
+    if (ascending[index].timestamp <= ascending[index - 1].timestamp) {
+      throw new Error("raw oracle timepoints are not strictly chronological");
+    }
+  }
+  return Object.freeze(ascending.map((point) => Object.freeze(point)));
 }
 
 /** Loads one coherent snapshot for the reviewed token1-only ICHI Vault. */
@@ -61,11 +164,16 @@ export async function loadIchiVaultSnapshot({
   token0Address,
   token1Address,
   sourcePluginAddress,
+  sourcePluginBeaconAddress,
+  expectedSourcePluginImplementationAddress,
   expectedTwapPeriod,
   expectedAuxTwapPeriod,
   blockTag = "latest",
   quoteOrigin,
   requireFullCommunityFee = true,
+  includeOracleHistory = true,
+  oracleBatchSize = 128,
+  maximumOracleTimepoints = 2_048,
   multicallAddress = MULTICALL3_ADDRESS,
 }) {
   const vault = getAddress(vaultAddress);
@@ -73,6 +181,10 @@ export async function loadIchiVaultSnapshot({
   const token0 = getAddress(token0Address);
   const token1 = getAddress(token1Address);
   const sourcePlugin = getAddress(sourcePluginAddress);
+  const sourcePluginBeacon = getAddress(sourcePluginBeaconAddress);
+  const expectedSourcePluginImplementation = getAddress(
+    expectedSourcePluginImplementationAddress,
+  );
   const origin = quoteOrigin ? getAddress(quoteOrigin) : null;
   if (!Number.isInteger(expectedTwapPeriod) || expectedTwapPeriod <= 0) {
     throw new TypeError("expectedTwapPeriod must be a positive integer");
@@ -80,44 +192,78 @@ export async function loadIchiVaultSnapshot({
   if (!Number.isInteger(expectedAuxTwapPeriod) || expectedAuxTwapPeriod < 0) {
     throw new TypeError("expectedAuxTwapPeriod must be a non-negative integer");
   }
+  if (typeof includeOracleHistory !== "boolean") {
+    throw new TypeError("includeOracleHistory must be a boolean");
+  }
+  if (!Number.isInteger(oracleBatchSize) || oracleBatchSize < 1) {
+    throw new TypeError("oracleBatchSize must be a positive integer");
+  }
+  if (oracleBatchSize > 1_024) {
+    throw new RangeError("oracleBatchSize must not exceed 1024");
+  }
+  if (
+    !Number.isInteger(maximumOracleTimepoints) ||
+    maximumOracleTimepoints < oracleBatchSize ||
+    maximumOracleTimepoints > 65_536
+  ) {
+    throw new TypeError(
+      "maximumOracleTimepoints must be between oracleBatchSize and 65536",
+    );
+  }
   const oraclePeriods = [expectedTwapPeriod];
   if (expectedAuxTwapPeriod > 0) oraclePeriods.push(expectedAuxTwapPeriod);
   oraclePeriods.push(0);
   const block = await provider.getBlock(blockTag);
   if (!block?.hash) throw new Error(`cannot resolve block ${blockTag}`);
   const resolvedTag = block.number;
+  const requests = [
+    request(vault, VAULT_INTERFACE, "token0"),
+    request(vault, VAULT_INTERFACE, "token1"),
+    request(vault, VAULT_INTERFACE, "pool"),
+    request(vault, VAULT_INTERFACE, "allowToken0"),
+    request(vault, VAULT_INTERFACE, "allowToken1"),
+    request(vault, VAULT_INTERFACE, "totalSupply"),
+    request(vault, VAULT_INTERFACE, "deposit1Max"),
+    request(vault, VAULT_INTERFACE, "baseLower"),
+    request(vault, VAULT_INTERFACE, "baseUpper"),
+    request(vault, VAULT_INTERFACE, "limitLower"),
+    request(vault, VAULT_INTERFACE, "limitUpper"),
+    request(vault, VAULT_INTERFACE, "twapPeriod"),
+    request(vault, VAULT_INTERFACE, "auxTwapPeriod"),
+    request(vault, VAULT_INTERFACE, "getTotalAmounts"),
+    request(vault, VAULT_INTERFACE, "getBasePosition"),
+    request(vault, VAULT_INTERFACE, "getLimitPosition"),
+    request(sourcePool, POOL_INTERFACE, "globalState"),
+    request(sourcePool, POOL_INTERFACE, "plugin"),
+    request(token0, TOKEN_INTERFACE, "balanceOf", [vault]),
+    request(token1, TOKEN_INTERFACE, "balanceOf", [vault]),
+    request(token0, TOKEN_INTERFACE, "decimals"),
+    request(token1, TOKEN_INTERFACE, "decimals"),
+    request(sourcePlugin, ORACLE_INTERFACE, "getTimepoints", [oraclePeriods]),
+  ];
+  if (includeOracleHistory) {
+    requests.push(
+      request(sourcePlugin, ORACLE_INTERFACE, "timepointIndex"),
+      request(sourcePlugin, ORACLE_INTERFACE, "lastTimepointTimestamp"),
+      request(sourcePlugin, ORACLE_INTERFACE, "isInitialized"),
+      request(sourcePlugin, ORACLE_INTERFACE, "pool"),
+      request(sourcePluginBeacon, BEACON_INTERFACE, "implementation"),
+    );
+  }
 
-  const reads = await readMulticall3({
-    provider,
-    blockTag: resolvedTag,
-    from: origin,
-    multicallAddress,
-    requests: [
-      request(vault, VAULT_INTERFACE, "token0"),
-      request(vault, VAULT_INTERFACE, "token1"),
-      request(vault, VAULT_INTERFACE, "pool"),
-      request(vault, VAULT_INTERFACE, "allowToken0"),
-      request(vault, VAULT_INTERFACE, "allowToken1"),
-      request(vault, VAULT_INTERFACE, "totalSupply"),
-      request(vault, VAULT_INTERFACE, "deposit1Max"),
-      request(vault, VAULT_INTERFACE, "baseLower"),
-      request(vault, VAULT_INTERFACE, "baseUpper"),
-      request(vault, VAULT_INTERFACE, "limitLower"),
-      request(vault, VAULT_INTERFACE, "limitUpper"),
-      request(vault, VAULT_INTERFACE, "twapPeriod"),
-      request(vault, VAULT_INTERFACE, "auxTwapPeriod"),
-      request(vault, VAULT_INTERFACE, "getTotalAmounts"),
-      request(vault, VAULT_INTERFACE, "getBasePosition"),
-      request(vault, VAULT_INTERFACE, "getLimitPosition"),
-      request(sourcePool, POOL_INTERFACE, "globalState"),
-      request(sourcePool, POOL_INTERFACE, "plugin"),
-      request(token0, TOKEN_INTERFACE, "balanceOf", [vault]),
-      request(token1, TOKEN_INTERFACE, "balanceOf", [vault]),
-      request(token0, TOKEN_INTERFACE, "decimals"),
-      request(token1, TOKEN_INTERFACE, "decimals"),
-      request(sourcePlugin, ORACLE_INTERFACE, "getTimepoints", [oraclePeriods]),
-    ],
-  });
+  const [reads, beaconSlot, network] = await Promise.all([
+    readMulticall3({
+      provider,
+      blockTag: resolvedTag,
+      from: origin,
+      multicallAddress,
+      requests,
+    }),
+    includeOracleHistory
+      ? provider.getStorage(sourcePlugin, EIP1967_BEACON_SLOT, resolvedTag)
+      : Promise.resolve(null),
+    provider.getNetwork(),
+  ]);
 
   requireAddress("Vault token0", reads[0][0], token0);
   requireAddress("Vault token1", reads[1][0], token1);
@@ -128,6 +274,13 @@ export async function loadIchiVaultSnapshot({
   const globalState = reads[16];
   if (!globalState.unlocked) throw new Error("source pool is locked");
   requireAddress("source plugin", reads[17][0], sourcePlugin);
+  if (includeOracleHistory) {
+    requireAddress(
+      "source plugin beacon",
+      `0x${beaconSlot.slice(-40)}`,
+      sourcePluginBeacon,
+    );
+  }
   if (Number(reads[20][0]) !== 18 || Number(reads[21][0]) !== 6) {
     throw new Error("reviewed route requires 18-decimal token0 and 6-decimal token1");
   }
@@ -158,6 +311,36 @@ export async function loadIchiVaultSnapshot({
       ? consultTick([tickCumulatives[1], tickCumulatives.at(-1)], auxTwapPeriod)
       : twapTick;
 
+  if (includeOracleHistory) {
+    if (!reads[25][0]) throw new Error("source oracle is not initialized");
+    requireAddress("source plugin pool", reads[26][0], sourcePool);
+    requireAddress(
+      "source plugin implementation",
+      reads[27][0],
+      expectedSourcePluginImplementation,
+    );
+  }
+  const blockTimestamp = Number(block.timestamp);
+  const oldestRequiredTimestamp =
+    blockTimestamp - Math.max(twapPeriod, auxTwapPeriod);
+  if (oldestRequiredTimestamp < 0) {
+    throw new Error("Vault TWAP period predates uint32 time");
+  }
+  const oracleTimepoints = includeOracleHistory
+    ? await loadOracleHistory({
+        provider,
+        sourcePlugin,
+        blockTag: resolvedTag,
+        origin,
+        multicallAddress,
+        latestIndex: Number(reads[23][0]),
+        latestTimestamp: Number(reads[24][0]),
+        oldestRequiredTimestamp,
+        batchSize: oracleBatchSize,
+        maximumTimepoints: maximumOracleTimepoints,
+      })
+    : null;
+
   const confirmation = await provider.getBlock(resolvedTag);
   if (!confirmation?.hash || confirmation.hash !== block.hash) {
     throw new Error(`block ${resolvedTag} changed while loading ICHI snapshot`);
@@ -165,14 +348,30 @@ export async function loadIchiVaultSnapshot({
   const totals = reads[13];
   const base = reads[14];
   const limit = reads[15];
-  return Object.freeze({
-    chainId: Number((await provider.getNetwork()).chainId),
+  const sqrtPriceX96 = BigInt(globalState.price);
+  const basePosition = positionWithOwed({
+    position: base,
+    tickLower: Number(reads[7][0]),
+    tickUpper: Number(reads[8][0]),
+    sqrtPriceX96,
+  });
+  const limitPosition = positionWithOwed({
+    position: limit,
+    tickLower: Number(reads[9][0]),
+    tickUpper: Number(reads[10][0]),
+    sqrtPriceX96,
+  });
+  const snapshot = {
+    chainId: Number(network.chainId),
     blockNumber: block.number,
     blockHash: block.hash,
     parentHash: block.parentHash,
+    blockTimestamp,
     vaultAddress: vault,
     sourcePoolAddress: sourcePool,
     sourcePluginAddress: sourcePlugin,
+    sourcePluginBeaconAddress: sourcePluginBeacon,
+    sourcePluginImplementationAddress: expectedSourcePluginImplementation,
     token0,
     token1,
     deposit1Max: BigInt(reads[6][0]),
@@ -181,22 +380,36 @@ export async function loadIchiVaultSnapshot({
     total1: BigInt(totals.total1),
     free0: BigInt(reads[18][0]),
     free1: BigInt(reads[19][0]),
-    sqrtPriceX96: BigInt(globalState.price),
+    sqrtPriceX96,
     spotTick: Number(globalState.tick),
     twapTick,
     auxTwapTick,
     twapPeriod,
     auxTwapPeriod,
     sourceCommunityFee: communityFee,
-    basePosition: Object.freeze({
-      tickLower: Number(reads[7][0]),
-      tickUpper: Number(reads[8][0]),
-      liquidity: BigInt(base.liquidity),
-    }),
-    limitPosition: Object.freeze({
-      tickLower: Number(reads[9][0]),
-      tickUpper: Number(reads[10][0]),
-      liquidity: BigInt(limit.liquidity),
-    }),
-  });
+    basePosition,
+    limitPosition,
+    oracleTimepoints,
+  };
+  if (
+    oracleTimepoints &&
+    consultLocalTwapTick(snapshot, twapPeriod, blockTimestamp) !== twapTick ||
+    (oracleTimepoints &&
+      auxTwapPeriod > 0 &&
+      consultLocalTwapTick(snapshot, auxTwapPeriod, blockTimestamp) !==
+        auxTwapTick)
+  ) {
+    throw new Error("raw oracle history does not reproduce Vault TWAP ticks");
+  }
+  const computedTotal0 =
+    snapshot.free0 + BigInt(base.amount0) + BigInt(limit.amount0);
+  const computedTotal1 =
+    snapshot.free1 + BigInt(base.amount1) + BigInt(limit.amount1);
+  if (
+    computedTotal0 !== snapshot.total0 ||
+    computedTotal1 !== snapshot.total1
+  ) {
+    throw new Error("Vault totals do not match positions and free balances");
+  }
+  return Object.freeze(snapshot);
 }

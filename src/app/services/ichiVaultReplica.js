@@ -1,0 +1,213 @@
+import { readIchiVaultBlockUpdate } from "../../adapters/evm/advanceIchiVaultSnapshot.js";
+import { loadIchiVaultSnapshot } from "../../adapters/evm/loadIchiVaultSnapshot.js";
+import { quoteIchiToken1ImmediateExit } from "../../domain/ichiImmediateExit.js";
+import { applyIchiVaultBlock } from "../../domain/ichiVaultState.js";
+
+const REQUIRED_SPEC_FIELDS = [
+  "vaultAddress",
+  "sourcePoolAddress",
+  "sourcePluginAddress",
+  "sourcePluginBeaconAddress",
+  "expectedSourcePluginImplementationAddress",
+  "token0Address",
+  "token1Address",
+  "expectedTwapPeriod",
+  "expectedAuxTwapPeriod",
+];
+
+function requireBlock(block, label) {
+  if (!block?.hash || !Number.isInteger(Number(block.number))) {
+    throw new Error(`cannot resolve ${label}`);
+  }
+  return block;
+}
+
+function normalizeSpec(spec) {
+  if (!spec || typeof spec !== "object") {
+    throw new TypeError("vaultSpec must be an object");
+  }
+  for (const field of REQUIRED_SPEC_FIELDS) {
+    if (spec[field] === undefined || spec[field] === null) {
+      throw new TypeError(`vaultSpec.${field} is required`);
+    }
+  }
+  if (spec.includeOracleHistory === false) {
+    throw new TypeError("IchiVaultReplica requires raw oracle history");
+  }
+  return Object.freeze({ ...spec });
+}
+
+/** Owns one immutable, canonical generation of the ICHI pricing snapshot. */
+export class IchiVaultReplica {
+  #provider;
+  #vaultSpec;
+  #snapshot = null;
+  #operationQueue = Promise.resolve();
+  #loadSnapshot;
+  #readBlockUpdate;
+  #applyBlock;
+  #quote;
+  #maximumReloadAttempts;
+
+  constructor({
+    provider,
+    vaultSpec,
+    maximumReloadAttempts = 2,
+    loadSnapshot = loadIchiVaultSnapshot,
+    readBlockUpdate = readIchiVaultBlockUpdate,
+    applyBlock = applyIchiVaultBlock,
+    quote = quoteIchiToken1ImmediateExit,
+  }) {
+    if (!provider || typeof provider.getBlock !== "function") {
+      throw new TypeError("provider must implement getBlock");
+    }
+    if (!Number.isInteger(maximumReloadAttempts) || maximumReloadAttempts < 1) {
+      throw new TypeError("maximumReloadAttempts must be a positive integer");
+    }
+    this.#provider = provider;
+    this.#vaultSpec = normalizeSpec(vaultSpec);
+    this.#maximumReloadAttempts = maximumReloadAttempts;
+    this.#loadSnapshot = loadSnapshot;
+    this.#readBlockUpdate = readBlockUpdate;
+    this.#applyBlock = applyBlock;
+    this.#quote = quote;
+  }
+
+  bootstrap(blockTag = "latest") {
+    return this.#enqueue(() => this.#reload(blockTag, "bootstrap"));
+  }
+
+  syncTo(blockTag = "latest") {
+    return this.#enqueue(() => this.#sync(blockTag));
+  }
+
+  status() {
+    if (!this.#snapshot) return Object.freeze({ ready: false });
+    return Object.freeze({
+      ready: true,
+      blockNumber: this.#snapshot.blockNumber,
+      blockHash: this.#snapshot.blockHash,
+      spotTick: this.#snapshot.spotTick,
+      twapTick: this.#snapshot.twapTick,
+      auxTwapTick: this.#snapshot.auxTwapTick,
+    });
+  }
+
+  readView() {
+    if (!this.#snapshot) throw new Error("ICHI Vault replica is not initialized");
+    const snapshot = this.#snapshot;
+    const quote = this.#quote;
+    return Object.freeze({
+      blockNumber: snapshot.blockNumber,
+      blockHash: snapshot.blockHash,
+      snapshot,
+      quoteImmediateExit(deposit1) {
+        return quote(snapshot, deposit1);
+      },
+    });
+  }
+
+  #enqueue(operation) {
+    const result = this.#operationQueue.then(operation, operation);
+    this.#operationQueue = result.catch(() => undefined);
+    return result;
+  }
+
+  async #resolveBlock(blockTag) {
+    return requireBlock(await this.#provider.getBlock(blockTag), `block ${blockTag}`);
+  }
+
+  async #reload(blockTag, reason) {
+    let block = await this.#resolveBlock(blockTag);
+    let lastError;
+    for (let attempt = 1; attempt <= this.#maximumReloadAttempts; attempt += 1) {
+      try {
+        const snapshot = await this.#loadSnapshot({
+          provider: this.#provider,
+          ...this.#vaultSpec,
+          blockTag: Number(block.number),
+        });
+        const confirmation = await this.#resolveBlock(Number(block.number));
+        if (
+          snapshot.blockNumber !== Number(confirmation.number) ||
+          snapshot.blockHash.toLowerCase() !== confirmation.hash.toLowerCase()
+        ) {
+          throw new Error("loaded ICHI snapshot has the wrong block identity");
+        }
+        this.#snapshot = snapshot;
+        return Object.freeze({
+          mode: "reload",
+          reason,
+          attempts: attempt,
+          blockNumber: snapshot.blockNumber,
+          blockHash: snapshot.blockHash,
+        });
+      } catch (error) {
+        lastError = error;
+        if (attempt < this.#maximumReloadAttempts) {
+          block = await this.#resolveBlock(Number(block.number));
+        }
+      }
+    }
+    throw new Error(`failed to rebuild ICHI Vault replica: ${lastError.message}`, {
+      cause: lastError,
+    });
+  }
+
+  async #sync(blockTag) {
+    const target = await this.#resolveBlock(blockTag);
+    if (!this.#snapshot) {
+      return this.#reload(Number(target.number), "uninitialized");
+    }
+    if (Number(target.number) < this.#snapshot.blockNumber) {
+      throw new Error(
+        `target block ${target.number} is behind replica block ${this.#snapshot.blockNumber}`,
+      );
+    }
+    if (Number(target.number) === this.#snapshot.blockNumber) {
+      if (target.hash.toLowerCase() !== this.#snapshot.blockHash.toLowerCase()) {
+        return this.#reload(Number(target.number), "same-height-reorg");
+      }
+      return Object.freeze({
+        mode: "unchanged",
+        blockNumber: this.#snapshot.blockNumber,
+        blockHash: this.#snapshot.blockHash,
+      });
+    }
+
+    const startingBlockNumber = this.#snapshot.blockNumber;
+    let candidate = this.#snapshot;
+    try {
+      for (
+        let blockNumber = candidate.blockNumber + 1;
+        blockNumber <= Number(target.number);
+        blockNumber += 1
+      ) {
+        const block = await this.#resolveBlock(blockNumber);
+        if (block.parentHash.toLowerCase() !== candidate.blockHash.toLowerCase()) {
+          return this.#reload(Number(target.number), "reorg-or-gap");
+        }
+        const update = await this.#readBlockUpdate({
+          provider: this.#provider,
+          snapshot: candidate,
+          block,
+        });
+        const confirmation = await this.#resolveBlock(blockNumber);
+        if (confirmation.hash.toLowerCase() !== block.hash.toLowerCase()) {
+          return this.#reload(Number(target.number), "block-changed");
+        }
+        candidate = this.#applyBlock(candidate, update);
+      }
+    } catch {
+      return this.#reload(Number(target.number), "incremental-update-failed");
+    }
+
+    this.#snapshot = candidate;
+    return Object.freeze({
+      mode: "incremental",
+      blocksApplied: candidate.blockNumber - startingBlockNumber,
+      blockNumber: candidate.blockNumber,
+      blockHash: candidate.blockHash,
+    });
+  }
+}
