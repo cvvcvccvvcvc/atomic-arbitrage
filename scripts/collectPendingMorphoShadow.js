@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { parseUnits } from "ethers";
 
-import { FlashblocksWebSocketSource } from "../src/adapters/base/flashblocksWebSocketSource.js";
+import { ReconnectingFlashblocksSource } from "../src/adapters/base/reconnectingFlashblocksSource.js";
 import { HttpJsonRpcClient } from "../src/adapters/base/httpJsonRpcClient.js";
 import { evaluatePendingMorphoCandidates } from "../src/app/services/evaluatePendingMorphoCandidates.js";
 import { LatestOnlyAsyncRunner } from "../src/app/services/latestOnlyAsyncRunner.js";
@@ -111,6 +111,8 @@ const summary = {
   disconnectReason: null,
   gapCount: 0,
   lastGapReason: null,
+  connectionCount: 0,
+  connectionEpoch: null,
   sendsTransactions: false,
 };
 const recentTransactions = new Map();
@@ -180,7 +182,7 @@ const runner = new LatestOnlyAsyncRunner({
   },
 });
 
-const source = new FlashblocksWebSocketSource({
+const source = new ReconnectingFlashblocksSource({
   url: configuredWebSocketUrl(),
   addresses: Object.values(ADDRESSES),
 });
@@ -222,6 +224,10 @@ await source.start({
   },
   onDisconnect(error) {
     summary.disconnectReason = error.message;
+  },
+  onConnection(connection) {
+    summary.connectionCount += 1;
+    summary.connectionEpoch = connection.epoch;
   },
 });
 summary.triggerCount += 1;

@@ -155,14 +155,14 @@ estimate учитывает Base execution gas, L1 data fee upper bound и opera
 
 WSS signal adapter подписывается на `newFlashblocks` и одну `pendingLogs` с
 массивом адресов Vault/Hydrex/Pancake/Aerodrome. В callback запрещена тяжёлая
-работа: он только передаёт state marker планировщику. Disconnect до или после
-подписки закрывает текущий run; перед 72-часовым сбором добавляются bounded
-reconnect, resubscribe и gap marker с принудительной полной resimulation.
+работа: он только передаёт state marker планировщику. Bounded reconnect уже
+переподписывается после outage, выдаёт gap/connection epoch и останавливает run
+после восьми неудачных повторов.
 
 Sequence tracker уже нормализует официальный raw diff и фактический accumulated
 block format провайдера, проверяет index/transaction prefix и выдаёт gap event.
-Reconnect/resubscribe и сбор всех событий одной релевантной транзакции всё ещё
-нужны до включения pending local model. Архитектура учитывает будущий Denim:
+Сбор всех событий одной релевантной транзакции всё ещё нужен до включения
+pending local model. Архитектура учитывает будущий Denim:
 transport сменится на canonical `newHeads/logs`, когда Base назначит активацию.
 
 Первый event-driven smoke использует latest-only runner: текущая exact evaluation

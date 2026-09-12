@@ -1,4 +1,4 @@
-import { FlashblocksWebSocketSource } from "../src/adapters/base/flashblocksWebSocketSource.js";
+import { ReconnectingFlashblocksSource } from "../src/adapters/base/reconnectingFlashblocksSource.js";
 
 const ADDRESSES = Object.freeze({
   vault: "0x0C9be6dF4e114D5Cb04Cbb934172Be1FcC5526c6",
@@ -58,7 +58,7 @@ let disconnected = null;
 let gapCount = 0;
 let lastGapReason = null;
 
-const source = new FlashblocksWebSocketSource({
+const source = new ReconnectingFlashblocksSource({
   url: websocketUrl(),
   addresses: Object.values(ADDRESSES),
 });

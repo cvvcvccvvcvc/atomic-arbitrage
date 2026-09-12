@@ -338,6 +338,11 @@ Denim; источник сигналов поэтому является сме�
 оценка идёт, ожидающий marker заменяется более свежим, чтобы не исполнять очередь
 заведомо устаревших states.
 
+Transport wrapper после разрыва публикует один gap, повторяет подписки с
+ограниченным exponential backoff и назначает новому соединению следующий epoch.
+Ошибка consumer callback или исчерпание восьми повторов останавливает run.
+Pending replica после gap не используется до восстановления canonical parent.
+
 Wire format не считается частью domain-контракта. Base raw stream содержит
 `payload_id/index/base/diff`, а текущий provider возвращает накопленный block
 object. Adapter нормализует оба варианта, проверяет последовательный raw index

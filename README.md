@@ -110,6 +110,8 @@ Run остаётся read-only.
   — как Vault и все exit pools публикуются planner только на одном block identity.
 - [`docs/decisions/0009-base-state-stream.md`](docs/decisions/0009-base-state-stream.md)
   — как проверяется последовательность Flashblocks и сохраняется путь к Denim.
+- [`docs/decisions/0010-bounded-stream-reconnect.md`](docs/decisions/0010-bounded-stream-reconnect.md)
+  — как reconnect отмечает потерю состояния и ограничивает повторные подписки.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.

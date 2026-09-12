@@ -50,8 +50,8 @@ mainnet activation parameters.
 - source теперь сообщает provider shape и gap, а shadow tools считают их;
 - повторный 8-секундный live smoke после нормализации увидел 44 updates на пяти
   высотах, accumulated-block shape и ноль gaps;
-- reconnect/resubscribe и атомарная сборка релевантных logs остаются следующим
-  gate перед локальной pending-проекцией.
+- bounded reconnect/resubscribe реализован отдельной оболочкой; атомарная сборка
+  релевантных logs остаётся следующим gate перед локальной pending-проекцией.
 
 ## Источники
 
