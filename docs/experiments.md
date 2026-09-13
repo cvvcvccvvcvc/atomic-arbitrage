@@ -220,6 +220,15 @@ Alchemy `pendingLogs/newHeads` на RUVDS закрывались через 1–
 read-only run запускается на Selectel после короткого smoke; это меняет хост, но
 не provider-neutral конфигурацию runtime.
 
+Пятиминутный Selectel smoke commit `64b6f3d` завершился с exit `0`: 54 local
+plans, пять exact negative audits, `0` errors/gaps и один connection epoch.
+Planner p50/p95/max составил `4.177/5.955/19.129 ms`; все 228 HTTP RPC вызовов
+завершились успешно. Соседние контейнеры остались healthy. После smoke запущен
+72-часовой read-only run `20260913T173129Z-shadow-72h-64b6f3d`, плановое
+окончание — 16.09.2026 около `17:31 UTC`. Верхняя граница равна строгому Vault
+limit `10m USDC`, local gross gate — `$0.07`, negative audit — раз в 300 секунд.
+Runtime не содержит submit path и не отправляет транзакции.
+
 Следующий E4 run должен сравнить за одинаковое окно filtered-receipt и полный
 контрольный режим: число уникальных market transactions, совпадение model
 fingerprint/classification, hydration latency, полученные байты и provider CU.

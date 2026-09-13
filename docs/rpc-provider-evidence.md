@@ -140,8 +140,18 @@ canonical reload после projection/evaluation invariant. Второе огр
 
 ## Следующая проверка
 
-Длительный Selectel shadow должен отдельно сохранить event bytes по WSS-роли,
-request count/failures по HTTP-роли, conditional retry, stale reasons, replica
-reload и latency. Через контрольные короткие окна его revisions нужно сравнить с
-полным `newFlashblockTransactions(true)` потоком. Только это докажет, что
-экономия не создала систематические false negatives.
+Пятиминутный Selectel smoke commit `64b6f3d` завершился самостоятельно с exit
+`0`: 151 canonical heads, 71 pending-log events, 54 local plans, пять exact
+audits, `0` RPC errors, `0` gaps и один connection epoch. Planner
+p50/p95/max — `4.177/5.955/19.129 ms`, hydration p50 — `161 ms`. На момент
+проверки соседний `life-notes-app-1` оставался healthy.
+
+72-часовой read-only run
+`20260913T173129Z-shadow-72h-64b6f3d` запущен на Selectel 13.09.2026 в
+`17:31:30 UTC`; плановое окончание — 16.09.2026 около `17:31 UTC`. Он должен
+отдельно сохранить event bytes по WSS-роли, request count/failures по HTTP-роли,
+conditional retry, stale reasons, replica reload и latency. Через контрольные
+короткие окна его revisions нужно сравнить с полным
+`newFlashblockTransactions(true)` потоком. Только это докажет, что экономия не
+создала систематические false negatives. Runtime не содержит submit path и не
+отправляет транзакции.
