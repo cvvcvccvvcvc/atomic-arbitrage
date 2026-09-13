@@ -1,7 +1,7 @@
 import { readIchiVaultBlockUpdate } from "../../adapters/evm/advanceIchiVaultSnapshot.js";
 import { loadIchiVaultSnapshot } from "../../adapters/evm/loadIchiVaultSnapshot.js";
 import { decodeIchiVaultStateLog } from "../../adapters/evm/ichiVaultLogDecoder.js";
-import { quoteIchiToken1ImmediateExit } from "../../domain/ichiImmediateExit.js";
+import { quoteIchiImmediateExit } from "../../domain/ichiImmediateExit.js";
 import { applyIchiVaultBlock } from "../../domain/ichiVaultState.js";
 
 const REQUIRED_SPEC_FIELDS = [
@@ -109,7 +109,7 @@ export class IchiVaultReplica {
     loadSnapshot = loadIchiVaultSnapshot,
     readBlockUpdate = readIchiVaultBlockUpdate,
     applyBlock = applyIchiVaultBlock,
-    quote = quoteIchiToken1ImmediateExit,
+    quote = quoteIchiImmediateExit,
   }) {
     if (!provider || typeof provider.getBlock !== "function") {
       throw new TypeError("provider must implement getBlock");

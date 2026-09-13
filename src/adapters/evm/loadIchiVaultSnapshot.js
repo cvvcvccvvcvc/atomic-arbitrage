@@ -20,6 +20,7 @@ const VAULT_INTERFACE = new Interface([
   "function allowToken0() view returns (bool)",
   "function allowToken1() view returns (bool)",
   "function totalSupply() view returns (uint256)",
+  "function deposit0Max() view returns (uint256)",
   "function deposit1Max() view returns (uint256)",
   "function baseLower() view returns (int24)",
   "function baseUpper() view returns (int24)",
@@ -156,7 +157,7 @@ async function loadOracleHistory({
   return Object.freeze(ascending.map((point) => Object.freeze(point)));
 }
 
-/** Loads one coherent snapshot for the reviewed token1-only ICHI Vault. */
+/** Loads one coherent snapshot for a reviewed single-sided ICHI Vault. */
 export async function loadIchiVaultSnapshot({
   provider,
   vaultAddress,
@@ -169,6 +170,7 @@ export async function loadIchiVaultSnapshot({
   expectedSourcePluginCodeHash = null,
   expectedToken0Decimals = 18,
   expectedToken1Decimals = 6,
+  expectedDepositTokenIndex = 1,
   expectedTwapPeriod,
   expectedAuxTwapPeriod,
   blockTag = "latest",
@@ -220,6 +222,9 @@ export async function loadIchiVaultSnapshot({
       throw new TypeError(`${label} must be an integer between 0 and 255`);
     }
   }
+  if (expectedDepositTokenIndex !== 0 && expectedDepositTokenIndex !== 1) {
+    throw new TypeError("expectedDepositTokenIndex must be 0 or 1");
+  }
   const origin = quoteOrigin ? getAddress(quoteOrigin) : null;
   if (!Number.isInteger(expectedTwapPeriod) || expectedTwapPeriod <= 0) {
     throw new TypeError("expectedTwapPeriod must be a positive integer");
@@ -258,6 +263,7 @@ export async function loadIchiVaultSnapshot({
     request(vault, VAULT_INTERFACE, "allowToken0"),
     request(vault, VAULT_INTERFACE, "allowToken1"),
     request(vault, VAULT_INTERFACE, "totalSupply"),
+    request(vault, VAULT_INTERFACE, "deposit0Max"),
     request(vault, VAULT_INTERFACE, "deposit1Max"),
     request(vault, VAULT_INTERFACE, "baseLower"),
     request(vault, VAULT_INTERFACE, "baseUpper"),
@@ -309,12 +315,19 @@ export async function loadIchiVaultSnapshot({
   requireAddress("Vault token0", reads[0][0], token0);
   requireAddress("Vault token1", reads[1][0], token1);
   requireAddress("Vault pool", reads[2][0], sourcePool);
-  if (reads[3][0] || !reads[4][0]) {
-    throw new Error("Vault must allow only token1 deposits");
+  const allowsToken0 = Boolean(reads[3][0]);
+  const allowsToken1 = Boolean(reads[4][0]);
+  if (
+    (expectedDepositTokenIndex === 0 && (!allowsToken0 || allowsToken1)) ||
+    (expectedDepositTokenIndex === 1 && (allowsToken0 || !allowsToken1))
+  ) {
+    throw new Error(
+      `Vault must allow only token${expectedDepositTokenIndex} deposits`,
+    );
   }
-  const globalState = reads[16];
+  const globalState = reads[17];
   if (!globalState.unlocked) throw new Error("source pool is locked");
-  requireAddress("source plugin", reads[17][0], sourcePlugin);
+  requireAddress("source plugin", reads[18][0], sourcePlugin);
   if (includeOracleHistory) {
     if (sourcePluginBeacon) {
       requireAddress(
@@ -331,8 +344,8 @@ export async function loadIchiVaultSnapshot({
       }
     }
   }
-  const token0Decimals = Number(reads[20][0]);
-  const token1Decimals = Number(reads[21][0]);
+  const token0Decimals = Number(reads[21][0]);
+  const token1Decimals = Number(reads[22][0]);
   if (
     token0Decimals !== expectedToken0Decimals ||
     token1Decimals !== expectedToken1Decimals
@@ -348,8 +361,8 @@ export async function loadIchiVaultSnapshot({
     );
   }
 
-  const twapPeriod = Number(reads[11][0]);
-  const auxTwapPeriod = Number(reads[12][0]);
+  const twapPeriod = Number(reads[12][0]);
+  const auxTwapPeriod = Number(reads[13][0]);
   if (
     twapPeriod !== expectedTwapPeriod ||
     auxTwapPeriod !== expectedAuxTwapPeriod
@@ -358,7 +371,7 @@ export async function loadIchiVaultSnapshot({
       `Vault TWAP periods changed: expected ${expectedTwapPeriod}/${expectedAuxTwapPeriod}, received ${twapPeriod}/${auxTwapPeriod}`,
     );
   }
-  const tickCumulatives = reads[22].tickCumulatives;
+  const tickCumulatives = reads[23].tickCumulatives;
   const twapTick = consultTick(
     [tickCumulatives[0], tickCumulatives.at(-1)],
     twapPeriod,
@@ -369,12 +382,12 @@ export async function loadIchiVaultSnapshot({
       : twapTick;
 
   if (includeOracleHistory) {
-    if (!reads[25][0]) throw new Error("source oracle is not initialized");
-    requireAddress("source plugin pool", reads[26][0], sourcePool);
+    if (!reads[26][0]) throw new Error("source oracle is not initialized");
+    requireAddress("source plugin pool", reads[27][0], sourcePool);
     if (sourcePluginBeacon) {
       requireAddress(
         "source plugin implementation",
-        reads[27][0],
+        reads[28][0],
         expectedSourcePluginImplementation,
       );
     }
@@ -392,8 +405,8 @@ export async function loadIchiVaultSnapshot({
         blockTag: resolvedTag,
         origin,
         multicallAddress,
-        latestIndex: Number(reads[23][0]),
-        latestTimestamp: Number(reads[24][0]),
+        latestIndex: Number(reads[24][0]),
+        latestTimestamp: Number(reads[25][0]),
         oldestRequiredTimestamp,
         batchSize: oracleBatchSize,
         maximumTimepoints: maximumOracleTimepoints,
@@ -404,20 +417,20 @@ export async function loadIchiVaultSnapshot({
   if (!confirmation?.hash || confirmation.hash !== block.hash) {
     throw new Error(`block ${resolvedTag} changed while loading ICHI snapshot`);
   }
-  const totals = reads[13];
-  const base = reads[14];
-  const limit = reads[15];
+  const totals = reads[14];
+  const base = reads[15];
+  const limit = reads[16];
   const sqrtPriceX96 = BigInt(globalState.price);
   const basePosition = positionWithOwed({
     position: base,
-    tickLower: Number(reads[7][0]),
-    tickUpper: Number(reads[8][0]),
+    tickLower: Number(reads[8][0]),
+    tickUpper: Number(reads[9][0]),
     sqrtPriceX96,
   });
   const limitPosition = positionWithOwed({
     position: limit,
-    tickLower: Number(reads[9][0]),
-    tickUpper: Number(reads[10][0]),
+    tickLower: Number(reads[10][0]),
+    tickUpper: Number(reads[11][0]),
     sqrtPriceX96,
   });
   const snapshot = {
@@ -436,12 +449,14 @@ export async function loadIchiVaultSnapshot({
     token1,
     token0Decimals,
     token1Decimals,
-    deposit1Max: BigInt(reads[6][0]),
+    depositTokenIndex: expectedDepositTokenIndex,
+    deposit0Max: BigInt(reads[6][0]),
+    deposit1Max: BigInt(reads[7][0]),
     totalSupply: BigInt(reads[5][0]),
     total0: BigInt(totals.total0),
     total1: BigInt(totals.total1),
-    free0: BigInt(reads[18][0]),
-    free1: BigInt(reads[19][0]),
+    free0: BigInt(reads[19][0]),
+    free1: BigInt(reads[20][0]),
     sqrtPriceX96,
     spotTick: Number(globalState.tick),
     twapTick,

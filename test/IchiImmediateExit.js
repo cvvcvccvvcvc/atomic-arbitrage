@@ -2,6 +2,7 @@ import { expect } from "chai";
 
 import {
   quoteAtTick,
+  quoteIchiToken0ImmediateExit,
   quoteIchiToken1ImmediateExit,
 } from "../src/domain/ichiImmediateExit.js";
 
@@ -64,5 +65,41 @@ describe("ICHI immediate token1 exit model", function () {
     expect(() =>
       quoteIchiToken1ImmediateExit(snapshot({ totalSupply: 0n }), 1_000n),
     ).to.throw("empty ICHI Vault");
+  });
+});
+
+describe("ICHI immediate token0 exit model", function () {
+  it("values the deposit at the lowest oracle price and returns both tokens", function () {
+    const state = snapshot({
+      deposit0Max: 10_000n,
+      total0: 10_000n,
+      total1: 0n,
+      free0: 10_000n,
+      free1: 0n,
+      spotTick: 0,
+      twapTick: 100,
+      auxTwapTick: -100,
+    });
+    const quote = quoteIchiToken0ImmediateExit(state, 1_000n);
+
+    expect(quote.depositTokenIndex).to.equal(0);
+    expect(quote.priceForDeposit).to.equal(
+      quoteAtTick(-100, 10n ** 18n, TOKEN0, TOKEN1),
+    );
+    expect(quote.priceForPool).to.equal(
+      quoteAtTick(100, 10n ** 18n, TOKEN0, TOKEN1),
+    );
+    expect(quote.deposit0).to.equal(1_000n);
+    expect(quote.deposit1).to.equal(0n);
+    expect(quote.amount0).to.be.greaterThan(0n);
+  });
+
+  it("uses the strict token0 limit", function () {
+    expect(() =>
+      quoteIchiToken0ImmediateExit(
+        snapshot({ deposit0Max: 1_000n }),
+        1_000n,
+      ),
+    ).to.throw("strictly below deposit0Max");
   });
 });

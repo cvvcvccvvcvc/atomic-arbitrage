@@ -20,6 +20,20 @@ flash funding. Он использует ту же domain-математику, 
 descriptor, канонический `newHeads/logs` transport и BSC-specific executor ABI.
 Его текущий статус — read-only shadow; Base production gate он не расширяет.
 
+Следующий приоритет по потенциальной прибыли — пара cbBTC/WETH на Base. Два
+разных ICHI Vault разрешают противоположные односторонние депозиты: cbBTC в
+`0x5586…f045` и WETH в `0xCf27…d779`. Это две независимые возможности: у них
+разные inventory, deposit limit и цена немедленного выхода. Общий source pool,
+Pancake exit pool и поток событий загружаются один раз. Один canonical collector
+может поэтому оценивать оба направления на каждом подтверждённом блоке без
+второго тяжёлого WebSocket-потока.
+
+Runtime получает список market descriptor через `SHADOW_MARKET_IDS`. Descriptor
+задаёт сеть, Vault orientation, токены, source, разрешённые exit pools, flash
+funding и границы размера. Domain-модель и collector не содержат адресных веток
+для конкретного Vault. В одном процессе разрешены только рынки одной сети;
+разные сети запускаются отдельными процессами с тем же кодом.
+
 | Компонент | Адрес / параметр на 11.09.2026 |
 |---|---|
 | ICHI Vault | `0x0C9be6dF4e114D5Cb04Cbb934172Be1FcC5526c6` |
@@ -37,11 +51,12 @@ descriptor, канонический `newHeads/logs` transport и BSC-specific e
 executor допустимы: guard завершается вместе с первым внешним вызовом до начала
 второго. Solidity revert откатывает все state changes текущей транзакции.^2
 
-Для USDC-only deposit цена нового депозита непосредственно не участвует в
-числителе minted shares: контракт начинает с `shares = deposit1`. Существующие
-активы Vault он оценивает в USDC через максимальную из spot, основного TWAP и
-auxiliary TWAP. Именно эта pool valuation определяет, какую долю существующего
-WETH получит новый депозит.^1
+Для token1-only deposit контракт начинает с `shares = deposit1`, а существующие
+активы Vault оценивает в token1 через максимальную из spot, основного TWAP и
+auxiliary TWAP. Для token0-only Vault зеркальная ветка использует
+`shares = deposit0` и минимальную из трёх цен при оценке нового token0. Затем обе
+ветки используют одинаковые integer mint/withdraw формулы. Именно orientation и
+pool valuation определяют долю второго токена при немедленном выходе.^1
 
 Пусть до сделки:
 
@@ -441,7 +456,8 @@ Base live-загрузок полной history дали p50
 Canonical replica применяет упорядоченные логи только следующего block. Первый
 Hydrex swap в новом timestamp записывает cumulative tick с pre-swap spot;
 следующие swap того же timestamp меняют только конечный spot. Token transfers,
-внешний token1-only deposit и `DepositMax` обновляются локально. `Withdraw`,
+внешний односторонний deposit разрешённого token0 либо token1 и соответствующий
+`DepositMax` обновляются локально. `Withdraw`,
 `Rebalance`, fee-bearing изменения позиции, смена plugin/community fee/beacon,
 неизвестный event, gap или reorg требуют полной перезагрузки. Один immutable
 read view не меняется, пока новая версия ещё собирается.

@@ -64,6 +64,8 @@ function modelSnapshot() {
     sourcePluginBeaconAddress: ADDRESSES.sourcePluginBeacon,
     token0: ADDRESSES.token0,
     token1: ADDRESSES.token1,
+    depositTokenIndex: 1,
+    deposit0Max: 0n,
     deposit1Max: 1_000_000n,
     totalSupply: 10_000n,
     total0:
@@ -234,6 +236,41 @@ describe("ICHI Vault canonical state", function () {
     expect(next.totalSupply).to.equal(10_100n);
     expect(next.deposit1Max).to.equal(2_000_000n);
     expect(next.total1 - modelSnapshot().total1).to.equal(500n);
+  });
+
+  it("applies token0-only deposits for the inverse Vault", function () {
+    const snapshot = Object.freeze({
+      ...modelSnapshot(),
+      depositTokenIndex: 0,
+      deposit0Max: 1_000_000n,
+      deposit1Max: 0n,
+    });
+    const next = applyIchiVaultBlock(
+      snapshot,
+      block([
+        {
+          kind: "tokenTransfer",
+          token: ADDRESSES.token0,
+          from: ADDRESSES.user,
+          to: ADDRESSES.vault,
+          value: 500n,
+          transactionIndex: 1,
+          logIndex: 1,
+        },
+        {
+          kind: "vaultDeposit",
+          shares: 100n,
+          amount0: 500n,
+          amount1: 0n,
+          transactionIndex: 1,
+          logIndex: 2,
+        },
+      ]),
+    );
+
+    expect(next.free0).to.equal(snapshot.free0 + 500n);
+    expect(next.totalSupply).to.equal(snapshot.totalSupply + 100n);
+    expect(next.total0 - snapshot.total0).to.equal(500n);
   });
 
   it("fails closed on a gap, reorg or complex Vault event", function () {

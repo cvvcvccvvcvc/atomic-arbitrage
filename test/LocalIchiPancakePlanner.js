@@ -1,7 +1,9 @@
 import { expect } from "chai";
 
 import {
+  localIchiExitFingerprint,
   localIchiPancakeFingerprint,
+  planLocalIchiExitCandidate,
   planLocalIchiPancakeCandidate,
 } from "../src/app/services/planLocalIchiPancakeCandidate.js";
 
@@ -147,5 +149,75 @@ describe("local ICHI Pancake candidate planner", function () {
     });
 
     expect(result.candidate.display).to.equal("2.0");
+  });
+
+  it("plans the inverse token0-deposit direction with neutral token fields", async function () {
+    const view = marketView();
+    view.vaultSnapshot = {
+      ...view.vaultSnapshot,
+      token0: TOKEN0,
+      token1: "0x0000000000000000000000000000000000000002",
+      token0Decimals: 18,
+      depositTokenIndex: 0,
+      deposit0Max: 3_000_000_000_000_000_000n,
+    };
+    view.quoteExactInput = async (poolId, tokenIn, amountIn) => {
+      expect({ poolId, tokenIn, amountIn }).to.deep.equal({
+        poolId: "pancake",
+        tokenIn: view.vaultSnapshot.token1,
+        amountIn: 8n,
+      });
+      return { amountOut: 9n };
+    };
+    let optimizerInput;
+    const result = await planLocalIchiExitCandidate({
+      marketView: view,
+      depositTokenIndex: 0,
+      minimumDeposit: 1n,
+      maximumDeposit: 2_000_000_000_000_000_000n,
+      depositResolution: 1n,
+      poolId: "pancake",
+      now: (() => {
+        const values = [20, 21.25];
+        return () => values.shift();
+      })(),
+      async optimize(input) {
+        optimizerInput = input;
+        expect(await input.quotePairedTokenExit(8n)).to.equal(9n);
+        return {
+          optimum: {
+            depositAmount: 2_000_000_000_000_000_000n,
+            grossProfit: 11n,
+            totalCostDepositToken: 1n,
+            netProfit: 10n,
+            exitAmount: 9n,
+            pairedAmount: 8n,
+          },
+          selected: { depositAmount: 2_000_000_000_000_000_000n },
+          quoteCalls: 12,
+          evaluatedCandidates: 12,
+        };
+      },
+    });
+
+    expect(optimizerInput).to.include({
+      depositTokenIndex: 0,
+      vaultSnapshot: view.vaultSnapshot,
+    });
+    expect(result).to.include({
+      depositTokenIndex: 0,
+      pairedTokenAddress: view.vaultSnapshot.token1,
+      locallyProfitable: true,
+      pairedTokenSoldBaseUnits: 8n,
+      swapOutputBaseUnits: 9n,
+      plannerLatencyMs: 1.25,
+    });
+    expect(result.candidate).to.deep.equal({
+      display: "2.0",
+      amount: 2_000_000_000_000_000_000n,
+    });
+    expect(result.marketFingerprint).to.deep.equal(
+      localIchiExitFingerprint(view, "pancake"),
+    );
   });
 });

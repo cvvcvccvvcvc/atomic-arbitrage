@@ -256,7 +256,12 @@ export function applyIchiVaultBlock(snapshot, block) {
       requireUint("deposit shares", event.shares);
       requireUint("deposit amount0", event.amount0);
       requireUint("deposit amount1", event.amount1);
-      if (event.shares === 0n || event.amount0 !== 0n) {
+      const depositTokenIndex = state.depositTokenIndex ?? 1;
+      const unexpectedOrientation =
+        depositTokenIndex === 0
+          ? event.amount0 === 0n || event.amount1 !== 0n
+          : event.amount0 !== 0n || event.amount1 === 0n;
+      if (event.shares === 0n || unexpectedOrientation) {
         throw new InvalidIchiVaultSnapshot(
           "unexpected Vault deposit orientation or zero shares",
         );
@@ -265,6 +270,7 @@ export function applyIchiVaultBlock(snapshot, block) {
     } else if (event.kind === "depositMax") {
       requireUint("deposit0Max", event.deposit0Max);
       requireUint("deposit1Max", event.deposit1Max);
+      state.deposit0Max = event.deposit0Max;
       state.deposit1Max = event.deposit1Max;
     } else if (event.kind === "invalidate") {
       throw new InvalidIchiVaultSnapshot(event.reason);

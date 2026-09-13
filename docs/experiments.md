@@ -281,6 +281,32 @@ shadow подтвердил bounded latest-only обработку и совпа
 market fingerprint. Открытым остаётся длительный market gate, а не wiring:
 [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md).
 
+## E4e: двухсторонний cbBTC/WETH shadow
+
+Приоритет выбран по потенциальной прибыли и исполнимости: cbBTC-deposit Vault
+держал около `$752k`, имел source fee `5 bps`, прямой Morpho cbBTC principal и
+Pancake V3 cbBTC/WETH exit с fee `1 bp`. Обратный WETH-deposit Vault меньше
+(около `$83k`), но является отдельной возможностью и использует тот же market
+stream почти без дополнительного provider traffic.
+
+Generic ICHI model теперь принимает `depositTokenIndex` 0 либо 1. Base fork на
+блоке `51,130,466` подтвердил обе реальные последовательности
+`deposit → withdraw`; локальный Pancake quote побитно совпал с quoter в обоих
+направлениях. Локальный 60-секундный smoke обработал 30 последовательных блоков
+для каждого Vault через один WebSocket stream: `0` gaps, reloads, stale views и
+errors. После bootstrap было `0` HTTP RPC; planner p95 был `4.138 ms` для
+cbBTC-deposit и `4.999 ms` для WETH-deposit.
+
+Начальные shadow costs консервативны, но предварительны: `100 sat` cbBTC и
+`0.00005 WETH` на полный маршрут. Они нужны для раздельной записи gross/net и не
+являются production gas proof. Перед submit требуется точная симуляция полного
+calldata с актуальным L2 gas и Base L1 data fee.
+
+72-часовой server shadow должен подтвердить стабильность общей подписки,
+распределение gross/net opportunities, оптимальный размер и фактическую
+добавочную стоимость второго направления. Он read-only и не содержит пути
+отправки транзакции.
+
 ## E5: безопасность
 
 До canary нужны:

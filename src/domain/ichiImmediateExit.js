@@ -51,17 +51,32 @@ function positionExit(position, sqrtPriceX96, shares, supplyAfterDeposit) {
 }
 
 /**
- * Models an immediate token1-only ICHI deposit followed by withdrawal.
+ * Models an immediate single-sided ICHI deposit followed by withdrawal.
+ *
+ * ICHI values both the deposit and the Vault in token1. A token0 deposit is
+ * converted with the lowest observed price while the Vault token0 balance is
+ * converted with the highest observed price. This matches the contract's
+ * conservative minting rule in either allowed direction.
  *
  * ICHI synchronizes position fees before pricing the deposit. A normal view
  * snapshot can lag that fee sync; callers must treat this quote as candidate
  * selection only and keep a complete transaction simulation as the final gate.
  */
-export function quoteIchiToken1ImmediateExit(snapshot, deposit1) {
-  requireUint("deposit1", deposit1);
-  if (deposit1 === 0n) throw new RangeError("deposit1 must be positive");
+export function quoteIchiImmediateExit(
+  snapshot,
+  depositAmount,
+  depositTokenIndex = snapshot.depositTokenIndex ?? 1,
+) {
+  if (depositTokenIndex !== 0 && depositTokenIndex !== 1) {
+    throw new TypeError("depositTokenIndex must be 0 or 1");
+  }
+  requireUint("depositAmount", depositAmount);
+  if (depositAmount === 0n) {
+    throw new RangeError("depositAmount must be positive");
+  }
+  const depositLimitName = depositTokenIndex === 0 ? "deposit0Max" : "deposit1Max";
   for (const name of [
-    "deposit1Max",
+    depositLimitName,
     "totalSupply",
     "total0",
     "total1",
@@ -71,8 +86,10 @@ export function quoteIchiToken1ImmediateExit(snapshot, deposit1) {
   ]) {
     requireUint(name, snapshot[name]);
   }
-  if (deposit1 >= snapshot.deposit1Max) {
-    throw new RangeError("deposit1 must be strictly below deposit1Max");
+  if (depositAmount >= snapshot[depositLimitName]) {
+    throw new RangeError(
+      `depositAmount must be strictly below ${depositLimitName}`,
+    );
   }
   if (snapshot.totalSupply === 0n) {
     throw new RangeError("empty ICHI Vault is outside the immediate-exit model");
@@ -99,7 +116,11 @@ export function quoteIchiToken1ImmediateExit(snapshot, deposit1) {
     snapshot.token0,
     snapshot.token1,
   );
-  const priceForPool = [spotPrice, twapPrice, auxTwapPrice].reduce(
+  const observedPrices = [spotPrice, twapPrice, auxTwapPrice];
+  const priceForDeposit = observedPrices.reduce(
+    (minimum, price) => (price < minimum ? price : minimum),
+  );
+  const priceForPool = observedPrices.reduce(
     (maximum, price) => (price > maximum ? price : maximum),
   );
   const pool0PricedInToken1 =
@@ -109,8 +130,13 @@ export function quoteIchiToken1ImmediateExit(snapshot, deposit1) {
     throw new RangeError("ICHI Vault has zero token1-denominated value");
   }
 
+  const deposit0 = depositTokenIndex === 0 ? depositAmount : 0n;
+  const deposit1 = depositTokenIndex === 1 ? depositAmount : 0n;
+  const deposit0PricedInToken1 =
+    (deposit0 * priceForDeposit) / PRECISION;
+  const depositValueToken1 = deposit1 + deposit0PricedInToken1;
   const shares =
-    (deposit1 * snapshot.totalSupply) / poolValueToken1;
+    (depositValueToken1 * snapshot.totalSupply) / poolValueToken1;
   if (shares === 0n) throw new RangeError("deposit mints zero Vault shares");
   const supplyAfterDeposit = snapshot.totalSupply + shares;
   const base = positionExit(
@@ -125,7 +151,8 @@ export function quoteIchiToken1ImmediateExit(snapshot, deposit1) {
     shares,
     supplyAfterDeposit,
   );
-  const unused0 = (snapshot.free0 * shares) / supplyAfterDeposit;
+  const unused0 =
+    ((snapshot.free0 + deposit0) * shares) / supplyAfterDeposit;
   const unused1 =
     ((snapshot.free1 + deposit1) * shares) / supplyAfterDeposit;
 
@@ -133,6 +160,11 @@ export function quoteIchiToken1ImmediateExit(snapshot, deposit1) {
     shares,
     amount0: base.amount0 + limit.amount0 + unused0,
     amount1: base.amount1 + limit.amount1 + unused1,
+    depositTokenIndex,
+    depositAmount,
+    deposit0,
+    deposit1,
+    priceForDeposit,
     priceForPool,
     spotPrice,
     twapPrice,
@@ -144,4 +176,12 @@ export function quoteIchiToken1ImmediateExit(snapshot, deposit1) {
     unused0,
     unused1,
   };
+}
+
+export function quoteIchiToken1ImmediateExit(snapshot, deposit1) {
+  return quoteIchiImmediateExit(snapshot, deposit1, 1);
+}
+
+export function quoteIchiToken0ImmediateExit(snapshot, deposit0) {
+  return quoteIchiImmediateExit(snapshot, deposit0, 0);
 }

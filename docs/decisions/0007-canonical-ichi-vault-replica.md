@@ -28,8 +28,9 @@ history и текущую реализацию plugin beacon. Из полных 
 После загрузки реплика применяет только следующий полный canonical block.
 Hydrex `Swap` добавляет не более одной pre-swap oracle-точки на timestamp,
 обновляет spot и локально пересчитывает principal обеих позиций. ERC-20
-`Transfer` в Vault или из Vault меняет free balance; внешний token1-only
-`Deposit` меняет total supply; `DepositMax` меняет строгий лимит.
+`Transfer` в Vault или из Vault меняет free balance; внешний односторонний
+`Deposit` разрешённого token0 либо token1 меняет total supply; `DepositMax`
+меняет соответствующий строгий лимит.
 
 `Withdraw`, `Rebalance`, fee collection, ненулевой Mint/Burn позиции Vault,
 flash/excess fees, смена community fee, plugin/config/beacon implementation,

@@ -14,7 +14,8 @@ Verified ICHIVault сначала синхронизирует fees вызово
 весь Vault через максимальную цену из spot, 1200-секундного TWAP и 60-секундного
 aux TWAP, выпускает shares с integer floor, затем withdraw сжигает долю liquidity
 и возвращает долю свободных token balances. Deposit limit является строгим:
-`deposit1 < deposit1Max`.
+`deposit1 < deposit1Max` для token1-only Vault и `deposit0 < deposit0Max` для
+token0-only Vault.
 
 ## Решение
 
@@ -41,5 +42,6 @@ executor calldata обязан пройти одну полную simulation н�
   себе: pending state replica должна обновляться до появления возможности.
 - Position fee sync, новая версия Vault/plugin, неизвестный event, gap или reorg
   требуют invalidation/reload. Они не превращаются в допуск сделки.
-- Модель рассчитана на token1-only ICHI Vault с двумя positions. Другой Vault
-  тип или orientation получает отдельное доказательство совместимости.
+- Модель поддерживает token0-only и token1-only ICHI Vault с двумя positions.
+  Каждый новый тип Vault, implementation или нестандартная orientation требует
+  отдельного доказательства совместимости.

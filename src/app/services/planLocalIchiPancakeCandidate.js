@@ -4,7 +4,10 @@ import {
   amountsForConcentratedLiquidity,
   sqrtRatioAtTick,
 } from "../../domain/concentratedLiquidity.js";
-import { optimizeIchiToken1Deposit } from "../../domain/ichiDepositOptimizer.js";
+import {
+  optimizeIchiDeposit,
+  optimizeIchiToken1Deposit,
+} from "../../domain/ichiDepositOptimizer.js";
 
 function requireMarketView(view) {
   if (
@@ -61,6 +64,106 @@ export function localIchiPancakeFingerprint(marketView, poolId = "pancake") {
     pancakeSqrtPriceX96: pancake.sqrtPriceX96,
     pancakeTick: pancake.tick,
     pancakeLiquidity: pancake.liquidity,
+  });
+}
+
+export function localIchiExitFingerprint(marketView, poolId) {
+  const view = requireMarketView(marketView);
+  const exitPool = pool(view, poolId);
+  const vault = view.vaultSnapshot;
+  const base = positionAmounts(vault.basePosition, vault.sqrtPriceX96);
+  const limit = positionAmounts(vault.limitPosition, vault.sqrtPriceX96);
+  return Object.freeze({
+    vaultTotal0: vault.total0,
+    vaultTotal1: vault.total1,
+    vaultDeposit0Max: vault.deposit0Max,
+    vaultDeposit1Max: vault.deposit1Max,
+    vaultDepositTokenIndex: vault.depositTokenIndex ?? 1,
+    vaultTotalSupply: vault.totalSupply,
+    vaultBaseLiquidity: vault.basePosition.liquidity,
+    vaultBase0: base.amount0,
+    vaultBase1: base.amount1,
+    vaultLimitLiquidity: vault.limitPosition.liquidity,
+    vaultLimit0: limit.amount0,
+    vaultLimit1: limit.amount1,
+    sourceSqrtPriceX96: vault.sqrtPriceX96,
+    sourceTick: vault.spotTick,
+    vaultFree0: vault.free0,
+    vaultFree1: vault.free1,
+    exitPoolId: exitPool.id,
+    exitSqrtPriceX96: exitPool.sqrtPriceX96,
+    exitTick: exitPool.tick,
+    exitLiquidity: exitPool.liquidity,
+    exitFeePips: exitPool.feePips,
+  });
+}
+
+/** Selects one executable single-sided ICHI candidate without RPC calls. */
+export async function planLocalIchiExitCandidate({
+  marketView,
+  depositTokenIndex = marketView?.vaultSnapshot?.depositTokenIndex ?? 1,
+  minimumDeposit,
+  maximumDeposit,
+  depositResolution,
+  minimumNetProfit = 0n,
+  fixedCostDepositToken = 0n,
+  proportionalCostBps = 0,
+  poolId,
+  now = () => performance.now(),
+  optimize = optimizeIchiDeposit,
+}) {
+  const view = requireMarketView(marketView);
+  if (depositTokenIndex !== 0 && depositTokenIndex !== 1) {
+    throw new TypeError("depositTokenIndex must be 0 or 1");
+  }
+  if (typeof poolId !== "string" || poolId.length === 0) {
+    throw new TypeError("poolId is required");
+  }
+  if (typeof now !== "function") throw new TypeError("now must be a function");
+  if (typeof optimize !== "function") {
+    throw new TypeError("optimize must be a function");
+  }
+  const snapshot = view.vaultSnapshot;
+  const pairedTokenAddress =
+    depositTokenIndex === 0 ? snapshot.token1 : snapshot.token0;
+  const depositTokenDecimals =
+    depositTokenIndex === 0
+      ? snapshot.token0Decimals
+      : snapshot.token1Decimals;
+  const startedAtMs = now();
+  const optimization = await optimize({
+    vaultSnapshot: snapshot,
+    depositTokenIndex,
+    quotePairedTokenExit: async (amountIn) =>
+      (await view.quoteExactInput(poolId, pairedTokenAddress, amountIn)).amountOut,
+    minimumDeposit,
+    maximumDeposit,
+    depositResolution,
+    fixedCostDepositToken,
+    proportionalCostBps,
+    minimumNetProfit,
+  });
+  const optimum = optimization.optimum;
+  if (!optimum || typeof optimum.depositAmount !== "bigint") {
+    throw new Error("local optimizer returned no candidate");
+  }
+  return Object.freeze({
+    candidate: Object.freeze({
+      display: formatUnits(optimum.depositAmount, depositTokenDecimals),
+      amount: optimum.depositAmount,
+    }),
+    depositTokenIndex,
+    pairedTokenAddress,
+    locallyProfitable: optimization.selected !== null,
+    localGrossProfitBaseUnits: optimum.grossProfit,
+    localEstimatedCostBaseUnits: optimum.totalCostDepositToken,
+    localNetProfitBaseUnits: optimum.netProfit,
+    pairedTokenSoldBaseUnits: optimum.pairedAmount,
+    swapOutputBaseUnits: optimum.exitAmount,
+    quoteCalls: optimization.quoteCalls,
+    evaluatedCandidates: optimization.evaluatedCandidates,
+    plannerLatencyMs: Number((now() - startedAtMs).toFixed(3)),
+    marketFingerprint: localIchiExitFingerprint(view, poolId),
   });
 }
 

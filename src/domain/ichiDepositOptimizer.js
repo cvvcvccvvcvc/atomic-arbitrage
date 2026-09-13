@@ -1,4 +1,4 @@
-import { quoteIchiToken1ImmediateExit } from "./ichiImmediateExit.js";
+import { quoteIchiImmediateExit } from "./ichiImmediateExit.js";
 
 function requirePositiveBigInt(name, value) {
   if (typeof value !== "bigint" || value <= 0n) {
@@ -17,25 +17,26 @@ function ceilDivide(value, divisor) {
 }
 
 /**
- * Selects a token1 deposit on a fixed grid from one coherent Vault/DEX state.
+ * Selects a single-sided deposit on a fixed grid from one coherent Vault/DEX state.
  * The ICHI immediate-exit plus exact-input DEX profit has one peak while
  * positions, ticks and fees remain fixed, so adjacent grid values support a
  * logarithmic search. A final full transaction simulation is still mandatory.
  */
-export async function optimizeIchiToken1Deposit({
+export async function optimizeIchiDeposit({
   vaultSnapshot,
-  quoteToken0Exit,
+  depositTokenIndex = vaultSnapshot.depositTokenIndex ?? 1,
+  quotePairedTokenExit,
   minimumDeposit,
   maximumDeposit,
   depositResolution,
-  fixedCostToken1 = 0n,
+  fixedCostDepositToken = 0n,
   proportionalCostBps = 0,
   minimumNetProfit = 0n,
 }) {
   requirePositiveBigInt("minimumDeposit", minimumDeposit);
   requirePositiveBigInt("maximumDeposit", maximumDeposit);
   requirePositiveBigInt("depositResolution", depositResolution);
-  requireNonNegativeBigInt("fixedCostToken1", fixedCostToken1);
+  requireNonNegativeBigInt("fixedCostDepositToken", fixedCostDepositToken);
   requireNonNegativeBigInt("minimumNetProfit", minimumNetProfit);
   if (
     !Number.isInteger(proportionalCostBps) ||
@@ -44,14 +45,18 @@ export async function optimizeIchiToken1Deposit({
   ) {
     throw new TypeError("proportionalCostBps must be an integer between 0 and 10000");
   }
-  if (typeof quoteToken0Exit !== "function") {
-    throw new TypeError("quoteToken0Exit must be a function");
+  if (depositTokenIndex !== 0 && depositTokenIndex !== 1) {
+    throw new TypeError("depositTokenIndex must be 0 or 1");
+  }
+  if (typeof quotePairedTokenExit !== "function") {
+    throw new TypeError("quotePairedTokenExit must be a function");
   }
   if (minimumDeposit > maximumDeposit) {
     throw new RangeError("minimumDeposit exceeds maximumDeposit");
   }
-  requirePositiveBigInt("vault deposit1Max", vaultSnapshot.deposit1Max);
-  const strictMaximum = vaultSnapshot.deposit1Max - 1n;
+  const depositLimitName = depositTokenIndex === 0 ? "deposit0Max" : "deposit1Max";
+  requirePositiveBigInt(`vault ${depositLimitName}`, vaultSnapshot[depositLimitName]);
+  const strictMaximum = vaultSnapshot[depositLimitName] - 1n;
   const boundedMaximum =
     maximumDeposit < strictMaximum ? maximumDeposit : strictMaximum;
   if (minimumDeposit > boundedMaximum) {
@@ -66,29 +71,41 @@ export async function optimizeIchiToken1Deposit({
 
   const cache = new Map();
   let quoteCalls = 0;
-  const evaluateAmount = async (deposit1) => {
-    const key = deposit1.toString();
+  const evaluateAmount = async (depositAmount) => {
+    const key = depositAmount.toString();
     if (cache.has(key)) return cache.get(key);
-    const vaultExit = quoteIchiToken1ImmediateExit(vaultSnapshot, deposit1);
-    const exitQuote = await quoteToken0Exit(vaultExit.amount0);
-    const exitAmount1 =
+    const vaultExit = quoteIchiImmediateExit(
+      vaultSnapshot,
+      depositAmount,
+      depositTokenIndex,
+    );
+    const pairedAmount =
+      depositTokenIndex === 0 ? vaultExit.amount1 : vaultExit.amount0;
+    const returnedDepositAmount =
+      depositTokenIndex === 0 ? vaultExit.amount0 : vaultExit.amount1;
+    const exitQuote = await quotePairedTokenExit(pairedAmount);
+    const exitAmount =
       typeof exitQuote === "bigint" ? exitQuote : exitQuote?.amountOut;
-    requireNonNegativeBigInt("token0 exit amount", exitAmount1);
-    const grossProfit = vaultExit.amount1 + exitAmount1 - deposit1;
-    const proportionalCostToken1 = ceilDivide(
-      deposit1 * BigInt(proportionalCostBps),
+    requireNonNegativeBigInt("paired-token exit amount", exitAmount);
+    const grossProfit = returnedDepositAmount + exitAmount - depositAmount;
+    const proportionalCostDepositToken = ceilDivide(
+      depositAmount * BigInt(proportionalCostBps),
       10_000n,
     );
-    const totalCostToken1 = fixedCostToken1 + proportionalCostToken1;
-    const netProfit = grossProfit - totalCostToken1;
+    const totalCostDepositToken =
+      fixedCostDepositToken + proportionalCostDepositToken;
+    const netProfit = grossProfit - totalCostDepositToken;
     const candidate = {
-      deposit1,
+      depositTokenIndex,
+      depositAmount,
       vaultExit,
-      exitAmount1,
+      pairedAmount,
+      returnedDepositAmount,
+      exitAmount,
       grossProfit,
-      fixedCostToken1,
-      proportionalCostToken1,
-      totalCostToken1,
+      fixedCostDepositToken,
+      proportionalCostDepositToken,
+      totalCostDepositToken,
       netProfit,
     };
     cache.set(key, candidate);
@@ -122,8 +139,8 @@ export async function optimizeIchiToken1Deposit({
     }
   }
   let optimum = null;
-  for (const deposit1 of candidateAmounts) {
-    const candidate = await evaluateAmount(deposit1);
+  for (const depositAmount of candidateAmounts) {
+    const candidate = await evaluateAmount(depositAmount);
     if (optimum === null || candidate.netProfit > optimum.netProfit) {
       optimum = candidate;
     }
@@ -137,4 +154,30 @@ export async function optimizeIchiToken1Deposit({
     depositResolution,
     boundedMaximum,
   };
+}
+
+export async function optimizeIchiToken1Deposit(options) {
+  const result = await optimizeIchiDeposit({
+    ...options,
+    depositTokenIndex: 1,
+    quotePairedTokenExit: options.quoteToken0Exit,
+    fixedCostDepositToken: options.fixedCostToken1,
+  });
+  const adapt = (candidate) =>
+    candidate === null
+      ? null
+      : Object.freeze({
+          ...candidate,
+          deposit1: candidate.depositAmount,
+          exitAmount1: candidate.exitAmount,
+          fixedCostToken1: candidate.fixedCostDepositToken,
+          proportionalCostToken1: candidate.proportionalCostDepositToken,
+          totalCostToken1: candidate.totalCostDepositToken,
+        });
+  const optimum = adapt(result.optimum);
+  return Object.freeze({
+    ...result,
+    optimum,
+    selected: result.selected === null ? null : optimum,
+  });
 }

@@ -1,6 +1,9 @@
 import { expect } from "chai";
 
-import { optimizeIchiToken1Deposit } from "../src/domain/ichiDepositOptimizer.js";
+import {
+  optimizeIchiDeposit,
+  optimizeIchiToken1Deposit,
+} from "../src/domain/ichiDepositOptimizer.js";
 
 const TOKEN0 = "0x0000000000000000000000000000000000000001";
 const TOKEN1 = "0x0000000000000000000000000000000000000002";
@@ -92,5 +95,36 @@ describe("ICHI deposit optimizer", function () {
 
     expect(result.optimum.deposit1).to.equal(1_049n);
     expect(result.optimum.netProfit).to.equal(0n);
+  });
+
+  it("optimizes a token0 deposit and its token1 exit in token0 units", async function () {
+    const state = {
+      ...vaultSnapshot(),
+      depositTokenIndex: 0,
+      deposit0Max: 10_001n,
+      total0: 10_000n,
+      total1: 0n,
+      free0: 10_000n,
+      free1: 0n,
+    };
+    const result = await optimizeIchiDeposit({
+      vaultSnapshot: state,
+      depositTokenIndex: 0,
+      quotePairedTokenExit: () => 0n,
+      minimumDeposit: 1_000n,
+      maximumDeposit: 10_000n,
+      depositResolution: 100n,
+      fixedCostDepositToken: 2n,
+    });
+
+    expect(result.optimum).to.include({
+      depositTokenIndex: 0,
+      depositAmount: 1_000n,
+      fixedCostDepositToken: 2n,
+      totalCostDepositToken: 2n,
+      netProfit: -2n,
+    });
+    expect(result.optimum.vaultExit.amount0).to.equal(1_000n);
+    expect(result.quoteCalls).to.be.lessThan(25);
   });
 });

@@ -1,0 +1,563 @@
+import { once } from "node:events";
+import { createWriteStream, mkdirSync } from "node:fs";
+import path from "node:path";
+
+import { Contract, FetchRequest, JsonRpcProvider, id, zeroPadValue } from "ethers";
+
+import { createIchiMarketLogMatcher } from "../src/adapters/base/ichiMarketLogMatcher.js";
+import { CanonicalLogsWebSocketSource } from "../src/adapters/evm/canonicalLogsWebSocketSource.js";
+import { ReconnectingWebSocketSource } from "../src/adapters/evm/reconnectingWebSocketSource.js";
+import { CanonicalBlockAssembler } from "../src/app/services/canonicalBlockAssembler.js";
+import { ConcentratedLiquidityReplicaSet } from "../src/app/services/concentratedLiquidityReplicaSet.js";
+import { IchiExitMarketReplicaSet } from "../src/app/services/ichiExitMarketReplicaSet.js";
+import { IchiVaultReplica } from "../src/app/services/ichiVaultReplica.js";
+import { planLocalIchiExitCandidate } from "../src/app/services/planLocalIchiPancakeCandidate.js";
+import { canonicalShadowMarket } from "../src/config/markets/index.js";
+
+const AAVE_POOL_ABI = ["function FLASHLOAN_PREMIUM_TOTAL() view returns(uint128)"];
+const TRANSFER_TOPIC = id("Transfer(address,address,uint256)");
+
+function positiveInteger(name, raw, fallback) {
+  const value = raw === undefined ? fallback : Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new TypeError(`${name} must be a positive integer`);
+  }
+  return value;
+}
+
+function positiveBigInt(name, raw, fallback) {
+  const value = raw === undefined ? fallback : BigInt(raw);
+  if (typeof value !== "bigint" || value <= 0n) {
+    throw new TypeError(`${name} must be a positive integer`);
+  }
+  return value;
+}
+
+function marketIds(raw) {
+  const values = String(raw ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (values.length === 0) {
+    throw new Error("SHADOW_MARKET_IDS must contain at least one market id");
+  }
+  if (new Set(values).size !== values.length) {
+    throw new Error("SHADOW_MARKET_IDS must not contain duplicate market ids");
+  }
+  return values;
+}
+
+function exitPools(spec) {
+  const pools = spec.exitPools ?? (spec.exitPool ? [spec.exitPool] : []);
+  if (!Array.isArray(pools) || pools.length === 0) {
+    throw new Error(`market ${spec.id} must define at least one exit pool`);
+  }
+  return pools;
+}
+
+function configuredUrl(specs, kind, scheme) {
+  const overrideName = `SHADOW_CANONICAL_${kind.toUpperCase()}_URL`;
+  const override = process.env[overrideName];
+  if (override !== undefined) {
+    if (!override.startsWith(scheme)) {
+      throw new Error(`${overrideName} must use ${scheme}`);
+    }
+    return override;
+  }
+  const names = specs[0].providerEnvironment?.[kind] ?? [];
+  const compatible = specs.every(
+    (spec) =>
+      JSON.stringify(spec.providerEnvironment?.[kind] ?? []) ===
+      JSON.stringify(names),
+  );
+  if (!compatible) {
+    throw new Error(`all markets must use the same ${kind} provider configuration`);
+  }
+  for (const name of names) {
+    const value = process.env[name];
+    if (typeof value === "string" && value.startsWith(scheme)) return value;
+  }
+  throw new Error(`${names.join(" or ")} must be configured with ${scheme}`);
+}
+
+function json(value) {
+  return JSON.stringify(value, (_, item) =>
+    typeof item === "bigint" ? item.toString() : item,
+  );
+}
+
+function safeErrorMessage(error) {
+  return String(error?.message ?? error).replace(
+    /\b(?:https?|wss):\/\/[^\s"',}\\)]+/giu,
+    "[redacted-rpc-url]",
+  );
+}
+
+async function writeLine(stream, value) {
+  if (!stream.write(`${json(value)}\n`)) await once(stream, "drain");
+}
+
+async function closeStream(stream) {
+  stream.end();
+  await once(stream, "finish");
+}
+
+async function fundingCostBps(spec, provider) {
+  if (spec.funding.protocol === "morpho") {
+    if (spec.funding.expectedPremiumBps !== 0) {
+      throw new Error(`market ${spec.id} configures a non-zero Morpho premium`);
+    }
+    return 0;
+  }
+  if (spec.funding.protocol !== "aave-v3") {
+    throw new Error(`unsupported funding protocol ${spec.funding.protocol}`);
+  }
+  const pool = new Contract(spec.funding.poolAddress, AAVE_POOL_ABI, provider);
+  const observed = Number(await pool.FLASHLOAN_PREMIUM_TOTAL());
+  if (observed !== spec.funding.expectedPremiumBps) {
+    throw new Error(
+      `Aave flash premium changed for ${spec.id}: expected ${spec.funding.expectedPremiumBps}, received ${observed}`,
+    );
+  }
+  return observed;
+}
+
+function fixedCost(spec, marketCount) {
+  if (process.env.SHADOW_FIXED_COST_BASE_UNITS !== undefined) {
+    if (marketCount !== 1) {
+      throw new Error("SHADOW_FIXED_COST_BASE_UNITS requires exactly one market");
+    }
+    return positiveBigInt(
+      "SHADOW_FIXED_COST_BASE_UNITS",
+      process.env.SHADOW_FIXED_COST_BASE_UNITS,
+    );
+  }
+  if (spec.conservativeCost?.kind === "fixed-deposit-token") {
+    return positiveBigInt(
+      `market ${spec.id} conservative fixed cost`,
+      undefined,
+      spec.conservativeCost.amount,
+    );
+  }
+  if (spec.conservativeCost?.kind === "native-gas") {
+    if ((spec.vaultSpec.expectedDepositTokenIndex ?? 1) !== 1) {
+      throw new Error(`market ${spec.id} native gas cost is not token1-denominated`);
+    }
+    const gasUnits = positiveBigInt(
+      "SHADOW_GAS_UNITS",
+      process.env.SHADOW_GAS_UNITS,
+      spec.conservativeGas?.units,
+    );
+    const gasPriceWei = positiveBigInt(
+      "SHADOW_GAS_PRICE_WEI",
+      process.env.SHADOW_GAS_PRICE_WEI,
+      spec.conservativeGas?.gasPriceWei,
+    );
+    return gasUnits * gasPriceWei;
+  }
+  throw new Error(`market ${spec.id} has no supported conservative cost model`);
+}
+
+function logFiltersFor(specs) {
+  const core = new Set();
+  const filters = [];
+  for (const spec of specs) {
+    for (const address of [
+      spec.vaultSpec.vaultAddress,
+      spec.vaultSpec.sourcePoolAddress,
+      spec.vaultSpec.sourcePluginAddress,
+      spec.vaultSpec.sourcePluginBeaconAddress,
+      ...exitPools(spec).map((pool) => pool.poolAddress),
+    ].filter(Boolean)) {
+      core.add(address);
+    }
+    const vaultTopic = zeroPadValue(spec.vaultSpec.vaultAddress, 32);
+    const tokens = [spec.vaultSpec.token0Address, spec.vaultSpec.token1Address];
+    filters.push(
+      { address: tokens, topics: [TRANSFER_TOPIC, vaultTopic] },
+      { address: tokens, topics: [TRANSFER_TOPIC, null, vaultTopic] },
+    );
+  }
+  return [{ address: [...core] }, ...filters];
+}
+
+function marketRuntime(spec, provider, premiumBps, configuredFixedCost) {
+  const pools = exitPools(spec);
+  const vaultReplica = new IchiVaultReplica({ provider, vaultSpec: spec.vaultSpec });
+  const exitPoolsReplica = new ConcentratedLiquidityReplicaSet({ provider, pools });
+  const market = new IchiExitMarketReplicaSet({
+    provider,
+    vaultReplica,
+    exitPoolsReplica,
+  });
+  const matchesLog = createIchiMarketLogMatcher({
+    vaultAddress: spec.vaultSpec.vaultAddress,
+    sourcePoolAddress: spec.vaultSpec.sourcePoolAddress,
+    sourcePluginAddress: spec.vaultSpec.sourcePluginAddress,
+    sourcePluginBeaconAddress: spec.vaultSpec.sourcePluginBeaconAddress,
+    tokenAddresses: [spec.vaultSpec.token0Address, spec.vaultSpec.token1Address],
+    exitPoolAddresses: pools.map((pool) => pool.poolAddress),
+  });
+  return {
+    spec,
+    pools,
+    market,
+    matchesLog,
+    premiumBps,
+    fixedCost: configuredFixedCost,
+    stats: {
+      marketId: spec.id,
+      market: spec.name,
+      blocks: 0,
+      observations: 0,
+      profitable: 0,
+      marketLogBlocks: 0,
+      marketLogs: 0,
+      reloads: 0,
+      lastBlock: null,
+      lastError: null,
+    },
+  };
+}
+
+const specs = marketIds(
+  process.env.SHADOW_MARKET_IDS ?? process.env.SHADOW_MARKET_ID,
+).map(canonicalShadowMarket);
+const chainIds = new Set(specs.map((spec) => spec.chainId));
+if (chainIds.size !== 1) {
+  throw new Error("one canonical shadow process can only monitor one chain");
+}
+const chainId = specs[0].chainId;
+const durationSeconds = positiveInteger(
+  "SHADOW_DURATION_SECONDS",
+  process.env.SHADOW_DURATION_SECONDS,
+  3_600,
+);
+if (
+  process.env.SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS !== undefined &&
+  specs.length !== 1
+) {
+  throw new Error("SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS requires exactly one market");
+}
+const rpcUrl = configuredUrl(specs, "rpc", "http");
+const wssUrl = configuredUrl(specs, "wss", "wss://");
+const outputDirectory = path.resolve(
+  process.env.SHADOW_OUTPUT_DIRECTORY ??
+    `runs/${specs.map(({ id }) => id).join("+")}`,
+);
+mkdirSync(outputDirectory, { recursive: true });
+const observations = createWriteStream(path.join(outputDirectory, "shadow.jsonl"), {
+  flags: "a",
+});
+const statuses = createWriteStream(path.join(outputDirectory, "status.jsonl"), {
+  flags: "a",
+});
+const errors = createWriteStream(path.join(outputDirectory, "errors.jsonl"), {
+  flags: "a",
+});
+
+const request = new FetchRequest(rpcUrl);
+request.timeout = positiveInteger(
+  "SHADOW_RPC_TIMEOUT_MS",
+  process.env.SHADOW_RPC_TIMEOUT_MS,
+  30_000,
+);
+const provider = new JsonRpcProvider(request, chainId, {
+  staticNetwork: true,
+  batchMaxCount: 1,
+});
+const rpc = { total: 0, failed: 0, byMethod: {} };
+const send = provider.send.bind(provider);
+provider.send = async (method, params) => {
+  rpc.total += 1;
+  rpc.byMethod[method] = (rpc.byMethod[method] ?? 0) + 1;
+  try {
+    return await send(method, params);
+  } catch (error) {
+    rpc.failed += 1;
+    throw error;
+  }
+};
+
+const premiums = await Promise.all(
+  specs.map((spec) => fundingCostBps(spec, provider)),
+);
+const markets = specs.map((spec, index) =>
+  marketRuntime(spec, provider, premiums[index], fixedCost(spec, specs.length)),
+);
+const maximumDepositOverride = process.env.SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS;
+
+let assembler = new CanonicalBlockAssembler();
+let generation = 0;
+let accepting = true;
+let work = Promise.resolve();
+let stopResolve;
+const stop = new Promise((resolve) => {
+  stopResolve = resolve;
+});
+const stats = {
+  startedAt: new Date().toISOString(),
+  sendsTransactions: false,
+  chainId,
+  marketIds: specs.map(({ id }) => id),
+  blocks: 0,
+  gaps: 0,
+  lastGapReason: null,
+  errors: 0,
+  staleWork: 0,
+  connectionEpoch: 0,
+  connections: 0,
+  wireBytes: 0,
+  lastBlock: null,
+  lastError: null,
+};
+
+function statusSnapshot(kind) {
+  return {
+    observedAt: new Date().toISOString(),
+    kind,
+    ...stats,
+    markets: markets.map(({ stats: marketStats }) => ({ ...marketStats })),
+    rpc: { ...rpc, byMethod: { ...rpc.byMethod } },
+    assembler: assembler.status(),
+  };
+}
+
+function fail(error) {
+  stats.errors += 1;
+  stats.lastError = safeErrorMessage(error);
+  stopResolve({ kind: "failed", error });
+}
+
+function enqueue(operation) {
+  work = work.then(operation).catch(async (error) => {
+    await writeLine(errors, {
+      observedAt: new Date().toISOString(),
+      kind: "fatal",
+      error: safeErrorMessage(error),
+    });
+    fail(error);
+  });
+}
+
+async function evaluate(runtime, block, logCount) {
+  const startedAtMs = performance.now();
+  const maximumDeposit = positiveBigInt(
+    "SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS",
+    maximumDepositOverride,
+    runtime.spec.sizing.maximumDeposit,
+  );
+  const routePlans = await Promise.all(
+    runtime.pools.map(async (pool) => ({
+      poolId: pool.id,
+      plan: await planLocalIchiExitCandidate({
+        marketView: runtime.market.readView(),
+        depositTokenIndex:
+          runtime.spec.vaultSpec.expectedDepositTokenIndex ?? 1,
+        minimumDeposit: runtime.spec.sizing.minimumDeposit,
+        maximumDeposit,
+        depositResolution: runtime.spec.sizing.depositResolution,
+        minimumNetProfit: 0n,
+        fixedCostDepositToken: runtime.fixedCost,
+        proportionalCostBps: runtime.premiumBps,
+        poolId: pool.id,
+      }),
+    })),
+  );
+  routePlans.sort((left, right) => {
+    const difference =
+      right.plan.localNetProfitBaseUnits - left.plan.localNetProfitBaseUnits;
+    if (difference === 0n) return left.poolId.localeCompare(right.poolId);
+    return difference > 0n ? 1 : -1;
+  });
+  const selected = routePlans[0];
+  runtime.stats.observations += 1;
+  if (selected.plan.locallyProfitable) runtime.stats.profitable += 1;
+  await writeLine(observations, {
+    observedAt: new Date().toISOString(),
+    sendsTransactions: false,
+    marketId: runtime.spec.id,
+    blockNumber: block.number,
+    blockHash: block.hash,
+    blockTimestamp: block.timestamp,
+    marketLogCount: logCount,
+    exitPoolId: selected.poolId,
+    candidateDepositBaseUnits: selected.plan.candidate.amount,
+    candidateDeposit: selected.plan.candidate.display,
+    depositTokenIndex: selected.plan.depositTokenIndex,
+    pairedTokenSoldBaseUnits: selected.plan.pairedTokenSoldBaseUnits,
+    swapOutputBaseUnits: selected.plan.swapOutputBaseUnits,
+    grossProfitBaseUnits: selected.plan.localGrossProfitBaseUnits,
+    estimatedCostBaseUnits: selected.plan.localEstimatedCostBaseUnits,
+    estimatedNetProfitBaseUnits: selected.plan.localNetProfitBaseUnits,
+    locallyProfitable: selected.plan.locallyProfitable,
+    quoteCalls: routePlans.reduce((sum, { plan }) => sum + plan.quoteCalls, 0),
+    plannerLatencyMs: routePlans.reduce(
+      (sum, { plan }) => sum + plan.plannerLatencyMs,
+      0,
+    ),
+    evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
+    routeCandidates: routePlans.map(({ poolId, plan }) => ({
+      poolId,
+      candidateDepositBaseUnits: plan.candidate.amount,
+      grossProfitBaseUnits: plan.localGrossProfitBaseUnits,
+      estimatedNetProfitBaseUnits: plan.localNetProfitBaseUnits,
+      locallyProfitable: plan.locallyProfitable,
+    })),
+  });
+}
+
+async function applyMarketBlock(runtime, event, eventGeneration) {
+  if (eventGeneration !== generation) {
+    stats.staleWork += 1;
+    return;
+  }
+  const marketLogs = event.logs.filter(runtime.matchesLog);
+  try {
+    await runtime.market.commitBlock({ block: event.block, logs: marketLogs });
+  } catch (error) {
+    const message = safeErrorMessage(error);
+    runtime.stats.reloads += 1;
+    runtime.stats.lastError = message;
+    await writeLine(errors, {
+      observedAt: new Date().toISOString(),
+      kind: "canonical-reload",
+      marketId: runtime.spec.id,
+      blockNumber: event.block.number,
+      reason: message,
+    });
+    await runtime.market.bootstrap(event.block.number);
+  }
+  if (eventGeneration !== generation) {
+    stats.staleWork += 1;
+    return;
+  }
+  runtime.stats.blocks += 1;
+  runtime.stats.lastBlock = event.block.number;
+  runtime.stats.marketLogs += marketLogs.length;
+  if (marketLogs.length > 0) runtime.stats.marketLogBlocks += 1;
+  await evaluate(runtime, event.block, marketLogs.length);
+}
+
+async function applyBlock(event, eventGeneration) {
+  await Promise.all(
+    markets.map((runtime) => applyMarketBlock(runtime, event, eventGeneration)),
+  );
+  stats.blocks += 1;
+  stats.lastBlock = event.block.number;
+}
+
+async function bootstrapMarkets(blockTag) {
+  const block = await provider.getBlock(blockTag);
+  if (!block?.hash) throw new Error(`cannot resolve bootstrap block ${blockTag}`);
+  await Promise.all(markets.map(({ market }) => market.bootstrap(block.number)));
+  for (const { spec, market } of markets) {
+    const status = market.status();
+    if (
+      status.blockNumber !== block.number ||
+      status.blockHash.toLowerCase() !== block.hash.toLowerCase()
+    ) {
+      throw new Error(`market ${spec.id} bootstrapped at a different block`);
+    }
+  }
+  return block;
+}
+
+function dispatch(events, eventGeneration = generation) {
+  if (!accepting || events.length === 0) return;
+  const gap = events.find((event) => event.kind === "gap");
+  if (gap) {
+    generation += 1;
+    stats.gaps += 1;
+    stats.lastGapReason = gap.reason;
+    const recoveryGeneration = generation;
+    assembler = new CanonicalBlockAssembler();
+    enqueue(async () => {
+      if (recoveryGeneration !== generation) return;
+      for (const runtime of markets) runtime.stats.reloads += 1;
+      const block = await bootstrapMarkets("latest");
+      dispatch(
+        assembler.anchor({ number: block.number, hash: block.hash }),
+        recoveryGeneration,
+      );
+    });
+    return;
+  }
+  for (const event of events) {
+    if (event.kind === "canonical-block") {
+      enqueue(() => applyBlock(event, eventGeneration));
+    }
+  }
+}
+
+const source = new ReconnectingWebSocketSource({
+  label: `chain ${chainId} canonical stream`,
+  sourceFactory: () =>
+    new CanonicalLogsWebSocketSource({
+      url: wssUrl,
+      logFilters: logFiltersFor(specs),
+    }),
+  maximumReconnectAttempts: positiveInteger(
+    "SHADOW_MAXIMUM_RECONNECT_ATTEMPTS",
+    process.env.SHADOW_MAXIMUM_RECONNECT_ATTEMPTS,
+    8,
+  ),
+});
+
+await source.start({
+  onEvent(event) {
+    if (!accepting) return;
+    if (Number.isInteger(event.wireBytes)) stats.wireBytes += event.wireBytes;
+    if (event.kind === "gap") {
+      dispatch([{ kind: "gap", reason: event.reason }]);
+      return;
+    }
+    dispatch(assembler.acceptEvent(event));
+  },
+  onConnection(connection) {
+    stats.connections += 1;
+    stats.connectionEpoch = connection.epoch;
+  },
+  onDisconnect(error) {
+    fail(error);
+  },
+});
+
+const bootstrapStartedAtMs = performance.now();
+const initial = await bootstrapMarkets("latest");
+dispatch(assembler.anchor({ number: initial.number, hash: initial.hash }));
+stats.bootstrapLatencyMs = Number(
+  (performance.now() - bootstrapStartedAtMs).toFixed(3),
+);
+stats.initialBlock = initial.number;
+
+const statusTimer = setInterval(() => {
+  enqueue(() => writeLine(statuses, statusSnapshot("periodic")));
+}, 60_000);
+
+const timeout = setTimeout(
+  () => stopResolve({ kind: "finished" }),
+  durationSeconds * 1_000,
+);
+const onSignal = (signal) => stopResolve({ kind: "stopped", signal });
+process.once("SIGINT", onSignal);
+process.once("SIGTERM", onSignal);
+const outcome = await stop;
+accepting = false;
+clearTimeout(timeout);
+clearInterval(statusTimer);
+source.stop();
+await work;
+provider.destroy();
+stats.finishedAt = new Date().toISOString();
+await writeLine(statuses, {
+  ...statusSnapshot(outcome.kind),
+  signal: outcome.signal ?? null,
+});
+await Promise.all([
+  closeStream(observations),
+  closeStream(statuses),
+  closeStream(errors),
+]);
+console.log(json(statusSnapshot(outcome.kind)));
+if (outcome.kind === "failed") process.exitCode = 2;
