@@ -188,6 +188,7 @@ const stats = {
   marketLogs: 0,
   reloads: 0,
   gaps: 0,
+  lastGapReason: null,
   errors: 0,
   staleWork: 0,
   connectionEpoch: 0,
@@ -279,6 +280,7 @@ function dispatch(events, eventGeneration = generation) {
   if (gap) {
     generation += 1;
     stats.gaps += 1;
+    stats.lastGapReason = gap.reason;
     const recoveryGeneration = generation;
     assembler = new CanonicalBlockAssembler();
     enqueue(async () => {
