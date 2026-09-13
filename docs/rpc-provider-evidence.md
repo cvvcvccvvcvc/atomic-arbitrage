@@ -111,3 +111,11 @@ request count/failures по HTTP-роли, conditional retry, stale reasons и l
 Через контрольные короткие окна его revisions нужно сравнить с полным
 `newFlashblockTransactions(true)` потоком. Только это докажет, что экономия не
 создала систематические false negatives.
+
+72-часовой read-only run запущен 13.09.2026 в `12:09:49 UTC` из commit
+`858730b`. Server run id:
+`20260913T120949Z-lean-72h-858730b`, container:
+`atomic-shadow-lean-72h-20260913T120949Z`, плановое окончание — 16.09.2026 в
+`12:09:49 UTC`. Первый health check: container running, restart/OOM отсутствуют,
+11 записей, `stderr=0`, recorded errors `0`. Runtime не содержит submit path и
+не отправляет транзакции.
