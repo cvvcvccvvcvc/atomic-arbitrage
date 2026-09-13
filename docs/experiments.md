@@ -339,6 +339,14 @@ block reads и один code read). Локальная evaluation имела med
 измерить независимые положительные режимы и подтвердить редкость late logs/reload,
 а full-transaction BSC simulation остаётся обязательным gate до любого executor.
 
+Финальный двухминутный Selectel smoke commit `b4ec64a` обработал 140
+последовательных блоков и два market logs: `0` gaps/reloads/errors, один
+connection epoch и `0` stderr. После bootstrap было всего 11 HTTP calls; 140
+котировок рассчитаны локально. Затем запущен 72-часовой read-only run
+`20260913T184541Z-bsc-pnl-72h-b4ec64a`, плановое окончание — 16.09.2026 около
+`18:45 UTC`. Диапазон равен `0.05–5 WBNB`, funding cost — `5 bps`, gas bound —
+`1.4m × 0.05 gwei`. Этот run не содержит ключа, executor и submit path.
+
 ## Артефакты research
 
 Тема эксперимента зарегистрирована в
