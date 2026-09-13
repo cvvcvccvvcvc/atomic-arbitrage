@@ -377,6 +377,21 @@ route участвует в общем event-driven fee refresh. Более ме
 безопасное подключение требует route-specific sizing cap, чтобы глубокий route
 не ограничивался узким bitmap-окном мелкого пула.
 
+Локальный 30-секундный portfolio smoke обработал 16 блоков без
+gaps/reloads/errors; WETH→cbXRP был положительным во всех строках, размер менялся
+от `10.343` до `33.198 WETH`, conservative net — от `0.000675` до `0.001433
+WETH`, evaluation p95 `20.8 ms`. Selectel smoke на Ankr HTTP обработал 62 блока
+с `0` RPC failures/gaps/errors, bootstrap `6.46 s`, evaluation p95 около `40
+ms` для четырёх рынков. Публичный Base preconf HTTP в предыдущей попытке дал
+30-секундный timeout на dynamic-fee read и исключён из этого длительного run.
+
+72-часовой read-only portfolio
+`20260913T205106Z-base-profit-portfolio4-72h-76b61d5` запущен на Selectel с
+Ankr canonical HTTP и общей Alchemy canonical-подпиской. Первый статус содержал
+один обнаруженный head gap; fail-closed reload всех четырёх рынков завершился,
+после чего наблюдения продолжились. Старый трёхрыночный процесс остановлен, его
+данные сохранены.
+
 ## E5: безопасность
 
 До canary нужны:
