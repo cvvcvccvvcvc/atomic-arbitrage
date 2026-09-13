@@ -28,10 +28,14 @@ export class HttpJsonRpcClient {
     this.#fetch = fetchImpl;
   }
 
-  async request(method, params = []) {
+  async request(method, params = [], { signal } = {}) {
     if (typeof method !== "string" || method.length === 0) {
       throw new TypeError("JSON-RPC method must be a non-empty string");
     }
+    const timeoutSignal = AbortSignal.timeout(this.#timeoutMs);
+    const requestSignal = signal
+      ? AbortSignal.any([timeoutSignal, signal])
+      : timeoutSignal;
     const response = await this.#fetch(this.#url, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -41,7 +45,7 @@ export class HttpJsonRpcClient {
         method,
         params,
       }),
-      signal: AbortSignal.timeout(this.#timeoutMs),
+      signal: requestSignal,
     });
     if (!response.ok) {
       throw new Error(`JSON-RPC HTTP status ${response.status}`);

@@ -177,6 +177,29 @@ export class ConcentratedLiquidityReplicaSet {
   }
 
   projectBlock({ block, logs, feePipsByPool = null }) {
+    const projected = this.#projectBlock({ block, logs, feePipsByPool });
+    return publicReadView(
+      this.#poolSpecs,
+      projected.snapshots,
+      this.#quote,
+      projected.identity,
+    );
+  }
+
+  commitBlock({ block, logs, feePipsByPool = null }) {
+    return this.#enqueue(() => {
+      const projected = this.#projectBlock({ block, logs, feePipsByPool });
+      this.#snapshots = projected.snapshots;
+      this.#identity = projected.identity;
+      return Object.freeze({
+        mode: "commitBlock",
+        blockNumber: projected.identity.number,
+        blockHash: projected.identity.hash,
+      });
+    });
+  }
+
+  #projectBlock({ block, logs, feePipsByPool }) {
     if (!this.#identity || !this.#snapshots) {
       throw new Error("concentrated-liquidity replicas are not initialized");
     }
@@ -213,7 +236,7 @@ export class ConcentratedLiquidityReplicaSet {
     if ([...projected.values()].some(needsRecentering)) {
       throw new Error("pending pool projection left the loaded tick window");
     }
-    return publicReadView(this.#poolSpecs, projected, this.#quote, identity);
+    return Object.freeze({ snapshots: projected, identity });
   }
 
   #enqueue(operation) {

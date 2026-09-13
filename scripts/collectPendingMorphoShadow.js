@@ -1,25 +1,33 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { JsonRpcProvider, parseUnits } from "ethers";
+import {
+  FetchRequest,
+  id,
+  JsonRpcProvider,
+  parseUnits,
+  zeroPadValue,
+} from "ethers";
 
 import { ReconnectingFlashblocksSource } from "../src/adapters/base/reconnectingFlashblocksSource.js";
 import { createIchiMarketLogMatcher } from "../src/adapters/base/ichiMarketLogMatcher.js";
 import { HttpJsonRpcClient } from "../src/adapters/base/httpJsonRpcClient.js";
+import { readFilteredCanonicalLogs } from "../src/adapters/base/readFilteredCanonicalLogs.js";
+import { readPendingTransactionContext } from "../src/adapters/base/readPendingTransactionContext.js";
+import { RelevantPendingLogsWebSocketSource } from "../src/adapters/base/relevantPendingLogsWebSocketSource.js";
 import { ConcentratedLiquidityReplicaSet } from "../src/app/services/concentratedLiquidityReplicaSet.js";
 import { evaluatePendingMorphoCandidates } from "../src/app/services/evaluatePendingMorphoCandidates.js";
 import { IchiExitMarketReplicaSet } from "../src/app/services/ichiExitMarketReplicaSet.js";
 import { IchiVaultReplica } from "../src/app/services/ichiVaultReplica.js";
-import { LatestOnlyAsyncRunner } from "../src/app/services/latestOnlyAsyncRunner.js";
 import { PendingIchiMarketProjection } from "../src/app/services/pendingIchiMarketProjection.js";
 import { PendingIchiShadowCoordinator } from "../src/app/services/pendingIchiShadowCoordinator.js";
+import { PendingReceiptIchiShadowCoordinator } from "../src/app/services/pendingReceiptIchiShadowCoordinator.js";
 import { planLocalIchiPancakeCandidate } from "../src/app/services/planLocalIchiPancakeCandidate.js";
 
 const ADDRESSES = Object.freeze({
   vault: "0x0C9be6dF4e114D5Cb04Cbb934172Be1FcC5526c6",
   hydrex: "0x82dbe18346a8656dBB5E76F74bf3AE279cC16B29",
   pancake: "0x72AB388E2E2F6FaceF59E3C3FA2C4E29011c2D38",
-  aerodrome: "0x4e392fbfe4d0557c82d2f97f02ec39daa31516dd",
   sourcePlugin: "0xf5cbff5c671379836c431ee0941feb42b1d0e0dd",
   sourcePluginBeacon: "0x106937fc03212a762be17d529893a32e47ba13a1",
   sourcePluginImplementation: "0xaf11628e68e8bd45375560e549ab8411fa034d4f",
@@ -31,8 +39,22 @@ const FILTERED_LOG_ADDRESSES = [
   ADDRESSES.vault,
   ADDRESSES.hydrex,
   ADDRESSES.pancake,
-  ADDRESSES.aerodrome,
+  ADDRESSES.sourcePlugin,
+  ADDRESSES.sourcePluginBeacon,
 ];
+const TRANSFER_TOPIC = id("Transfer(address,address,uint256)");
+const VAULT_TOPIC = zeroPadValue(ADDRESSES.vault, 32);
+const PENDING_LOG_FILTERS = Object.freeze([
+  Object.freeze({ address: FILTERED_LOG_ADDRESSES }),
+  Object.freeze({
+    address: [ADDRESSES.weth, ADDRESSES.usdc],
+    topics: [TRANSFER_TOPIC, VAULT_TOPIC],
+  }),
+  Object.freeze({
+    address: [ADDRESSES.weth, ADDRESSES.usdc],
+    topics: [TRANSFER_TOPIC, null, VAULT_TOPIC],
+  }),
+]);
 const ARTIFACT_URL = new URL(
   "../artifacts/contracts/AtomicIchiPancakeMorphoExecutor.sol/AtomicIchiPancakeMorphoExecutor.json",
   import.meta.url,
@@ -81,7 +103,32 @@ function distribution(values) {
   };
 }
 
+function countedRpcClient(options) {
+  const inner = new HttpJsonRpcClient(options);
+  const counts = { total: 0, failed: 0, byMethod: {} };
+  return Object.freeze({
+    client: Object.freeze({
+      async request(method, params, options) {
+        counts.total += 1;
+        counts.byMethod[method] = (counts.byMethod[method] ?? 0) + 1;
+        try {
+          return await inner.request(method, params, options);
+        } catch (error) {
+          counts.failed += 1;
+          throw error;
+        }
+      },
+    }),
+    snapshot: () => Object.freeze({
+      total: counts.total,
+      failed: counts.failed,
+      byMethod: Object.freeze({ ...counts.byMethod }),
+    }),
+  });
+}
+
 function configuredWebSocketUrl() {
+  if (process.env.BASE_SIGNAL_WSS_URL) return process.env.BASE_SIGNAL_WSS_URL;
   if (process.env.BASE_PRECONF_WSS_URL) return process.env.BASE_PRECONF_WSS_URL;
   if (!process.env.BASE_RPC_URL) {
     throw new Error("BASE_PRECONF_WSS_URL or BASE_RPC_URL is required");
@@ -91,9 +138,20 @@ function configuredWebSocketUrl() {
   return url.toString();
 }
 
+function configuredCanonicalWebSocketUrl() {
+  return process.env.BASE_CANONICAL_WSS_URL ?? configuredWebSocketUrl();
+}
+
 function json(value) {
   return JSON.stringify(value, (_, item) =>
     typeof item === "bigint" ? item.toString() : item,
+  );
+}
+
+function safeErrorMessage(error) {
+  return String(error?.message ?? error).replace(
+    /\b(?:https?|wss):\/\/[^\s"',}\\)]+/giu,
+    "[redacted-rpc-url]",
   );
 }
 
@@ -104,11 +162,6 @@ const durationSeconds = integer(
   { minimum: 1 },
 );
 const includeFullTransactions = process.env.SHADOW_FULL_TRANSACTIONS === "1";
-const periodicBlocks = integer(
-  "SHADOW_PERIODIC_BLOCKS",
-  process.env.SHADOW_PERIODIC_BLOCKS,
-  10,
-);
 const localMinimumDeposit = usdcAmount(
   "SHADOW_LOCAL_MIN_USDC",
   process.env.SHADOW_LOCAL_MIN_USDC,
@@ -133,10 +186,21 @@ const localMinimumGrossProfit = usdcAmount(
 if (localMaximumDeposit < localMinimumDeposit) {
   throw new Error("SHADOW_LOCAL_MAX_USDC must not be below SHADOW_LOCAL_MIN_USDC");
 }
-const localVerifyEvery = integer(
-  "SHADOW_LOCAL_VERIFY_EVERY",
-  process.env.SHADOW_LOCAL_VERIFY_EVERY,
-  10,
+const localNegativeAuditSeconds = integer(
+  "SHADOW_NEGATIVE_AUDIT_SECONDS",
+  process.env.SHADOW_NEGATIVE_AUDIT_SECONDS,
+  300,
+);
+const canonicalAuditBlocks = integer(
+  "SHADOW_CANONICAL_AUDIT_BLOCKS",
+  process.env.SHADOW_CANONICAL_AUDIT_BLOCKS,
+  30,
+);
+const maximumConcurrentHydrations = integer(
+  "SHADOW_MAX_CONCURRENT_HYDRATIONS",
+  process.env.SHADOW_MAX_CONCURRENT_HYDRATIONS,
+  2,
+  { minimum: 1 },
 );
 const outputFile = process.env.SHADOW_OUTPUT_FILE;
 if (outputFile) {
@@ -144,18 +208,34 @@ if (outputFile) {
   await (await fs.open(outputFile, "wx")).close();
 }
 const executorArtifact = JSON.parse(await fs.readFile(ARTIFACT_URL, "utf8"));
-const rpcClient = new HttpJsonRpcClient({
+const rpcTimeoutMs = integer(
+  "SHADOW_RPC_TIMEOUT_MS",
+  process.env.SHADOW_RPC_TIMEOUT_MS,
+  30_000,
+  { minimum: 1 },
+);
+const pendingRpcFallback =
+  process.env.BASE_PENDING_RPC_URL ??
+  process.env.BASE_PRECONF_RPC_URL ??
+  process.env.BASE_RPC_URL ??
+  "https://mainnet-preconf.base.org";
+const pendingReceiptRpc = countedRpcClient({
+  url: process.env.BASE_PENDING_RECEIPT_RPC_URL ?? pendingRpcFallback,
+  timeoutMs: rpcTimeoutMs,
+});
+const pendingBlockRpc = countedRpcClient({
+  url: process.env.BASE_PENDING_BLOCK_RPC_URL ?? pendingRpcFallback,
+  timeoutMs: rpcTimeoutMs,
+});
+const simulationRpc = countedRpcClient({
   url:
+    process.env.BASE_SIMULATION_RPC_URL ??
     process.env.BASE_PRECONF_RPC_URL ??
     process.env.BASE_RPC_URL ??
     "https://mainnet-preconf.base.org",
-  timeoutMs: integer(
-    "SHADOW_RPC_TIMEOUT_MS",
-    process.env.SHADOW_RPC_TIMEOUT_MS,
-    30_000,
-    { minimum: 1 },
-  ),
+  timeoutMs: rpcTimeoutMs,
 });
+const simulationRpcClient = simulationRpc.client;
 const candidates = deposits(process.env.SHADOW_DEPOSIT_USDC);
 const gasMultiplierBps = BigInt(
   integer(
@@ -175,7 +255,6 @@ const transactionGasOverhead = BigInt(
 const summary = {
   startedAt: new Date().toISOString(),
   durationSeconds,
-  periodicBlocks,
   triggerCount: 0,
   duplicateLogCount: 0,
   probeCount: 0,
@@ -189,14 +268,23 @@ const summary = {
   lastGapReason: null,
   connectionCount: 0,
   connectionEpoch: null,
+  signalEventCount: 0,
+  signalWireBytes: 0,
+  signalStreams: {
+    canonicalHead: { events: 0, wireBytes: 0 },
+    pendingLog: { events: 0, wireBytes: 0 },
+  },
   signalMode: includeFullTransactions
     ? "local-full-transactions"
-    : "filtered-pending-logs",
+    : "filtered-receipts",
   localMinimumDeposit,
   localMaximumDeposit,
   localDepositResolution,
   localMinimumGrossProfit,
-  localVerifyEvery,
+  localNegativeAuditSeconds,
+  canonicalAuditBlocks,
+  maximumConcurrentHydrations,
+  localNegativeAuditCount: 0,
   canonicalBootstrapLatencyMs: null,
   localPlanCount: 0,
   localProfitableCount: 0,
@@ -218,6 +306,7 @@ const recentTransactions = new Map();
 let latestBlockNumber = null;
 let canonicalTransitions = 0;
 let uniqueRelevantTransactions = 0;
+let nextNegativeAuditAtMs = 0;
 
 function isDuplicateTransaction(blockNumber, transactionHash) {
   if (typeof transactionHash !== "string") return false;
@@ -258,7 +347,7 @@ async function recordFailure(error, context) {
       ? recordedTrigger(context.candidate)
       : recordedTrigger(context ?? {}),
     target: context?.target ?? null,
-    error: error.message,
+    error: safeErrorMessage(error),
   };
   summary.errorCount += 1;
   summary.lastErrors.push(failure);
@@ -288,9 +377,11 @@ async function evaluateTrigger(trigger) {
     summary.localPlanCount += 1;
     localPlannerLatencies.push(localPlan.plannerLatencyMs);
     if (localPlan.locallyProfitable) summary.localProfitableCount += 1;
-    const shouldSimulate =
-      localPlan.locallyProfitable ||
-      (localVerifyEvery > 0 && summary.localPlanCount % localVerifyEvery === 0);
+    const negativeAuditDue =
+      !localPlan.locallyProfitable &&
+      localNegativeAuditSeconds > 0 &&
+      evaluationStartedAtMs >= nextNegativeAuditAtMs;
+    const shouldSimulate = localPlan.locallyProfitable || negativeAuditDue;
     if (!shouldSimulate) {
       const evaluationFinishedAtMs = performance.now();
       const evaluationLatencyMs = evaluationFinishedAtMs - evaluationStartedAtMs;
@@ -313,6 +404,11 @@ async function evaluateTrigger(trigger) {
       });
       return;
     }
+    if (negativeAuditDue) {
+      nextNegativeAuditAtMs =
+        evaluationStartedAtMs + localNegativeAuditSeconds * 1_000;
+      summary.localNegativeAuditCount += 1;
+    }
     evaluationCandidates = [localPlan.candidate];
     expectedPendingState = {
       number: trigger.projectionStatus.blockNumber,
@@ -325,7 +421,7 @@ async function evaluateTrigger(trigger) {
   }
 
   const result = await evaluatePendingMorphoCandidates({
-    rpcClient,
+    rpcClient: simulationRpcClient,
     executorArtifact,
     candidates: evaluationCandidates,
     rpcClass: "configured-preconfirmation-http",
@@ -412,25 +508,37 @@ async function evaluateTrigger(trigger) {
   });
 }
 
-const runner = includeFullTransactions
-  ? null
-  : new LatestOnlyAsyncRunner({
-      worker: evaluateTrigger,
-      onError: recordFailure,
-    });
-
 let coordinator = null;
-let canonicalProvider = null;
-if (includeFullTransactions) {
-  const canonicalRpcUrl = process.env.BASE_RPC_URL;
-  if (!canonicalRpcUrl) {
-    throw new Error("BASE_RPC_URL is required for local full-transaction shadow");
+const canonicalRpcUrl =
+  process.env.BASE_CANONICAL_RPC_URL ?? process.env.BASE_RPC_URL;
+if (!canonicalRpcUrl) {
+  throw new Error("BASE_CANONICAL_RPC_URL or BASE_RPC_URL is required");
+}
+const canonicalRequest = new FetchRequest(canonicalRpcUrl);
+canonicalRequest.timeout = integer(
+  "SHADOW_CANONICAL_RPC_TIMEOUT_MS",
+  process.env.SHADOW_CANONICAL_RPC_TIMEOUT_MS,
+  30_000,
+  { minimum: 1 },
+);
+const canonicalProvider = new JsonRpcProvider(canonicalRequest, 8453, {
+  staticNetwork: true,
+  batchMaxCount: 1,
+});
+const canonicalRpcCounts = { total: 0, failed: 0, byMethod: {} };
+const sendCanonicalRpc = canonicalProvider.send.bind(canonicalProvider);
+canonicalProvider.send = async (method, params) => {
+  canonicalRpcCounts.total += 1;
+  canonicalRpcCounts.byMethod[method] =
+    (canonicalRpcCounts.byMethod[method] ?? 0) + 1;
+  try {
+    return await sendCanonicalRpc(method, params);
+  } catch (error) {
+    canonicalRpcCounts.failed += 1;
+    throw error;
   }
-  canonicalProvider = new JsonRpcProvider(canonicalRpcUrl, 8453, {
-    staticNetwork: true,
-    batchMaxCount: 1,
-  });
-  const vaultReplica = new IchiVaultReplica({
+};
+const vaultReplica = new IchiVaultReplica({
     provider: canonicalProvider,
     vaultSpec: {
       vaultAddress: ADDRESSES.vault,
@@ -445,8 +553,8 @@ if (includeFullTransactions) {
       expectedAuxTwapPeriod: 60,
       quoteOrigin: SIMULATION_OPERATOR,
     },
-  });
-  const exitPoolsReplica = new ConcentratedLiquidityReplicaSet({
+});
+const exitPoolsReplica = new ConcentratedLiquidityReplicaSet({
     provider: canonicalProvider,
     pools: [
       {
@@ -455,24 +563,27 @@ if (includeFullTransactions) {
         protocol: "pancake-v3",
         quoteOrigin: SIMULATION_OPERATOR,
       },
-      {
-        id: "aerodrome",
-        poolAddress: ADDRESSES.aerodrome,
-        protocol: "aerodrome-slipstream",
-        quoteOrigin: SIMULATION_OPERATOR,
-      },
     ],
-  });
-  const canonicalMarket = new IchiExitMarketReplicaSet({
-    provider: canonicalProvider,
-    vaultReplica,
-    exitPoolsReplica,
-  });
-  const bootstrapStartedAtMs = performance.now();
-  await canonicalMarket.bootstrap("latest");
-  summary.canonicalBootstrapLatencyMs = Number(
-    (performance.now() - bootstrapStartedAtMs).toFixed(3),
-  );
+});
+const canonicalMarket = new IchiExitMarketReplicaSet({
+  provider: canonicalProvider,
+  vaultReplica,
+  exitPoolsReplica,
+});
+const bootstrapStartedAtMs = performance.now();
+await canonicalMarket.bootstrap("latest");
+summary.canonicalBootstrapLatencyMs = Number(
+  (performance.now() - bootstrapStartedAtMs).toFixed(3),
+);
+const marketLogMatcher = createIchiMarketLogMatcher({
+  vaultAddress: ADDRESSES.vault,
+  sourcePoolAddress: ADDRESSES.hydrex,
+  sourcePluginAddress: ADDRESSES.sourcePlugin,
+  sourcePluginBeaconAddress: ADDRESSES.sourcePluginBeacon,
+  tokenAddresses: [ADDRESSES.weth, ADDRESSES.usdc],
+  exitPoolAddresses: [ADDRESSES.pancake],
+});
+if (includeFullTransactions) {
   const projection = new PendingIchiMarketProjection({
     marketReplica: canonicalMarket,
   });
@@ -482,35 +593,73 @@ if (includeFullTransactions) {
     onView: evaluateTrigger,
     onError: recordFailure,
   });
+} else {
+  coordinator = new PendingReceiptIchiShadowCoordinator({
+    canonicalMarket,
+    readCanonicalHead: async (hash) => {
+      const block = await canonicalProvider.getBlock(hash);
+      if (!block) throw new Error("canonical parent block is unavailable");
+      return Object.freeze({
+        number: Number(block.number),
+        hash: block.hash,
+        parentHash: block.parentHash,
+        timestamp: Number(block.timestamp),
+      });
+    },
+    readCanonicalLogs: (blockNumber) =>
+      readFilteredCanonicalLogs({
+        rpcClient: {
+          request: (method, params) => canonicalProvider.send(method, params),
+        },
+        blockNumber,
+        filters: PENDING_LOG_FILTERS,
+      }),
+    canonicalAuditBlocks,
+    maximumConcurrentHydrations,
+    readContext: (signalLog, { signal }) =>
+      readPendingTransactionContext({
+        receiptRpcClient: pendingReceiptRpc.client,
+        blockRpcClient: pendingBlockRpc.client,
+        signalLog,
+        isRelevantLog: marketLogMatcher,
+        signal,
+      }),
+    onView: evaluateTrigger,
+    onError: recordFailure,
+  });
 }
 
-const source = new ReconnectingFlashblocksSource({
-  url: configuredWebSocketUrl(),
-  addresses: includeFullTransactions
-    ? [
+const source = includeFullTransactions
+  ? new ReconnectingFlashblocksSource({
+      url: configuredWebSocketUrl(),
+      addresses: [
         ...FILTERED_LOG_ADDRESSES,
-        ADDRESSES.sourcePlugin,
-        ADDRESSES.sourcePluginBeacon,
         ADDRESSES.weth,
         ADDRESSES.usdc,
-      ]
-    : FILTERED_LOG_ADDRESSES,
-  includeFullTransactions,
-  ...(includeFullTransactions
-    ? {
-        isRelevantTransactionLog: createIchiMarketLogMatcher({
-          vaultAddress: ADDRESSES.vault,
-          sourcePoolAddress: ADDRESSES.hydrex,
-          sourcePluginAddress: ADDRESSES.sourcePlugin,
-          sourcePluginBeaconAddress: ADDRESSES.sourcePluginBeacon,
-          tokenAddresses: [ADDRESSES.weth, ADDRESSES.usdc],
-          exitPoolAddresses: [ADDRESSES.pancake, ADDRESSES.aerodrome],
+      ],
+      includeFullTransactions: true,
+      isRelevantTransactionLog: marketLogMatcher,
+    })
+  : new ReconnectingFlashblocksSource({
+      sourceFactory: () =>
+        new RelevantPendingLogsWebSocketSource({
+          url: configuredWebSocketUrl(),
+          headsUrl: configuredCanonicalWebSocketUrl(),
+          pendingLogFilters: PENDING_LOG_FILTERS,
         }),
-      }
-    : {}),
-});
+    });
 await source.start({
   onEvent(event) {
+    if (Number.isInteger(event.wireBytes)) {
+      summary.signalEventCount += 1;
+      summary.signalWireBytes += event.wireBytes;
+      const stream =
+        event.stream === "canonical-head"
+          ? summary.signalStreams.canonicalHead
+          : summary.signalStreams.pendingLog;
+      stream.events += 1;
+      stream.wireBytes += event.wireBytes;
+    }
     if (includeFullTransactions) {
       if (event.kind === "gap") {
         summary.gapCount += 1;
@@ -537,43 +686,14 @@ await source.start({
     if (event.kind === "gap") {
       summary.gapCount += 1;
       summary.lastGapReason = event.reason;
-      return;
     }
-    if (
-      event.kind === "relevant-log" ||
-      event.kind === "relevant-transaction"
-    ) {
-      const transactionHash = event.payload?.transactionHash;
-      const blockNumber = event.payload?.blockNumber ?? null;
-      if (isDuplicateTransaction(blockNumber, transactionHash)) {
-        summary.duplicateLogCount += 1;
-        return;
+    if (event.kind === "canonical-head") {
+      if (event.head.number !== latestBlockNumber) {
+        latestBlockNumber = event.head.number;
+        canonicalTransitions += 1;
       }
-      summary.triggerCount += 1;
-      runner.trigger({
-        kind:
-          event.kind === "relevant-transaction"
-            ? "market-transaction"
-            : "market-log",
-        receivedAtMs: event.receivedAtMs,
-        blockNumber,
-        transactionHash: transactionHash ?? null,
-      });
-      return;
     }
-    if (event.kind === "transaction-observed") return;
-    const blockNumber = event.flashblock.identity.number;
-    if (blockNumber === latestBlockNumber) return;
-    latestBlockNumber = blockNumber;
-    canonicalTransitions += 1;
-    if (periodicBlocks > 0 && canonicalTransitions % periodicBlocks === 0) {
-      summary.triggerCount += 1;
-      runner.trigger({
-        kind: "periodic-block",
-        receivedAtMs: event.receivedAtMs,
-        blockNumber,
-      });
-    }
+    coordinator.acceptEvent(event);
   },
   onDisconnect(error) {
     summary.disconnectReason = error.message;
@@ -583,25 +703,13 @@ await source.start({
     summary.connectionEpoch = connection.epoch;
   },
 });
-if (!includeFullTransactions) {
-  summary.triggerCount += 1;
-  runner.trigger({
-    kind: "initial",
-    receivedAtMs: performance.now(),
-    blockNumber: latestBlockNumber,
-  });
-}
 
 await new Promise((resolve) => setTimeout(resolve, durationSeconds * 1_000));
 source.stop();
-if (includeFullTransactions) {
-  await coordinator.close();
-  canonicalProvider.destroy();
-} else {
-  await runner.close();
-}
+await coordinator.close({ cancelPending: true });
+canonicalProvider.destroy();
 summary.finishedAt = new Date().toISOString();
-summary.runner = includeFullTransactions ? coordinator.status() : runner.status();
+summary.runner = coordinator.status();
 summary.localPlannerLatency = distribution(localPlannerLatencies);
 summary.signalToEvaluationStartLatency = distribution(
   signalToEvaluationStartLatencies,
@@ -614,6 +722,19 @@ summary.exactEvaluationLatency = distribution(exactEvaluationLatencies);
 summary.simulationRpcLatency = distribution(simulationRpcLatencies);
 summary.uniqueRelevantTransactions = uniqueRelevantTransactions;
 summary.canonicalTransitions = canonicalTransitions;
+summary.rpcRequests = {
+  pendingReceipt: pendingReceiptRpc.snapshot(),
+  pendingBlock: pendingBlockRpc.snapshot(),
+  simulation: simulationRpc.snapshot(),
+  canonical: canonicalRpcCounts,
+};
 summary.outputFileConfigured = Boolean(outputFile);
 await writeSample({ kind: "summary", ...summary });
-console.log(json(summary));
+await new Promise((resolve, reject) => {
+  process.stdout.write(`${json(summary)}\n`, (error) =>
+    error ? reject(error) : resolve(),
+  );
+});
+// Native WebSocket/fetch implementations may retain idle handles after close.
+// All artifacts are durable at this point, so the bounded CLI can exit cleanly.
+process.exit(0);

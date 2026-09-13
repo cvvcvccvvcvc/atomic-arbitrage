@@ -159,4 +159,18 @@ describe("ICHI Vault replica service", function () {
     });
     expect(replica.status().blockNumber).to.equal(100);
   });
+
+  it("commits an observed block without reading it again", async function () {
+    const { replica, calls } = harness();
+    await replica.bootstrap(100);
+
+    const result = await replica.commitBlock({
+      block: block(101, "0x101", "0x100"),
+      logs: [],
+    });
+
+    expect(result).to.include({ mode: "commitBlock", blockNumber: 101 });
+    expect(replica.status()).to.include({ blockNumber: 101, blockHash: "0x101" });
+    expect(calls.updates).to.deep.equal([]);
+  });
 });

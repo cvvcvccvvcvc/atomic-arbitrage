@@ -3,11 +3,12 @@ function requireReplica(replica, label) {
     !replica ||
     typeof replica.bootstrap !== "function" ||
     typeof replica.syncTo !== "function" ||
+    typeof replica.commitBlock !== "function" ||
     typeof replica.readView !== "function" ||
     typeof replica.projectBlock !== "function"
   ) {
     throw new TypeError(
-      `${label} must implement bootstrap, syncTo, readView, and projectBlock`,
+      `${label} must implement bootstrap, syncTo, commitBlock, readView, and projectBlock`,
     );
   }
   return replica;
@@ -114,6 +115,10 @@ export class IchiExitMarketReplicaSet {
     return this.#enqueue(() => this.#update(blockTag, "syncTo"));
   }
 
+  commitBlock({ block, logs }) {
+    return this.#enqueue(() => this.#commitBlock({ block, logs }));
+  }
+
   status() {
     if (!this.#generation) return Object.freeze({ ready: false });
     return Object.freeze({
@@ -207,6 +212,47 @@ export class IchiExitMarketReplicaSet {
     });
     return Object.freeze({
       mode: operation,
+      blockNumber: target.number,
+      blockHash: target.hash,
+    });
+  }
+
+  async #commitBlock({ block, logs }) {
+    if (!this.#generation) {
+      throw new Error("ICHI exit-market replicas are not initialized");
+    }
+    if (!Array.isArray(logs)) throw new TypeError("logs must be an array");
+    const target = requireBlock(block, "committed block identity");
+    if (
+      target.number !== this.#generation.blockNumber + 1 ||
+      typeof block.parentHash !== "string" ||
+      block.parentHash.toLowerCase() !== this.#generation.blockHash.toLowerCase()
+    ) {
+      throw new Error("committed block does not extend the published market");
+    }
+    const results = await Promise.allSettled([
+      this.#vaultReplica.commitBlock({ block, logs }),
+      this.#exitPoolsReplica.commitBlock({ block, logs }),
+    ]);
+    if (results.some((result) => result.status === "rejected")) {
+      throw new Error(
+        `failed to commit coherent market replicas: ${failedUpdateMessage(results)}`,
+      );
+    }
+    const vaultView = this.#vaultReplica.readView();
+    const exitPoolsView = this.#exitPoolsReplica.readView();
+    if (!sameBlock(vaultView, target) || !sameBlock(exitPoolsView, target)) {
+      throw new Error("committed market replicas have mismatched block identities");
+    }
+    assertCompatiblePair(vaultView, exitPoolsView);
+    this.#generation = Object.freeze({
+      blockNumber: target.number,
+      blockHash: target.hash,
+      vaultView,
+      exitPoolsView,
+    });
+    return Object.freeze({
+      mode: "commitBlock",
       blockNumber: target.number,
       blockHash: target.hash,
     });

@@ -152,6 +152,22 @@ export class IchiVaultReplica {
     return publicReadView(projected, this.#quote);
   }
 
+  commitBlock({ block, logs }) {
+    return this.#enqueue(() => {
+      if (!this.#snapshot) throw new Error("ICHI Vault replica is not initialized");
+      const committed = this.#applyBlock(
+        this.#snapshot,
+        projectedUpdate(this.#snapshot, block, logs),
+      );
+      this.#snapshot = committed;
+      return Object.freeze({
+        mode: "commitBlock",
+        blockNumber: committed.blockNumber,
+        blockHash: committed.blockHash,
+      });
+    });
+  }
+
   #enqueue(operation) {
     const result = this.#operationQueue.then(operation, operation);
     this.#operationQueue = result.catch(() => undefined);

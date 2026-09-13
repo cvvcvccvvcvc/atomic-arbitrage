@@ -335,30 +335,58 @@ polling используется для функционального smoke, а
 path. Base объявил будущую замену Flashblocks каноническими 200-ms блоками в
 Denim; источник сигналов поэтому является сменным и не меняет planner.^6
 
-Текущий Alchemy endpoint даёт `newFlashblocks` и одну фильтрованную `pendingLogs`
-подписку на все релевантные contracts. Socket callback только фиксирует marker:
-симуляция не должна блокировать получение следующего события. Пока предыдущая
-оценка идёт, ожидающий marker заменяется более свежим, чтобы не исполнять очередь
-заведомо устаревших states.
+Production-shaped shadow не принимает глобальные `newFlashblocks` и
+`newFlashblockTransactions` по умолчанию. Signal WSS держит три `pendingLogs`
+фильтра: все события Vault/Hydrex/plugin и текущего исполнимого Pancake route,
+а также только WETH/USDC `Transfer`, где Vault является отправителем или
+получателем. Aerodrome state остаётся частью E3 routing-модели, но его поток не
+будит single-Pancake E4 planner. Socket callback лишь ставит marker в очередь и
+никогда не ждёт RPC. Canonical `newHeads` может идти через отдельный WSS.
 
-В full-transaction shadow canonical sync и evaluation выполняются двумя
-отдельными latest-only runners вне socket callback. Локальный planner запускается
-один раз на новое сочетание высоты и market revision, поэтому рост общего числа
-транзакций блока сам по себе не создаёт очередь exact simulations.
+Первый marker транзакции запускает параллельно два чтения через независимые
+pending RPC-роли:
+полный `eth_getTransactionReceipt(txHash)` и
+`eth_getBlockByNumber("pending", false)`. Receipt даёт настоящую атомарную
+границу всех событий транзакции, а block подтверждает её индекс и canonical
+parent. Локальная модель применяет только релевантные receipt logs, но одним
+пакетом. Повторные logs той же транзакции дедуплицируются. Смена transaction
+prefix, gap или reconnect инвалидирует pending view; после подключения остаток
+уже начатого блока намеренно пропускается. Если параллельный block-read отстал от
+receipt, повторяется только он; уже перешедший вперёд block означает stale signal.
+
+Последовательный `newHeads` commit'ит canonical block в replica локально и
+сбрасывает завершённый pending view. Узкие canonical logs читаются при старте,
+после stale/gap и периодически; полный reload нужен только при разрыве цепочки или
+невозможности применить block. Поэтому обычный двухсекундный блок не перечитывает
+Vault и DEX storage. Local planner выполняется на каждом новом market revision.
+Exact simulation выполняется для каждого положительного кандидата и, для
+контроля false negatives, не чаще одного раза за настроенный интервал.
 
 Transport wrapper после разрыва публикует один gap, повторяет подписки с
 ограниченным exponential backoff и назначает новому соединению следующий epoch.
 Ошибка consumer callback или исчерпание восьми повторов останавливает run.
 Pending replica после gap не используется до восстановления canonical parent.
 
-Для точной pending-проекции source заменяет `pendingLogs` на
-`newFlashblockTransactions(true)`. Все релевантные logs одной транзакции
-передаются одним событием. Каждая транзакция, включая failed и нерелевантную,
-также даёт компактный marker: только так overlay доказывает, что увидел все
-индексы до `transactionCount`. После запуска или reconnect он пропускает
-остаток текущего блока и начинает публиковать view со следующей полной границы.
-Режим opt-in из-за входящего full-chain трафика; обычный shadow сохраняет
-фильтрованную подписку.
+Диагностическая точная pending-проекция заменяет фильтрованные receipts на
+`newFlashblocks` и `newFlashblockTransactions(true)`. Она доказывает каждый
+transaction index и остаётся эталоном для периодического сравнения. Режим
+включается только через `SHADOW_FULL_TRANSACTIONS=1`: измеренный глобальный поток
+слишком дорог по трафику и provider CU для постоянной работы одного Vault.
+
+Шесть URL являются конфигурационными ролями, а не именами провайдеров:
+`BASE_SIGNAL_WSS_URL`, `BASE_CANONICAL_WSS_URL`,
+`BASE_PENDING_RECEIPT_RPC_URL`, `BASE_PENDING_BLOCK_RPC_URL`,
+`BASE_SIMULATION_RPC_URL` и `BASE_CANONICAL_RPC_URL`. Общий
+`BASE_PENDING_RPC_URL` остаётся fallback для двух pending HTTP-ролей. Так RUVDS
+может принимать маленький фильтрованный WSS, разнести receipt и большой pending
+block по доступным quota, а exact simulation отправлять узлу с
+`eth_simulateV1`. Межпровайдерный контекст проходит transaction/log/prefix/parent
+checks. Ошибка любой роли отбрасывает текущую возможность; автоматический
+failover потребует нового целого attempt с повторной проверкой state identity.
+
+Сравнение реальных endpoint'ов и рекомендуемые назначения записываются в
+[`rpc-provider-evidence.md`](rpc-provider-evidence.md); имена провайдеров не
+попадают в domain или planner.
 
 Wire format не считается частью domain-контракта. Base raw stream содержит
 `payload_id/index/base/diff`, а текущий provider возвращает накопленный block

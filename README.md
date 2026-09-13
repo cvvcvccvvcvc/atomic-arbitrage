@@ -19,9 +19,11 @@ executor до base unit. Read-only adapter загружает descriptor, balanc
 positions, Hydrex spot, raw oracle history и оба TWAP в одном block identity,
 проверяя также beacon implementation. Каноническая реплика применяет Hydrex
 swap и внешний Vault deposit локально; сложное событие, gap или reorg вызывают
-полный reload. Full-transaction pending watcher локально выбирает размер только
-при новом market revision и выполняет одну полную executor simulation выбранного
-calldata. Эта simulation остаётся обязательным разрешением на сделку.
+полный reload. Pending watcher по умолчанию получает только фильтрованные market
+logs, загружает полный receipt затронутой транзакции и локально выбирает размер
+только при новом market revision. Одна полная executor simulation выбранного
+calldata остаётся обязательным разрешением на сделку. Full-transaction поток
+сохранён как дорогой диагностический режим.
 Multi-venue контракт пока не реализован.
 Публичный deploy и движение реального капитала не разрешены. До canary нужны
 актуальный fork engine, shadow-наблюдение на Base Flashblocks, полный E5 review и
@@ -57,15 +59,35 @@ npm run collect:shadow
 наборов receipt logs задайте `SHADOW_FULL_TRANSACTIONS=1`; этот режим получает
 весь transaction stream и должен использоваться только как измеряемый shadow.
 
-`collect:shadow` связывает этот поток с exact Morpho evaluator. По умолчанию run
-длится 60 секунд, проверяет `$2k/$3k/$5k`, реагирует на уникальную релевантную
-транзакцию и раз в десять новых block numbers. Пока одна evaluation выполняется,
-в очереди хранится только самый свежий trigger. Для сохранения очищенного JSONL
-задайте новый путь в `SHADOW_OUTPUT_FILE`; существующий файл не перезаписывается.
-В full-transaction режиме локальная модель выбирает размер `$100–$5,000`, exact
-simulation запускается для положительного кандидата и периодически проверяет
-отрицательную классификацию. JSONL завершается строкой `kind=summary`. Run
-остаётся read-only.
+`collect:shadow` связывает дешёвый сигнал с локальной моделью и exact Morpho
+evaluator. По умолчанию он подписывается только на canonical `newHeads` и три
+адресно-тематических `pendingLogs` фильтра текущего исполнимого маршрута через
+Pancake. Aerodrome вернётся в hot path одновременно с поддерживающим его planner
+и executor; до этого его события не вызывают бесполезные RPC и симуляции. Для
+уникальной релевантной транзакции collector параллельно читает один полный
+preconfirmed receipt и pending block, применяет receipt атомарно и запускает
+локальный planner. Если первый block ещё отстаёт от receipt, повторяется только
+block-read; обычный путь дополнительной задержки не получает. Exact simulation
+обязательна для каждого положительного кандидата; отрицательная классификация
+проверяется не чаще одного раза в 300 секунд. Интервал задаётся
+`SHADOW_NEGATIVE_AUDIT_SECONDS`, значение `0` отключает audit.
+
+RPC-роли настраиваются независимо: `BASE_SIGNAL_WSS_URL` принимает только
+фильтрованный поток, `BASE_CANONICAL_WSS_URL` — дешёвые `newHeads`,
+`BASE_PENDING_RECEIPT_RPC_URL` и `BASE_PENDING_BLOCK_RPC_URL` параллельно читают
+две части pending-контекста, `BASE_SIMULATION_RPC_URL` выполняет exact pending
+simulation, а `BASE_CANONICAL_RPC_URL` обслуживает bootstrap и редкую сверку.
+`BASE_PENDING_RPC_URL` остаётся общим fallback для двух pending HTTP-ролей;
+дальше действуют старые `BASE_PRECONF_*`/`BASE_RPC_URL`. Максимум одновременных
+гидратаций задаёт `SHADOW_MAX_CONCURRENT_HYDRATIONS` (по умолчанию `2`), период
+canonical-сверки — `SHADOW_CANONICAL_AUDIT_BLOCKS` (по умолчанию `30`). Адреса и
+ключи в output не попадают. Hot-path timeout задаёт `SHADOW_RPC_TIMEOUT_MS`, а
+отдельный cold-start/audit timeout — `SHADOW_CANONICAL_RPC_TIMEOUT_MS` (по
+умолчанию 30 секунд). `SHADOW_FULL_TRANSACTIONS=1` включает прежний полный
+поток только для ограниченной диагностики. Для сохранения очищенного JSONL
+задайте новый путь в `SHADOW_OUTPUT_FILE`; существующий файл не
+перезаписывается. JSONL завершается строкой `kind=summary`, run остаётся
+read-only.
 
 ## Границы проектов
 
@@ -87,6 +109,8 @@ simulation запускается для положительного канди
   атомарность, архитектура и риски раскрытия стратегии.
 - [`docs/experiments.md`](docs/experiments.md) — последовательность fork, shadow и
   canary, измерения и критерии продолжения.
+- [`docs/rpc-provider-evidence.md`](docs/rpc-provider-evidence.md) — реальные
+  pending/canonical замеры провайдеров и назначение конфигурационных ролей.
 - [`docs/e2-fork-results.md`](docs/e2-fork-results.md) — точный fork PnL, gas,
   balance invariants, trace allowlist и незакрытые ограничения E2.
 - [`docs/e2b-morpho-fork-results.md`](docs/e2b-morpho-fork-results.md) — точное
@@ -123,6 +147,8 @@ simulation запускается для положительного канди
   — как overlay доказывает полноту каждого pending block.
 - [`docs/decisions/0013-local-pending-sizing-shadow.md`](docs/decisions/0013-local-pending-sizing-shadow.md)
   — как локальный размер соединён с одной exact simulation без блокировки WSS.
+- [`docs/decisions/0014-filtered-receipt-shadow.md`](docs/decisions/0014-filtered-receipt-shadow.md)
+  — как атомарность receipt сохраняется без глобального transaction stream.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.

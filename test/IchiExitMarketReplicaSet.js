@@ -57,6 +57,9 @@ function childReplica({ kind, failAt, wrongHashAt, calls, delayAt } = {}) {
     syncTo(blockNumber) {
       return update(blockNumber, "syncTo");
     },
+    commitBlock({ block: committedBlock }) {
+      return update(Number(committedBlock.number), "commitBlock");
+    },
     readView() {
       return viewFor(identity);
     },
@@ -178,6 +181,33 @@ describe("ICHI exit-market replica set", function () {
       amount: 4n,
     });
     expect(replica.status().blockNumber).to.equal(100);
+  });
+
+  it("commits one observed block through both child replicas", async function () {
+    const { replica, calls, reads } = harness();
+    await replica.bootstrap(100);
+
+    const result = await replica.commitBlock({
+      block: {
+        number: 101,
+        hash: "0x101",
+        parentHash: "0x100",
+        timestamp: 1_101,
+      },
+      logs: [],
+    });
+
+    expect(result).to.deep.equal({
+      mode: "commitBlock",
+      blockNumber: 101,
+      blockHash: "0x101",
+    });
+    expect(replica.status().blockNumber).to.equal(101);
+    expect(calls.slice(-2).map(({ method }) => method)).to.deep.equal([
+      "commitBlock",
+      "commitBlock",
+    ]);
+    expect(reads).to.deep.equal([100]);
   });
 
   it("serializes concurrent updates", async function () {

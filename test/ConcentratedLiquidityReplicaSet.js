@@ -198,4 +198,18 @@ describe("concentrated-liquidity replica set", function () {
     );
     expect(replicas.status().blockNumber).to.equal(100);
   });
+
+  it("commits an observed block without reading either pool again", async function () {
+    const { replicas, calls } = harness();
+    await replicas.bootstrap(100);
+
+    const result = await replicas.commitBlock({
+      block: block(101, "0x101", "0x100"),
+      logs: [],
+    });
+
+    expect(result).to.include({ mode: "commitBlock", blockNumber: 101 });
+    expect(replicas.status()).to.include({ blockNumber: 101, blockHash: "0x101" });
+    expect(calls.updates).to.deep.equal([]);
+  });
 });

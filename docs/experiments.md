@@ -20,7 +20,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E2 | Проходит ли полный атомарный цикл на историческом Base state? | Функционально подтверждён, gate открыт | [`e2-fork-results.md`](e2-fork-results.md) |
 | E2b | Окупает ли бесплатный Morpho flash loan свою сложность? | Функционально подтверждён; production gate закрыт | [`e2b-morpho-fork-results.md`](e2b-morpho-fork-results.md) |
 | E3 | Когда split Pancake/Aerodrome/Hydrex улучшает single-Pancake? | Локальная модель подтверждена; market gate открыт | [`e3-local-routing-results.md`](e3-local-routing-results.md) |
-| E4 | Укладываются ли detect/simulate/submit в доступное preconfirmation window? | Функциональный pending probe подтверждён; latency/economics gate открыт | [`e4-pending-probe-results.md`](e4-pending-probe-results.md) |
+| E4 | Укладываются ли detect/simulate/submit в доступное preconfirmation window? | Дешёвый filtered-receipt collector реализован; длительный latency/economics gate открыт | [`e4-pending-probe-results.md`](e4-pending-probe-results.md) |
 | E4d | Можно ли выбирать deposit локально и оставить одну exact simulation? | Collector integration подтверждена; длительный market gate открыт | [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md) |
 | E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
@@ -158,27 +158,54 @@ simulation нет дополнительного fee RPC round.
 Результат короткого smoke и его ограничения зафиксированы в
 [`e4-pending-probe-results.md`](e4-pending-probe-results.md).
 
-WSS signal adapter подписывается на `newFlashblocks` и одну `pendingLogs` с
-массивом адресов Vault/Hydrex/Pancake/Aerodrome. В callback запрещена тяжёлая
-работа: он только передаёт state marker планировщику. Bounded reconnect уже
-переподписывается после outage, выдаёт gap/connection epoch и останавливает run
-после восьми неудачных повторов.
+Дефолтный collector подписывается только на canonical `newHeads` и узкие
+`pendingLogs` исполнимого single-Pancake route. Aerodrome не запускает E4, пока
+не войдёт в planner и executor. Для первого события уникальной транзакции
+collector параллельно читает полный preconfirmed receipt и pending header,
+проверяет transaction index/prefix и передаёт весь релевантный receipt локальной
+модели одной атомарной операцией. Receipt и block имеют отдельные URL-роли;
+отставший block получает один условный retry. Canonical state продвигается
+локальным block commit, а узкие logs сверяются при старте, после stale/gap и раз
+в настроенное число блоков. Bounded reconnect выдаёт gap/connection epoch и
+останавливает run после восьми неудачных повторов.
 
 Sequence tracker уже нормализует официальный raw diff и фактический accumulated
 block format провайдера, проверяет index/transaction prefix и выдаёт gap event.
-Opt-in full-transaction stream выдаёт один атомарный набор релевантных logs и
-marker каждого transaction index. Pending overlay ждёт полную границу после
-подписки/reconnect, проверяет все индексы до `transactionCount` и проецирует
-накопленные receipts от canonical parent без RPC. 12-секундный live smoke
+Opt-in full-transaction stream остаётся контрольным режимом: он выдаёт один
+атомарный набор релевантных logs и marker каждого transaction index. Pending
+overlay ждёт полную границу после подписки/reconnect, проверяет все индексы до
+`transactionCount` и проецирует накопленные receipts от canonical parent без
+RPC. 12-секундный live smoke
 получил 55 полных headers; задержка доказательства полноты была p50 `0.079 ms`,
 p95 `0.200 ms`, max `11.969 ms`, без gap. Архитектура учитывает будущий Denim:
 transport сменится на canonical `newHeads/logs`, когда Base назначит активацию.
 
-Первый event-driven smoke использует latest-only runner: текущая exact evaluation
-не прерывается, но из всех пришедших за это время signals сохраняется только
-последний. Это ограничивает очередь одним элементом и измеряет
-`signal_to_evaluation_start` для реально обработанных states. Машинные результаты
-пишутся только в новый JSONL artifact; URL и ключи в записи не попадают.
+Оба режима используют latest-only runner: текущая exact evaluation не
+прерывается, но из всех пришедших за это время views сохраняется только последний.
+Exact simulation обязательна для положительного локального кандидата.
+Отрицательная классификация проверяется на свежем view не чаще одного раза в
+`SHADOW_NEGATIVE_AUDIT_SECONDS` (по умолчанию 300 секунд), поэтому её стоимость
+ограничена временем, а не активностью пула. Машинные результаты пишутся только в
+новый JSONL artifact; URL и ключи в записи не попадают.
+
+Минутный локальный smoke с Ankr на pending HTTP-ролях после условного block retry
+дал 32 receipt и 36 block reads без RPC errors; hydration p50 `262 ms`, три
+перешедших block были отброшены. Отдельный адресный probe показал 6 Aerodrome и 3
+Pancake signal logs в одном 20-секундном окне: до multi-route executor первые
+являются чистым расходом. Полная матрица провайдеров и ограничения короткой
+выборки находятся в [`rpc-provider-evidence.md`](rpc-provider-evidence.md).
+
+Минутный RUVDS smoke с dRPC `newHeads`, Ankr pending HTTP и server-proven
+preconfirmation signal/simulation завершился самостоятельно, без errors и gaps.
+Он получил 30 heads, 11 pending logs и потратил 10 receipt плюс 11 block reads;
+hydration p50 составил `255 ms`, planner p50 `3.2 ms`, signal-to-evaluation p50
+`318 ms`. Это выбранный профиль следующего 72-часового read-only run.
+
+Следующий E4 run должен сравнить за одинаковое окно filtered-receipt и полный
+контрольный режим: число уникальных market transactions, совпадение model
+fingerprint/classification, hydration latency, полученные байты и provider CU.
+Filtered режим допустим дальше только при отсутствии пропущенных market
+revisions и при существенно меньшей стоимости.
 
 ### Метрики
 
