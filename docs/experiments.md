@@ -307,6 +307,25 @@ calldata с актуальным L2 gas и Base L1 data fee.
 добавочную стоимость второго направления. Он read-only и не содержит пути
 отправки транзакции.
 
+## E4f: WETH → USDC как следующий profit-first рынок
+
+После cbBTC/WETH выбран Base Vault `0x07e7…89ad`. В address-valued screen он был
+четвёртым по TVL (около `$101k`), но первые два ещё не реализованных кандидата
+хуже исполнимы: USDC→HYDX ограничен примерно `$4.6k` внешней ликвидности, а
+MCADE→WETH сочетает примерно `$3.5k` выхода с отсутствием прямого Morpho MCADE
+principal. WETH→USDC имеет до `4,000 WETH` разрешённого депозита, большой Morpho
+WETH balance и глубокие прямые выходы.
+
+Descriptor сравнивает Pancake V3 1 bp, Aerodrome Slipstream 0.8 bp и Uniswap V3
+30 bp на одном coherent block. Высокая fee Uniswap не исключает его: большая
+active liquidity может выиграть на крупном paired-USDC объёме. Optimizer ищет
+размер отдельно для каждого exit curve и выбирает максимальный net result.
+
+Fork на блоке `51,130,466` подтвердил реальный token0-only
+`deposit → withdraw`; Pancake USDC→WETH output совпал с on-chain quoter. Перед
+длительным запуском нужен server smoke общего Base portfolio. Начальная стоимость
+`0.00005 WETH` является conservative shadow estimate, а не production gas proof.
+
 ## E5: безопасность
 
 До canary нужны:

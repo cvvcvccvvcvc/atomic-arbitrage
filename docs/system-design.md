@@ -34,6 +34,13 @@ funding и границы размера. Domain-модель и collector не 
 для конкретного Vault. В одном процессе разрешены только рынки одной сети;
 разные сети запускаются отдельными процессами с тем же кодом.
 
+Следующий Base descriptor — WETH-deposit Vault `0x07e7…89ad` той же Hydrex
+WETH/USDC пары. Paired USDC сравнивается одновременно через Pancake 1 bp,
+Aerodrome 0.8 bp и Uniswap 30 bp; каждый pool получает собственный оптимальный
+размер, после чего выбирается максимальный net result. Morpho предоставляет WETH
+principal без protocol premium. Этот canonical shadow не заменяет отдельный
+pending/exact USDC-deposit эксперимент и не разрешает исполнение.
+
 | Компонент | Адрес / параметр на 11.09.2026 |
 |---|---|
 | ICHI Vault | `0x0C9be6dF4e114D5Cb04Cbb934172Be1FcC5526c6` |
