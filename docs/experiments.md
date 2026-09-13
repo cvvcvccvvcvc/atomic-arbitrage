@@ -402,6 +402,15 @@ principal без premium. Live exact local screen выбрал Pancake 1 bp ок
 но достаточно для shadow: полный gas и exact calldata simulation должны
 отфильтровать ложную прибыль перед любым будущим submit.
 
+Пятирынковый локальный smoke обработал 16 блоков с `0` gaps/errors/reloads;
+USDC→WETH был положительным в 5 состояниях, с net до `0.272968 USDC`, а общий
+evaluation p95 остался в диапазоне `23–28 ms`. Selectel smoke на Ankr HTTP
+обработал 48 блоков с `0` RPC failures/gaps/errors, bootstrap `7.27 s` и p95
+около `56–60 ms`. Затем запущен 72-часовой read-only portfolio
+`20260913T210052Z-base-profit-portfolio5-72h-fbcd566`; прежний четырёхрыночный
+процесс остановлен. На первой минуте long-run один head gap был обнаружен и
+полностью восстановлен до продолжения оценок.
+
 ## E5: безопасность
 
 До canary нужны:
