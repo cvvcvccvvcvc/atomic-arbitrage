@@ -310,7 +310,7 @@ const sharedPoolSnapshotLoader = createSharedSnapshotLoader({
   maximumConcurrency: positiveInteger(
     "SHADOW_BOOTSTRAP_POOL_CONCURRENCY",
     process.env.SHADOW_BOOTSTRAP_POOL_CONCURRENCY,
-    3,
+    2,
   ),
   cacheKey: ({
     poolAddress,

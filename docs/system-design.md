@@ -51,8 +51,10 @@ Collector перечитывает одним Multicall все dynamic pools, в
 исследовательский EOA без ключа.
 
 Одинаковые exit pool snapshots для нескольких направлений разделяют in-flight
-загрузку по ключу `pool/block/origin/window`. Не более трёх уникальных pools
-загружаются одновременно, чтобы bootstrap не создавал burst и provider timeout.
+загрузку по ключу `pool/block/origin/window`. Не более двух уникальных pools
+загружаются одновременно по умолчанию, чтобы bootstrap не создавал burst и
+provider timeout; предел можно изменить через
+`SHADOW_BOOTSTRAP_POOL_CONCURRENCY`.
 После bootstrap каждая replica развивается локально и не делит изменяемое
 состояние. Ошибка одного exit quote помечает только этот route; остальные
 исполнимые routes продолжают shadow, а ошибка и последующее восстановление
