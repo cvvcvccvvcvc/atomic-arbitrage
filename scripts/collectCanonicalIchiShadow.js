@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   Contract,
   FetchRequest,
+  getAddress,
   Interface,
   JsonRpcProvider,
   id,
@@ -21,10 +22,13 @@ import { IchiVaultReplica } from "../src/app/services/ichiVaultReplica.js";
 import { planLocalIchiExitCandidate } from "../src/app/services/planLocalIchiPancakeCandidate.js";
 import { canonicalShadowMarket } from "../src/config/markets/index.js";
 import { readMulticall3 } from "../src/adapters/evm/readMulticall3.js";
+import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
+import { createSharedSnapshotLoader } from "../src/app/services/sharedSnapshotLoader.js";
 
 const AAVE_POOL_ABI = ["function FLASHLOAN_PREMIUM_TOTAL() view returns(uint128)"];
 const POOL_FEE_INTERFACE = new Interface(["function fee() view returns(uint24)"]);
 const TRANSFER_TOPIC = id("Transfer(address,address,uint256)");
+const DEFAULT_QUOTE_ORIGIN = "0x1000000000000000000000000000000000000001";
 
 function positiveInteger(name, raw, fallback) {
   const value = raw === undefined ? fallback : Number(raw);
@@ -190,10 +194,29 @@ function logFiltersFor(specs) {
   return [{ address: [...core] }, ...filters];
 }
 
-function marketRuntime(spec, provider, premiumBps, configuredFixedCost) {
-  const pools = exitPools(spec);
-  const vaultReplica = new IchiVaultReplica({ provider, vaultSpec: spec.vaultSpec });
-  const exitPoolsReplica = new ConcentratedLiquidityReplicaSet({ provider, pools });
+function marketRuntime(
+  spec,
+  provider,
+  premiumBps,
+  configuredFixedCost,
+  sharedPoolSnapshotLoader,
+  quoteOrigin,
+) {
+  const pools = exitPools(spec).map((pool) =>
+    Object.freeze({ ...pool, ...(quoteOrigin ? { quoteOrigin } : {}) }),
+  );
+  const vaultReplica = new IchiVaultReplica({
+    provider,
+    vaultSpec: Object.freeze({
+      ...spec.vaultSpec,
+      ...(quoteOrigin ? { quoteOrigin } : {}),
+    }),
+  });
+  const exitPoolsReplica = new ConcentratedLiquidityReplicaSet({
+    provider,
+    pools,
+    loadSnapshot: sharedPoolSnapshotLoader,
+  });
   const market = new IchiExitMarketReplicaSet({
     provider,
     vaultReplica,
@@ -214,6 +237,7 @@ function marketRuntime(spec, provider, premiumBps, configuredFixedCost) {
     matchesLog,
     premiumBps,
     fixedCost: configuredFixedCost,
+    routeErrors: new Map(),
     stats: {
       marketId: spec.id,
       market: spec.name,
@@ -225,6 +249,9 @@ function marketRuntime(spec, provider, premiumBps, configuredFixedCost) {
       reloads: 0,
       lastBlock: null,
       lastError: null,
+      routeQuoteFailures: 0,
+      activeRouteErrors: 0,
+      lastRouteError: null,
     },
   };
 }
@@ -275,6 +302,33 @@ const provider = new JsonRpcProvider(request, chainId, {
   staticNetwork: true,
   batchMaxCount: 1,
 });
+const quoteOrigin = getAddress(
+  process.env.SHADOW_QUOTE_ORIGIN ?? DEFAULT_QUOTE_ORIGIN,
+);
+const sharedPoolSnapshotLoader = createSharedSnapshotLoader({
+  loadSnapshot: loadConcentratedLiquiditySnapshot,
+  maximumConcurrency: positiveInteger(
+    "SHADOW_BOOTSTRAP_POOL_CONCURRENCY",
+    process.env.SHADOW_BOOTSTRAP_POOL_CONCURRENCY,
+    3,
+  ),
+  cacheKey: ({
+    poolAddress,
+    protocol,
+    blockTag,
+    quoteOrigin: origin,
+    wordRadius,
+    multicallAddress,
+  }) =>
+    [
+      getAddress(poolAddress).toLowerCase(),
+      protocol,
+      String(blockTag),
+      origin ? getAddress(origin).toLowerCase() : "",
+      String(wordRadius),
+      multicallAddress ?? "",
+    ].join(":"),
+});
 const rpc = { total: 0, failed: 0, byMethod: {} };
 const send = provider.send.bind(provider);
 provider.send = async (method, params) => {
@@ -292,7 +346,14 @@ const premiums = await Promise.all(
   specs.map((spec) => fundingCostBps(spec, provider)),
 );
 const markets = specs.map((spec, index) =>
-  marketRuntime(spec, provider, premiums[index], fixedCost(spec, specs.length)),
+  marketRuntime(
+    spec,
+    provider,
+    premiums[index],
+    fixedCost(spec, specs.length),
+    sharedPoolSnapshotLoader,
+    quoteOrigin,
+  ),
 );
 const maximumDepositOverride = process.env.SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS;
 const dynamicFeeRefreshBlocks = positiveInteger(
@@ -303,7 +364,7 @@ const dynamicFeeRefreshBlocks = positiveInteger(
 const dynamicFeeEventRefreshBlocks = positiveInteger(
   "SHADOW_DYNAMIC_FEE_EVENT_REFRESH_BLOCKS",
   process.env.SHADOW_DYNAMIC_FEE_EVENT_REFRESH_BLOCKS,
-  15,
+  1,
 );
 const dynamicPools = new Map();
 for (const runtime of markets) {
@@ -379,7 +440,7 @@ async function evaluate(runtime, block, logCount) {
     maximumDepositOverride,
     runtime.spec.sizing.maximumDeposit,
   );
-  const routePlans = await Promise.all(
+  const routeResults = await Promise.allSettled(
     runtime.pools.map(async (pool) => ({
       poolId: pool.id,
       plan: await planLocalIchiExitCandidate({
@@ -396,6 +457,44 @@ async function evaluate(runtime, block, logCount) {
       }),
     })),
   );
+  const routePlans = [];
+  const routeErrors = [];
+  for (let index = 0; index < routeResults.length; index += 1) {
+    const pool = runtime.pools[index];
+    const result = routeResults[index];
+    if (result.status === "fulfilled") {
+      routePlans.push(result.value);
+      if (runtime.routeErrors.delete(pool.id)) {
+        await writeLine(errors, {
+          observedAt: new Date().toISOString(),
+          kind: "route-quote-recovered",
+          marketId: runtime.spec.id,
+          poolId: pool.id,
+          blockNumber: block.number,
+        });
+      }
+      continue;
+    }
+    const message = safeErrorMessage(result.reason);
+    runtime.stats.routeQuoteFailures += 1;
+    runtime.stats.lastRouteError = message;
+    routeErrors.push({ poolId: pool.id, error: message });
+    if (runtime.routeErrors.get(pool.id) !== message) {
+      runtime.routeErrors.set(pool.id, message);
+      await writeLine(errors, {
+        observedAt: new Date().toISOString(),
+        kind: "route-quote-failed",
+        marketId: runtime.spec.id,
+        poolId: pool.id,
+        blockNumber: block.number,
+        error: message,
+      });
+    }
+  }
+  runtime.stats.activeRouteErrors = runtime.routeErrors.size;
+  if (routePlans.length === 0) {
+    throw new Error(`all exit routes failed for market ${runtime.spec.id}`);
+  }
   routePlans.sort((left, right) => {
     const difference =
       right.plan.localNetProfitBaseUnits - left.plan.localNetProfitBaseUnits;
@@ -438,6 +537,7 @@ async function evaluate(runtime, block, logCount) {
       estimatedNetProfitBaseUnits: plan.localNetProfitBaseUnits,
       locallyProfitable: plan.locallyProfitable,
     })),
+    routeErrors,
   });
 }
 
@@ -467,6 +567,7 @@ async function readDynamicFees(block, logs) {
   const reads = await readMulticall3({
     provider,
     blockTag: block.number,
+    from: quoteOrigin,
     requests: due.map(([, { pool }]) => ({
       target: pool.poolAddress,
       interface: POOL_FEE_INTERFACE,
@@ -531,11 +632,24 @@ async function applyMarketBlock(
 
 async function applyBlock(event, eventGeneration) {
   const feesByAddress = await readDynamicFees(event.block, event.logs);
-  await Promise.all(
+  const results = await Promise.allSettled(
     markets.map((runtime) =>
       applyMarketBlock(runtime, event, eventGeneration, feesByAddress),
     ),
   );
+  const failures = results
+    .map((result, index) => ({ result, marketId: markets[index].spec.id }))
+    .filter(({ result }) => result.status === "rejected");
+  if (failures.length > 0) {
+    throw new Error(
+      failures
+        .map(
+          ({ result, marketId }) =>
+            `${marketId}: ${safeErrorMessage(result.reason)}`,
+        )
+        .join("; "),
+    );
+  }
   stats.blocks += 1;
   stats.lastBlock = event.block.number;
 }

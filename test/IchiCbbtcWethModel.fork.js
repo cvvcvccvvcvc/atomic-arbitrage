@@ -29,6 +29,10 @@ const PANCAKE_QUOTER = "0xb048bbc1ee6b733fffcfb9e9cef7375518e25997";
 const PANCAKE_QUOTER_ABI = [
   "function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96)) returns(uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
 ];
+const AERODROME_ROUTER = "0x698cb2b6dd822994581fea6ea4fc755d1363a92f";
+const AERODROME_ROUTER_ABI = [
+  "function exactInputSingle((address tokenIn, address tokenOut, int24 tickSpacing, address recipient, uint256 deadline, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96)) payable returns(uint256 amountOut)",
+];
 
 function parsedEvent(contract, receipt, eventName) {
   return receipt.logs
@@ -182,6 +186,55 @@ describe("Base cbBTC/WETH bidirectional ICHI model on fork", function () {
       });
       expect(local.amountOut).to.equal(chain.amountOut);
       expect(local.sqrtPriceX96After).to.equal(chain.sqrtPriceX96After);
+    }
+  });
+
+  it("matches the selected low-fee Aerodrome route in both directions", async function () {
+    const state = await networkHelpers.loadFixture(fixture);
+    const spec = BASE_CBBTC_WETH_MARKET.exitPools.find(
+      ({ id }) => id === "aerodrome-low-fee",
+    );
+    const pool = await loadConcentratedLiquiditySnapshot({
+      provider: ethers.provider,
+      ...spec,
+      blockTag: state.token1Market.vaultSnapshot.blockNumber,
+      quoteOrigin: state.trader.address,
+    });
+    const router = new Contract(
+      AERODROME_ROUTER,
+      AERODROME_ROUTER_ABI,
+      state.trader,
+    );
+    await state.weth.approve(AERODROME_ROUTER, ethers.MaxUint256);
+    await state.cbbtc.approve(AERODROME_ROUTER, ethers.MaxUint256);
+    const latest = await ethers.provider.getBlock("latest");
+    const cases = [
+      {
+        tokenIn: BASE_CBBTC_WETH_MARKET.vaultSpec.token0Address,
+        tokenOut: BASE_CBBTC_WETH_MARKET.vaultSpec.token1Address,
+        amountIn: parseEther("1"),
+      },
+      {
+        tokenIn: BASE_CBBTC_WETH_MARKET.vaultSpec.token1Address,
+        tokenOut: BASE_CBBTC_WETH_MARKET.vaultSpec.token0Address,
+        amountIn: parseUnits("0.05", 8),
+      },
+    ];
+    for (const candidate of cases) {
+      const local = await quoteConcentratedLiquidityExactInput(
+        pool,
+        candidate.tokenIn,
+        candidate.amountIn,
+      );
+      const chain = await router.exactInputSingle.staticCall({
+        ...candidate,
+        tickSpacing: pool.tickSpacing,
+        recipient: state.trader.address,
+        deadline: latest.timestamp + 600,
+        amountOutMinimum: 0,
+        sqrtPriceLimitX96: 0,
+      });
+      expect(local.amountOut).to.equal(chain);
     }
   });
 });

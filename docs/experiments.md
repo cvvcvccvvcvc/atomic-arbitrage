@@ -304,11 +304,26 @@ cbBTC-deposit и `4.999 ms` для WETH-deposit.
 являются production gas proof. Перед submit требуется точная симуляция полного
 calldata с актуальным L2 gas и Base L1 data fee.
 
-Aerodrome fees обновляются одним batch-вызовом после market event не чаще раза
-в 15 блоков и контрольным batch раз в 60 блоков. Ускоренный 30-секундный smoke
-с порогами 2/5 блоков выполнил 5 batches для 9 pool reads, обработал 16 блоков и
-завершился с `0` gaps/reloads/errors. Default-пороги дают существенно меньший
-постоянный RPC расход; использованный fee записывается в каждое наблюдение.
+Aerodrome fees обновляются одним batch-вызовом в каждом блоке с событием
+dynamic pool и контрольным batch раз в 60 блоков. Ускоренный 30-секундный smoke
+с контрольным порогом 5 блоков выполнил 5 batches для 9 pool reads, обработал
+16 блоков и завершился с `0` gaps/reloads/errors. Использованный fee записывается
+в каждое наблюдение.
+
+Первый smoke с четырьмя cbBTC exits выявил два инфраструктурных ограничения и
+не был принят: повторная загрузка одних pools двумя Vault-направлениями вызвала
+30-секундный provider timeout, а недостаточное bitmap-окно тонкого WETH/USDC
+Aerodrome route достигло незагруженного слова. Общий bounded snapshot cache
+устранил повторные reads; нужный bitmap radius увеличен. Повторный live-smoke
+обработал 17 блоков с `0` route failures/gaps/reloads/errors, bootstrap занял
+`4.406 s`, всего было 43 HTTP requests. Все три рынка считались за p95 около
+`22 ms`.
+
+На этом коротком окне low-fee Aerodrome 0.85 bp выиграл все 17 cbBTC→WETH
+оценок: оптимум `0.0665 cbBTC`, gross около `208–209 sat`, conservative net
+`108–109 sat`. Это один непрерывный режим, а не 17 независимых возможностей.
+Fork сверка подтвердила точное совпадение локального Aerodrome output с router в
+обоих направлениях.
 
 72-часовой server shadow должен подтвердить стабильность общей подписки,
 распределение gross/net opportunities, оптимальный размер и фактическую

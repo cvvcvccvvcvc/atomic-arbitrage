@@ -20,10 +20,16 @@ source/plugin identity, exit pools, funding и границы sizing. Один c
 репликам. Рынки разных сетей запускаются отдельными процессами.
 
 Статические V3 fee остаются частью snapshot. Для pool с `feeMode = dynamic`
-collector выполняет один Multicall для всех требующих обновления pools после их
-событий с минимальным интервалом 15 блоков и контрольный раз в 60 блоков. Fee
-передаётся в coherent commit того же block и сохраняется в observation. Ошибка
-fee read закрывает block evaluation; stale fee не считается точной котировкой.
+collector выполняет один Multicall для всех затронутых pools после события и
+контрольный раз в 60 блоков. Fee передаётся в coherent commit того же block и
+сохраняется в observation. Ошибка fee read закрывает block evaluation; stale fee
+не считается точной котировкой.
+
+Идентичные snapshot loads нескольких рынков делят один Promise и ограничиваются
+тремя параллельными уникальными pool loads. После ответа каждый replica хранит
+своё дальнейшее immutable состояние. Failed load удаляется из cache и допускает
+повторную попытку. Route quote failures изолируются, записываются и не блокируют
+другой точный route того же рынка; отказ всех routes закрывает рынок.
 
 Локальный planner возвращает суммы в нейтральных `deposit token` и `paired token`
 полях. Старый token1 API остаётся адаптером совместимости. Любой descriptor
@@ -40,6 +46,6 @@ mismatch, неизвестный event, gap или reorg закрывает со
   процессов;
 - оценка нескольких рынков добавляет только локальные миллисекунды после блока;
 - dynamic fee требует ограниченного фонового RPC, но один batch обслуживает все
-  такие pools процесса;
+  затронутые pools процесса;
 - каждый новый descriptor всё равно требует fork parity и server smoke;
 - read-only multi-market shadow не расширяет production executor allowlist.

@@ -28,7 +28,7 @@ const EXIT_POOLS = Object.freeze([
     poolAddress: "0x7c7420dd105e2779316423ba3e973f434315efa9",
     protocol: "aerodrome-slipstream",
     feeMode: "dynamic",
-    wordRadius: 1,
+    wordRadius: 2,
   }),
   Object.freeze({
     id: "aerodrome-deep",
