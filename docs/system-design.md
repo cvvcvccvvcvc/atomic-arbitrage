@@ -41,6 +41,11 @@ Aerodrome 0.8 bp и Uniswap 30 bp; каждый pool получает собст
 principal без protocol premium. Этот canonical shadow не заменяет отдельный
 pending/exact USDC-deposit эксперимент и не разрешает исполнение.
 
+Четвёртый Base descriptor покрывает WETH→cbXRP Vault `0xb50e…b8fc` и глубокий
+Aerodrome Slipstream exit `0xb90f…03d6`. Он использует ту же общую Morpho WETH
+ликвидность, общий canonical stream, локальную V3 replica и динамическое чтение
+fee; отдельного процесса или ветки в planner для нового токена нет.
+
 Aerodrome `fee()` динамическая, поэтому её нельзя фиксировать на весь run.
 Collector перечитывает одним Multicall все dynamic pools, в которых был event в
 новом блоке, и делает контрольное чтение раз в 60 блоков. Это один HTTP request

@@ -361,6 +361,22 @@ Fork на блоке `51,130,466` подтвердил реальный token0-o
 длительным запуском нужен server smoke общего Base portfolio. Начальная стоимость
 `0.00005 WETH` является conservative shadow estimate, а не production gas proof.
 
+## E4g: WETH → cbXRP
+
+Следующий Base рынок выбран после live exact comparison с WETH→cbETH, а не
+только по TVL. На контрольном состоянии WETH→cbXRP имел оптимум около `8.581
+WETH` и conservative net около `0.000485 WETH`. WETH→cbETH дал около `0.000173
+WETH` даже при расширении поиска до `1000 WETH`. У cbXRP Vault доступен прямой
+Morpho WETH principal без premium; Vault разрешает только token0 WETH и держал
+около `12,909.7 cbXRP` paired inventory.
+
+Первый shadow route — Aerodrome Slipstream `0xb90f…03d6`: около `$0.83m`
+индексированной ликвидности и live fee `5 bps`. Fee module динамический, поэтому
+route участвует в общем event-driven fee refresh. Более мелкий Pancake 5 bps
+на live состоянии был отрицателен после conservative cost и пока исключён: его
+безопасное подключение требует route-specific sizing cap, чтобы глубокий route
+не ограничивался узким bitmap-окном мелкого пула.
+
 ## E5: безопасность
 
 До canary нужны:
