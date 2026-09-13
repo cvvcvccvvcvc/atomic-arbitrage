@@ -9,8 +9,8 @@ const block = (number, hash) => ({ number, hash });
 
 function childReplica({ kind, failAt, wrongHashAt, calls, delayAt } = {}) {
   let identity = null;
-  const update = async (blockNumber, method) => {
-    calls.push({ kind, method, blockNumber });
+  const update = async (blockNumber, method, details = {}) => {
+    calls.push({ kind, method, blockNumber, ...details });
     if (delayAt === blockNumber) await new Promise((resolve) => setTimeout(resolve, 10));
     if (failAt === blockNumber) throw new Error(`${kind} unavailable`);
     identity = {
@@ -57,8 +57,10 @@ function childReplica({ kind, failAt, wrongHashAt, calls, delayAt } = {}) {
     syncTo(blockNumber) {
       return update(blockNumber, "syncTo");
     },
-    commitBlock({ block: committedBlock }) {
-      return update(Number(committedBlock.number), "commitBlock");
+    commitBlock({ block: committedBlock, feePipsByPool }) {
+      return update(Number(committedBlock.number), "commitBlock", {
+        feePipsByPool,
+      });
     },
     readView() {
       return viewFor(identity);
@@ -208,6 +210,32 @@ describe("ICHI exit-market replica set", function () {
       "commitBlock",
     ]);
     expect(reads).to.deep.equal([100]);
+  });
+
+  it("forwards refreshed pool fees only to the exit-pool replica", async function () {
+    const { replica, calls } = harness();
+    await replica.bootstrap(100);
+    const fees = new Map([["aerodrome", 85]]);
+
+    await replica.commitBlock({
+      block: {
+        number: 101,
+        hash: "0x101",
+        parentHash: "0x100",
+        timestamp: 1_101,
+      },
+      logs: [],
+      feePipsByPool: fees,
+    });
+
+    expect(calls.slice(-2)).to.deep.include({
+      kind: "pools",
+      method: "commitBlock",
+      blockNumber: 101,
+      feePipsByPool: fees,
+    });
+    expect(calls.slice(-2).find(({ kind }) => kind === "vault").feePipsByPool)
+      .to.equal(undefined);
   });
 
   it("serializes concurrent updates", async function () {

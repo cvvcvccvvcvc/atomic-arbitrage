@@ -24,9 +24,9 @@ descriptor, канонический `newHeads/logs` transport и BSC-specific e
 разных ICHI Vault разрешают противоположные односторонние депозиты: cbBTC в
 `0x5586…f045` и WETH в `0xCf27…d779`. Это две независимые возможности: у них
 разные inventory, deposit limit и цена немедленного выхода. Общий source pool,
-Pancake exit pool и поток событий загружаются один раз. Один canonical collector
-может поэтому оценивать оба направления на каждом подтверждённом блоке без
-второго тяжёлого WebSocket-потока.
+Pancake, два Aerodrome и Uniswap exit pools и поток событий загружаются один
+раз. Один canonical collector может поэтому оценивать оба направления на каждом
+подтверждённом блоке без второго тяжёлого WebSocket-потока.
 
 Runtime получает список market descriptor через `SHADOW_MARKET_IDS`. Descriptor
 задаёт сеть, Vault orientation, токены, source, разрешённые exit pools, flash
@@ -40,6 +40,14 @@ Aerodrome 0.8 bp и Uniswap 30 bp; каждый pool получает собст
 размер, после чего выбирается максимальный net result. Morpho предоставляет WETH
 principal без protocol premium. Этот canonical shadow не заменяет отдельный
 pending/exact USDC-deposit эксперимент и не разрешает исполнение.
+
+Aerodrome `fee()` динамическая, поэтому её нельзя фиксировать на весь run.
+Collector перечитывает все просроченные dynamic fees одним Multicall после
+события соответствующего пула, но не чаще раза в 15 блоков, и делает контрольное
+чтение раз в 60 блоков. Это даёт ограниченную задержку shadow-оценки и тысячи,
+а не десятки тысяч дополнительных запросов в сутки. Каждая строка сохраняет
+фактически использованный `exitFeePips`; production всё равно требует свежую
+полную simulation точного calldata.
 
 | Компонент | Адрес / параметр на 11.09.2026 |
 |---|---|

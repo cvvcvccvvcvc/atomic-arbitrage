@@ -2,7 +2,14 @@ import { once } from "node:events";
 import { createWriteStream, mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { Contract, FetchRequest, JsonRpcProvider, id, zeroPadValue } from "ethers";
+import {
+  Contract,
+  FetchRequest,
+  Interface,
+  JsonRpcProvider,
+  id,
+  zeroPadValue,
+} from "ethers";
 
 import { createIchiMarketLogMatcher } from "../src/adapters/base/ichiMarketLogMatcher.js";
 import { CanonicalLogsWebSocketSource } from "../src/adapters/evm/canonicalLogsWebSocketSource.js";
@@ -13,8 +20,10 @@ import { IchiExitMarketReplicaSet } from "../src/app/services/ichiExitMarketRepl
 import { IchiVaultReplica } from "../src/app/services/ichiVaultReplica.js";
 import { planLocalIchiExitCandidate } from "../src/app/services/planLocalIchiPancakeCandidate.js";
 import { canonicalShadowMarket } from "../src/config/markets/index.js";
+import { readMulticall3 } from "../src/adapters/evm/readMulticall3.js";
 
 const AAVE_POOL_ABI = ["function FLASHLOAN_PREMIUM_TOTAL() view returns(uint128)"];
+const POOL_FEE_INTERFACE = new Interface(["function fee() view returns(uint24)"]);
 const TRANSFER_TOPIC = id("Transfer(address,address,uint256)");
 
 function positiveInteger(name, raw, fallback) {
@@ -286,6 +295,27 @@ const markets = specs.map((spec, index) =>
   marketRuntime(spec, provider, premiums[index], fixedCost(spec, specs.length)),
 );
 const maximumDepositOverride = process.env.SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS;
+const dynamicFeeRefreshBlocks = positiveInteger(
+  "SHADOW_DYNAMIC_FEE_REFRESH_BLOCKS",
+  process.env.SHADOW_DYNAMIC_FEE_REFRESH_BLOCKS,
+  60,
+);
+const dynamicFeeEventRefreshBlocks = positiveInteger(
+  "SHADOW_DYNAMIC_FEE_EVENT_REFRESH_BLOCKS",
+  process.env.SHADOW_DYNAMIC_FEE_EVENT_REFRESH_BLOCKS,
+  15,
+);
+const dynamicPools = new Map();
+for (const runtime of markets) {
+  for (const pool of runtime.pools.filter(({ feeMode }) => feeMode === "dynamic")) {
+    const key = pool.poolAddress.toLowerCase();
+    const existing = dynamicPools.get(key);
+    if (existing && existing.pool.protocol !== pool.protocol) {
+      throw new Error(`dynamic pool ${pool.poolAddress} has conflicting descriptors`);
+    }
+    if (!existing) dynamicPools.set(key, { pool, lastReadBlock: null });
+  }
+}
 
 let assembler = new CanonicalBlockAssembler();
 let generation = 0;
@@ -310,6 +340,8 @@ const stats = {
   wireBytes: 0,
   lastBlock: null,
   lastError: null,
+  dynamicFeeBatches: 0,
+  dynamicFeePoolReads: 0,
 };
 
 function statusSnapshot(kind) {
@@ -382,6 +414,7 @@ async function evaluate(runtime, block, logCount) {
     blockTimestamp: block.timestamp,
     marketLogCount: logCount,
     exitPoolId: selected.poolId,
+    exitFeePips: selected.plan.marketFingerprint.exitFeePips,
     candidateDepositBaseUnits: selected.plan.candidate.amount,
     candidateDeposit: selected.plan.candidate.display,
     depositTokenIndex: selected.plan.depositTokenIndex,
@@ -399,6 +432,7 @@ async function evaluate(runtime, block, logCount) {
     evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
     routeCandidates: routePlans.map(({ poolId, plan }) => ({
       poolId,
+      exitFeePips: plan.marketFingerprint.exitFeePips,
       candidateDepositBaseUnits: plan.candidate.amount,
       grossProfitBaseUnits: plan.localGrossProfitBaseUnits,
       estimatedNetProfitBaseUnits: plan.localNetProfitBaseUnits,
@@ -407,14 +441,70 @@ async function evaluate(runtime, block, logCount) {
   });
 }
 
-async function applyMarketBlock(runtime, event, eventGeneration) {
+function refreshedFeesFor(runtime, feesByAddress) {
+  const result = new Map();
+  for (const pool of runtime.pools) {
+    const fee = feesByAddress.get(pool.poolAddress.toLowerCase());
+    if (fee !== undefined) result.set(pool.id, fee);
+  }
+  return result.size === 0 ? null : result;
+}
+
+async function readDynamicFees(block, logs) {
+  if (dynamicPools.size === 0) return new Map();
+  const logAddresses = new Set(logs.map(({ address }) => address.toLowerCase()));
+  const due = [...dynamicPools.entries()].filter(([address, state]) => {
+    const distance =
+      state.lastReadBlock === null
+        ? dynamicFeeRefreshBlocks
+        : block.number - state.lastReadBlock;
+    return (
+      distance >= dynamicFeeRefreshBlocks ||
+      (logAddresses.has(address) && distance >= dynamicFeeEventRefreshBlocks)
+    );
+  });
+  if (due.length === 0) return new Map();
+  const reads = await readMulticall3({
+    provider,
+    blockTag: block.number,
+    requests: due.map(([, { pool }]) => ({
+      target: pool.poolAddress,
+      interface: POOL_FEE_INTERFACE,
+      functionName: "fee",
+    })),
+  });
+  const result = new Map();
+  for (let index = 0; index < due.length; index += 1) {
+    const [address, state] = due[index];
+    const fee = Number(reads[index][0]);
+    if (!Number.isInteger(fee) || fee < 0 || fee > 1_000_000) {
+      throw new Error(`dynamic pool ${state.pool.id} returned invalid fee ${fee}`);
+    }
+    state.lastReadBlock = block.number;
+    result.set(address, fee);
+  }
+  stats.dynamicFeeBatches += 1;
+  stats.dynamicFeePoolReads += due.length;
+  return result;
+}
+
+async function applyMarketBlock(
+  runtime,
+  event,
+  eventGeneration,
+  feesByAddress,
+) {
   if (eventGeneration !== generation) {
     stats.staleWork += 1;
     return;
   }
   const marketLogs = event.logs.filter(runtime.matchesLog);
   try {
-    await runtime.market.commitBlock({ block: event.block, logs: marketLogs });
+    await runtime.market.commitBlock({
+      block: event.block,
+      logs: marketLogs,
+      feePipsByPool: refreshedFeesFor(runtime, feesByAddress),
+    });
   } catch (error) {
     const message = safeErrorMessage(error);
     runtime.stats.reloads += 1;
@@ -440,8 +530,11 @@ async function applyMarketBlock(runtime, event, eventGeneration) {
 }
 
 async function applyBlock(event, eventGeneration) {
+  const feesByAddress = await readDynamicFees(event.block, event.logs);
   await Promise.all(
-    markets.map((runtime) => applyMarketBlock(runtime, event, eventGeneration)),
+    markets.map((runtime) =>
+      applyMarketBlock(runtime, event, eventGeneration, feesByAddress),
+    ),
   );
   stats.blocks += 1;
   stats.lastBlock = event.block.number;
@@ -460,6 +553,7 @@ async function bootstrapMarkets(blockTag) {
       throw new Error(`market ${spec.id} bootstrapped at a different block`);
     }
   }
+  for (const state of dynamicPools.values()) state.lastReadBlock = block.number;
   return block;
 }
 

@@ -15,13 +15,35 @@ const SOURCE = Object.freeze({
   expectedAuxTwapPeriod: 60,
 });
 
-const PANCAKE = Object.freeze({
-  id: "pancake-1bp",
-  poolAddress: "0xc211e1f853a898bd1302385ccde55f33a8c4b3f3",
-  routerAddress: "0x1b81D678ffb9C0263b24A97847620C99d213eB14",
-  protocol: "pancake-v3",
-  wordRadius: 1,
-});
+const EXIT_POOLS = Object.freeze([
+  Object.freeze({
+    id: "pancake-1bp",
+    poolAddress: "0xc211e1f853a898bd1302385ccde55f33a8c4b3f3",
+    routerAddress: "0x1b81D678ffb9C0263b24A97847620C99d213eB14",
+    protocol: "pancake-v3",
+    wordRadius: 1,
+  }),
+  Object.freeze({
+    id: "aerodrome-low-fee",
+    poolAddress: "0x7c7420dd105e2779316423ba3e973f434315efa9",
+    protocol: "aerodrome-slipstream",
+    feeMode: "dynamic",
+    wordRadius: 1,
+  }),
+  Object.freeze({
+    id: "aerodrome-deep",
+    poolAddress: "0x42d4a22cad0f5a49681a5715ce994af73a43b76b",
+    protocol: "aerodrome-slipstream",
+    feeMode: "dynamic",
+    wordRadius: 1,
+  }),
+  Object.freeze({
+    id: "uniswap-5bp",
+    poolAddress: "0x7aea2e8a3843516afa07293a10ac8e49906dabd1",
+    protocol: "uniswap-v3",
+    wordRadius: 1,
+  }),
+]);
 
 const BASE = Object.freeze({
   chainId: 8453,
@@ -29,7 +51,7 @@ const BASE = Object.freeze({
     rpc: Object.freeze(["BASE_CANONICAL_RPC_URL", "BASE_RPC_URL"]),
     wss: Object.freeze(["BASE_CANONICAL_WSS_URL", "BASE_SIGNAL_WSS_URL"]),
   }),
-  exitPools: Object.freeze([PANCAKE]),
+  exitPools: EXIT_POOLS,
   funding: Object.freeze({
     protocol: "morpho",
     expectedPremiumBps: 0,
@@ -39,7 +61,7 @@ const BASE = Object.freeze({
 export const BASE_CBBTC_WETH_MARKET = Object.freeze({
   ...BASE,
   id: "base-cbbtc-weth",
-  name: "Base cbBTC/WETH ICHI to Pancake V3",
+  name: "Base cbBTC/WETH ICHI to concentrated-liquidity exits",
   vaultSpec: Object.freeze({
     ...SOURCE,
     vaultAddress: "0x558684fDAd1D3b69f920b0C8E5Ae9ff797e3f045",
@@ -59,7 +81,7 @@ export const BASE_CBBTC_WETH_MARKET = Object.freeze({
 export const BASE_WETH_CBBTC_MARKET = Object.freeze({
   ...BASE,
   id: "base-weth-cbbtc",
-  name: "Base WETH/cbBTC ICHI to Pancake V3",
+  name: "Base WETH/cbBTC ICHI to concentrated-liquidity exits",
   vaultSpec: Object.freeze({
     ...SOURCE,
     vaultAddress: "0xCf27Dd90878Dd88FD58bFfFCBDfBC7E0Cf7cd779",

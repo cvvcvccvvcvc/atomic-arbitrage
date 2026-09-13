@@ -115,8 +115,10 @@ export class IchiExitMarketReplicaSet {
     return this.#enqueue(() => this.#update(blockTag, "syncTo"));
   }
 
-  commitBlock({ block, logs }) {
-    return this.#enqueue(() => this.#commitBlock({ block, logs }));
+  commitBlock({ block, logs, feePipsByPool = null }) {
+    return this.#enqueue(() =>
+      this.#commitBlock({ block, logs, feePipsByPool }),
+    );
   }
 
   status() {
@@ -217,7 +219,7 @@ export class IchiExitMarketReplicaSet {
     });
   }
 
-  async #commitBlock({ block, logs }) {
+  async #commitBlock({ block, logs, feePipsByPool }) {
     if (!this.#generation) {
       throw new Error("ICHI exit-market replicas are not initialized");
     }
@@ -232,7 +234,11 @@ export class IchiExitMarketReplicaSet {
     }
     const results = await Promise.allSettled([
       this.#vaultReplica.commitBlock({ block, logs }),
-      this.#exitPoolsReplica.commitBlock({ block, logs }),
+      this.#exitPoolsReplica.commitBlock({
+        block,
+        logs,
+        ...(feePipsByPool === null ? {} : { feePipsByPool }),
+      }),
     ]);
     if (results.some((result) => result.status === "rejected")) {
       throw new Error(

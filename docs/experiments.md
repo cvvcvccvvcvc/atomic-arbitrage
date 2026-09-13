@@ -285,9 +285,11 @@ market fingerprint. Открытым остаётся длительный marke
 
 Приоритет выбран по потенциальной прибыли и исполнимости: cbBTC-deposit Vault
 держал около `$752k`, имел source fee `5 bps`, прямой Morpho cbBTC principal и
-Pancake V3 cbBTC/WETH exit с fee `1 bp`. Обратный WETH-deposit Vault меньше
-(около `$83k`), но является отдельной возможностью и использует тот же market
-stream почти без дополнительного provider traffic.
+Pancake V3 cbBTC/WETH exit с fee `1 bp`. После первого smoke descriptor расширен
+двумя Aerodrome pools (low-fee и deep) и Uniswap 5 bp: исторический exact probe
+показывал, что глубокий Aerodrome выигрывает у Pancake на 1 cbBTC. Обратный
+WETH-deposit Vault меньше (около `$83k`), но является отдельной возможностью и
+использует тот же market stream почти без дополнительного provider traffic.
 
 Generic ICHI model теперь принимает `depositTokenIndex` 0 либо 1. Base fork на
 блоке `51,130,466` подтвердил обе реальные последовательности
@@ -301,6 +303,12 @@ cbBTC-deposit и `4.999 ms` для WETH-deposit.
 `0.00005 WETH` на полный маршрут. Они нужны для раздельной записи gross/net и не
 являются production gas proof. Перед submit требуется точная симуляция полного
 calldata с актуальным L2 gas и Base L1 data fee.
+
+Aerodrome fees обновляются одним batch-вызовом после market event не чаще раза
+в 15 блоков и контрольным batch раз в 60 блоков. Ускоренный 30-секундный smoke
+с порогами 2/5 блоков выполнил 5 batches для 9 pool reads, обработал 16 блоков и
+завершился с `0` gaps/reloads/errors. Default-пороги дают существенно меньший
+постоянный RPC расход; использованный fee записывается в каждое наблюдение.
 
 72-часовой server shadow должен подтвердить стабильность общей подписки,
 распределение gross/net opportunities, оптимальный размер и фактическую
