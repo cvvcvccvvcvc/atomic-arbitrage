@@ -18,7 +18,7 @@
     "collect:shadow:canonical": "node --env-file-if-exists=.env scripts/collectCanonicalIchiShadow.js",
     "collect:shadow:bsc": "node --env-file-if-exists=.env scripts/collectCanonicalBscShadow.js",
     "collect:shadow:base-cbbtc": "SHADOW_MARKET_IDS=base-cbbtc-weth,base-weth-cbbtc node --env-file-if-exists=.env scripts/collectCanonicalIchiShadow.js",
-    "collect:shadow:base-portfolio": "SHADOW_MARKET_IDS=base-cbbtc-weth,base-weth-cbbtc,base-weth-usdc,base-weth-cbxrp node --env-file-if-exists=.env scripts/collectCanonicalIchiShadow.js",
+    "collect:shadow:base-portfolio": "SHADOW_MARKET_IDS=base-cbbtc-weth,base-weth-cbbtc,base-weth-usdc,base-usdc-weth,base-weth-cbxrp node --env-file-if-exists=.env scripts/collectCanonicalIchiShadow.js",
     "test:quotes:fork": "hardhat test mocha test/ConcentratedLiquidityQuoter.fork.js test/IchiImmediateExit.fork.js test/IchiCbbtcWethModel.fork.js test/IchiWethUsdcInverseModel.fork.js test/IchiWethCbxrpModel.fork.js --network baseFork",
     "test:ichi:fork": "hardhat test mocha test/IchiImmediateExit.fork.js --network baseFork",
     "test:ichi:fork:p99": "FORK_CASE=p99 hardhat test mocha test/IchiImmediateExit.fork.js --network baseForkP99",

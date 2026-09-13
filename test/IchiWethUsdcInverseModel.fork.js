@@ -4,7 +4,10 @@ import { network } from "hardhat";
 
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
 import { loadIchiVaultSnapshot } from "../src/adapters/evm/loadIchiVaultSnapshot.js";
-import { BASE_WETH_USDC_MARKET } from "../src/config/markets/baseWethUsdc.js";
+import {
+  BASE_USDC_WETH_MARKET,
+  BASE_WETH_USDC_MARKET,
+} from "../src/config/markets/baseWethUsdc.js";
 import { quoteConcentratedLiquidityExactInput } from "../src/domain/concentratedLiquidity.js";
 import { quoteIchiImmediateExit } from "../src/domain/ichiImmediateExit.js";
 
@@ -112,5 +115,37 @@ describe("Base WETH/USDC inverse ICHI model on fork", function () {
     expect(local.amountOut).to.equal(chain.amountOut);
     expect(local.sqrtPriceX96After).to.equal(chain.sqrtPriceX96After);
     upstream.destroy();
+  });
+
+  it("loads the opposite USDC-deposit descriptor on the same pools", async function () {
+    const [trader] = await ethers.getSigners();
+    const spec = BASE_USDC_WETH_MARKET;
+    const snapshot = await loadIchiVaultSnapshot({
+      provider: ethers.provider,
+      ...spec.vaultSpec,
+      blockTag: "latest",
+      quoteOrigin: trader.address,
+      includeOracleHistory: false,
+    });
+    expect(snapshot.depositTokenIndex).to.equal(1);
+    expect(snapshot.token0.toLowerCase()).to.equal(
+      BASE_WETH_USDC_MARKET.vaultSpec.token0Address.toLowerCase(),
+    );
+    expect(snapshot.token1.toLowerCase()).to.equal(
+      BASE_WETH_USDC_MARKET.vaultSpec.token1Address.toLowerCase(),
+    );
+    const exit = await loadConcentratedLiquiditySnapshot({
+      provider: ethers.provider,
+      ...spec.exitPools[0],
+      blockTag: snapshot.blockNumber,
+      quoteOrigin: trader.address,
+    });
+    const immediate = quoteIchiImmediateExit(snapshot, 5_000_000_000n);
+    const quote = await quoteConcentratedLiquidityExactInput(
+      exit,
+      spec.vaultSpec.token0Address,
+      immediate.amount0,
+    );
+    expect(quote.amountOut).to.be.greaterThan(0n);
   });
 });

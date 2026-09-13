@@ -392,6 +392,16 @@ Ankr canonical HTTP и общей Alchemy canonical-подпиской. Перв
 после чего наблюдения продолжились. Старый трёхрыночный процесс остановлен, его
 данные сохранены.
 
+## E4h: USDC → WETH как обратное направление
+
+USDC-deposit Vault `0x0C9b…26c6` использует тот же Hydrex source и те же
+Pancake/Aerodrome/Uniswap exits, что WETH→USDC. Morpho предоставляет прямой USDC
+principal без premium. Live exact local screen выбрал Pancake 1 bp около
+`25,195.9 USDC`: gross `0.060495 USDC`, conservative net `0.010495 USDC` после
+фиксированного shadow cost `$0.05`. Это слишком тонко для production-решения,
+но достаточно для shadow: полный gas и exact calldata simulation должны
+отфильтровать ложную прибыль перед любым будущим submit.
+
 ## E5: безопасность
 
 До canary нужны:

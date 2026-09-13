@@ -46,6 +46,11 @@ Aerodrome Slipstream exit `0xb90f…03d6`. Он использует ту же �
 ликвидность, общий canonical stream, локальную V3 replica и динамическое чтение
 fee; отдельного процесса или ветки в planner для нового токена нет.
 
+Обратный USDC→WETH Vault `0x0C9b…26c6` является отдельным descriptor той же
+пары. Он разделяет source и все три exit replicas с WETH→USDC, использует
+Morpho USDC principal и добавляет только собственное Vault состояние и локальный
+поиск размера.
+
 Aerodrome `fee()` динамическая, поэтому её нельзя фиксировать на весь run.
 Collector перечитывает одним Multicall все dynamic pools, в которых был event в
 новом блоке, и делает контрольное чтение раз в 60 блоков. Это один HTTP request

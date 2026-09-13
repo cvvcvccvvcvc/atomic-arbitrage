@@ -2,7 +2,6 @@ const WETH = "0x4200000000000000000000000000000000000006";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 const SOURCE = Object.freeze({
-  vaultAddress: "0x07e72e46c319a6d5aca28ad52f5c41a7821989ad",
   sourcePoolAddress: "0x82dbe18346a8656dBB5E76F74bf3AE279cC16B29",
   sourcePluginAddress: "0xf5cbFF5c671379836c431EE0941feB42b1d0e0Dd",
   sourcePluginBeaconAddress: "0x106937fc03212a762be17d529893a32e47ba13a1",
@@ -12,7 +11,6 @@ const SOURCE = Object.freeze({
   token1Address: USDC,
   expectedToken0Decimals: 18,
   expectedToken1Decimals: 6,
-  expectedDepositTokenIndex: 0,
   expectedTwapPeriod: 1_200,
   expectedAuxTwapPeriod: 60,
 });
@@ -39,19 +37,27 @@ const EXIT_POOLS = Object.freeze([
   }),
 ]);
 
-export const BASE_WETH_USDC_MARKET = Object.freeze({
-  id: "base-weth-usdc",
+const BASE = Object.freeze({
   chainId: 8453,
-  name: "Base WETH/USDC ICHI to concentrated-liquidity exits",
   providerEnvironment: Object.freeze({
     rpc: Object.freeze(["BASE_CANONICAL_RPC_URL", "BASE_RPC_URL"]),
     wss: Object.freeze(["BASE_CANONICAL_WSS_URL", "BASE_SIGNAL_WSS_URL"]),
   }),
-  vaultSpec: SOURCE,
   exitPools: EXIT_POOLS,
   funding: Object.freeze({
     protocol: "morpho",
     expectedPremiumBps: 0,
+  }),
+});
+
+export const BASE_WETH_USDC_MARKET = Object.freeze({
+  ...BASE,
+  id: "base-weth-usdc",
+  name: "Base WETH/USDC ICHI to concentrated-liquidity exits",
+  vaultSpec: Object.freeze({
+    ...SOURCE,
+    vaultAddress: "0x07e72e46c319a6d5aca28ad52f5c41a7821989ad",
+    expectedDepositTokenIndex: 0,
   }),
   sizing: Object.freeze({
     minimumDeposit: 10_000_000_000_000_000n,
@@ -61,5 +67,25 @@ export const BASE_WETH_USDC_MARKET = Object.freeze({
   conservativeCost: Object.freeze({
     kind: "fixed-deposit-token",
     amount: 50_000_000_000_000n,
+  }),
+});
+
+export const BASE_USDC_WETH_MARKET = Object.freeze({
+  ...BASE,
+  id: "base-usdc-weth",
+  name: "Base USDC/WETH ICHI to concentrated-liquidity exits",
+  vaultSpec: Object.freeze({
+    ...SOURCE,
+    vaultAddress: "0x0C9be6dF4e114D5Cb04Cbb934172Be1FcC5526c6",
+    expectedDepositTokenIndex: 1,
+  }),
+  sizing: Object.freeze({
+    minimumDeposit: 1_000_000n,
+    maximumDeposit: 100_000_000_000n,
+    depositResolution: 100_000n,
+  }),
+  conservativeCost: Object.freeze({
+    kind: "fixed-deposit-token",
+    amount: 50_000n,
   }),
 });
