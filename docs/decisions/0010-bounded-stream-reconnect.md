@@ -12,10 +12,13 @@
 
 ## Решение
 
-`ReconnectingFlashblocksSource` оборачивает узкий WebSocket adapter. После
-разрыва он сначала отправляет ровно один `gap`, затем создаёт новый source и
-повторяет обе подписки. Успешное соединение получает монотонный connection epoch;
-все последующие события несут этот epoch.
+Общая политика находится в `ReconnectingWebSocketSource`, а
+`ReconnectingFlashblocksSource` сохраняет Base-specific composition с прежним
+интерфейсом. BSC canonical transport использует ту же политику с отдельным
+`CanonicalLogsWebSocketSource`. После разрыва wrapper сначала отправляет ровно
+один `gap`, затем создаёт новый source и повторяет его подписки. Успешное
+соединение получает монотонный connection epoch; все последующие события несут
+этот epoch.
 
 Повторы ограничены восемью попытками. Backoff начинается с 250 ms, удваивается
 и ограничивается 10 s. После исчерпания лимита вызывается окончательный
@@ -31,6 +34,7 @@
 
 - краткий сетевой сбой больше не уничтожает длительный сбор;
 - pending replica обязана выполнить recovery после каждого connection gap;
+- canonical replica также обязана сменить generation и заново загрузить anchor;
 - source не накапливает очередь RPC или planner work;
 - reconnect не разрешает deploy, подпись или отправку транзакций;
 - атомарная full-transaction подписка реализована как opt-in shadow input;

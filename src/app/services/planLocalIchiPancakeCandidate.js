@@ -72,6 +72,8 @@ export async function planLocalIchiPancakeCandidate({
   maximumDeposit,
   depositResolution,
   minimumGrossProfit = 0n,
+  fixedCostToken1 = 0n,
+  proportionalCostBps = 0,
   poolId = "pancake",
   now = () => performance.now(),
   optimize = optimizeIchiToken1Deposit,
@@ -92,6 +94,8 @@ export async function planLocalIchiPancakeCandidate({
     minimumDeposit,
     maximumDeposit,
     depositResolution,
+    fixedCostToken1,
+    proportionalCostBps,
     minimumNetProfit: minimumGrossProfit,
   });
   const optimum = optimization.optimum;
@@ -100,11 +104,16 @@ export async function planLocalIchiPancakeCandidate({
   }
   return Object.freeze({
     candidate: Object.freeze({
-      display: formatUnits(optimum.deposit1, 6),
+      display: formatUnits(
+        optimum.deposit1,
+        view.vaultSnapshot.token1Decimals ?? 6,
+      ),
       amount: optimum.deposit1,
     }),
     locallyProfitable: optimization.selected !== null,
     localGrossProfitBaseUnits: optimum.grossProfit,
+    localEstimatedCostBaseUnits: optimum.totalCostToken1,
+    localNetProfitBaseUnits: optimum.netProfit,
     localWethSoldBaseUnits: optimum.vaultExit.amount0,
     localSwapOutputBaseUnits: optimum.exitAmount1,
     quoteCalls: optimization.quoteCalls,

@@ -22,7 +22,7 @@ const vaultSpec = Object.freeze({
   expectedAuxTwapPeriod: 60,
 });
 
-function harness({ blocks, failAt } = {}) {
+function harness({ blocks, failAt, spec = vaultSpec } = {}) {
   const chain =
     blocks ??
     new Map([
@@ -41,12 +41,13 @@ function harness({ blocks, failAt } = {}) {
     const chainBlock = chain.get(Number(blockTag));
     calls.loads.push(Number(blockTag));
     return Object.freeze({
-      vaultAddress: vaultSpec.vaultAddress,
-      sourcePoolAddress: vaultSpec.sourcePoolAddress,
-      sourcePluginAddress: vaultSpec.sourcePluginAddress,
-      sourcePluginBeaconAddress: vaultSpec.sourcePluginBeaconAddress,
-      token0: vaultSpec.token0Address,
-      token1: vaultSpec.token1Address,
+      vaultAddress: spec.vaultAddress,
+      sourcePoolAddress: spec.sourcePoolAddress,
+      sourcePluginAddress: spec.sourcePluginAddress,
+      sourcePluginBeaconAddress: spec.sourcePluginBeaconAddress ?? null,
+      sourcePluginCodeHash: spec.expectedSourcePluginCodeHash ?? null,
+      token0: spec.token0Address,
+      token1: spec.token1Address,
       blockNumber: chainBlock.number,
       blockHash: chainBlock.hash,
       parentHash: chainBlock.parentHash,
@@ -75,7 +76,7 @@ function harness({ blocks, failAt } = {}) {
   });
   const replica = new IchiVaultReplica({
     provider,
-    vaultSpec,
+    vaultSpec: spec,
     loadSnapshot,
     readBlockUpdate,
     applyBlock,
@@ -85,6 +86,44 @@ function harness({ blocks, failAt } = {}) {
 }
 
 describe("ICHI Vault replica service", function () {
+  it("accepts a direct plugin identity without a beacon", async function () {
+    const spec = {
+      ...vaultSpec,
+      sourcePluginBeaconAddress: undefined,
+      expectedSourcePluginImplementationAddress: undefined,
+      expectedSourcePluginCodeHash: `0x${"11".repeat(32)}`,
+    };
+    const { replica } = harness({ spec });
+
+    await replica.bootstrap(100);
+
+    expect(replica.readView().snapshot).to.include({
+      sourcePluginBeaconAddress: null,
+      sourcePluginCodeHash: spec.expectedSourcePluginCodeHash,
+    });
+  });
+
+  it("rejects an incomplete or ambiguous plugin identity", function () {
+    expect(
+      () =>
+        harness({
+          spec: {
+            ...vaultSpec,
+            expectedSourcePluginImplementationAddress: undefined,
+          },
+        }),
+    ).to.throw("exactly one complete plugin identity");
+    expect(
+      () =>
+        harness({
+          spec: {
+            ...vaultSpec,
+            expectedSourcePluginCodeHash: `0x${"22".repeat(32)}`,
+          },
+        }),
+    ).to.throw("exactly one complete plugin identity");
+  });
+
   it("publishes one immutable generation after sequential updates", async function () {
     const { replica, calls } = harness();
     await replica.bootstrap(100);

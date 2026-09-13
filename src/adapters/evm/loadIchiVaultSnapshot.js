@@ -1,4 +1,4 @@
-import { Interface, getAddress } from "ethers";
+import { Interface, getAddress, isHexString, keccak256 } from "ethers";
 
 import {
   amountsForConcentratedLiquidity,
@@ -164,8 +164,11 @@ export async function loadIchiVaultSnapshot({
   token0Address,
   token1Address,
   sourcePluginAddress,
-  sourcePluginBeaconAddress,
-  expectedSourcePluginImplementationAddress,
+  sourcePluginBeaconAddress = null,
+  expectedSourcePluginImplementationAddress = null,
+  expectedSourcePluginCodeHash = null,
+  expectedToken0Decimals = 18,
+  expectedToken1Decimals = 6,
   expectedTwapPeriod,
   expectedAuxTwapPeriod,
   blockTag = "latest",
@@ -181,10 +184,42 @@ export async function loadIchiVaultSnapshot({
   const token0 = getAddress(token0Address);
   const token1 = getAddress(token1Address);
   const sourcePlugin = getAddress(sourcePluginAddress);
-  const sourcePluginBeacon = getAddress(sourcePluginBeaconAddress);
-  const expectedSourcePluginImplementation = getAddress(
-    expectedSourcePluginImplementationAddress,
-  );
+  const hasBeaconAddress = sourcePluginBeaconAddress !== null;
+  const hasImplementation = expectedSourcePluginImplementationAddress !== null;
+  const hasDirectCodeHash = expectedSourcePluginCodeHash !== null;
+  if (hasBeaconAddress !== hasImplementation) {
+    throw new TypeError(
+      "sourcePluginBeaconAddress and expectedSourcePluginImplementationAddress must be provided together",
+    );
+  }
+  if (hasBeaconAddress === hasDirectCodeHash) {
+    throw new TypeError(
+      "configure exactly one source plugin identity: beacon implementation or direct code hash",
+    );
+  }
+  const sourcePluginBeacon = hasBeaconAddress
+    ? getAddress(sourcePluginBeaconAddress)
+    : null;
+  const expectedSourcePluginImplementation = hasImplementation
+    ? getAddress(expectedSourcePluginImplementationAddress)
+    : null;
+  const normalizedSourcePluginCodeHash = hasDirectCodeHash
+    ? String(expectedSourcePluginCodeHash).toLowerCase()
+    : null;
+  if (
+    normalizedSourcePluginCodeHash !== null &&
+    !isHexString(normalizedSourcePluginCodeHash, 32)
+  ) {
+    throw new TypeError("expectedSourcePluginCodeHash must be a 32-byte hash");
+  }
+  for (const [label, value] of [
+    ["expectedToken0Decimals", expectedToken0Decimals],
+    ["expectedToken1Decimals", expectedToken1Decimals],
+  ]) {
+    if (!Number.isInteger(value) || value < 0 || value > 255) {
+      throw new TypeError(`${label} must be an integer between 0 and 255`);
+    }
+  }
   const origin = quoteOrigin ? getAddress(quoteOrigin) : null;
   if (!Number.isInteger(expectedTwapPeriod) || expectedTwapPeriod <= 0) {
     throw new TypeError("expectedTwapPeriod must be a positive integer");
@@ -247,11 +282,15 @@ export async function loadIchiVaultSnapshot({
       request(sourcePlugin, ORACLE_INTERFACE, "lastTimepointTimestamp"),
       request(sourcePlugin, ORACLE_INTERFACE, "isInitialized"),
       request(sourcePlugin, ORACLE_INTERFACE, "pool"),
-      request(sourcePluginBeacon, BEACON_INTERFACE, "implementation"),
     );
+    if (sourcePluginBeacon) {
+      requests.push(
+        request(sourcePluginBeacon, BEACON_INTERFACE, "implementation"),
+      );
+    }
   }
 
-  const [reads, beaconSlot, network] = await Promise.all([
+  const [reads, pluginIdentityEvidence, network] = await Promise.all([
     readMulticall3({
       provider,
       blockTag: resolvedTag,
@@ -259,9 +298,11 @@ export async function loadIchiVaultSnapshot({
       multicallAddress,
       requests,
     }),
-    includeOracleHistory
+    includeOracleHistory && sourcePluginBeacon
       ? provider.getStorage(sourcePlugin, EIP1967_BEACON_SLOT, resolvedTag)
-      : Promise.resolve(null),
+      : includeOracleHistory
+        ? provider.getCode(sourcePlugin, resolvedTag)
+        : Promise.resolve(null),
     provider.getNetwork(),
   ]);
 
@@ -275,14 +316,30 @@ export async function loadIchiVaultSnapshot({
   if (!globalState.unlocked) throw new Error("source pool is locked");
   requireAddress("source plugin", reads[17][0], sourcePlugin);
   if (includeOracleHistory) {
-    requireAddress(
-      "source plugin beacon",
-      `0x${beaconSlot.slice(-40)}`,
-      sourcePluginBeacon,
-    );
+    if (sourcePluginBeacon) {
+      requireAddress(
+        "source plugin beacon",
+        `0x${pluginIdentityEvidence.slice(-40)}`,
+        sourcePluginBeacon,
+      );
+    } else {
+      const actualCodeHash = keccak256(pluginIdentityEvidence).toLowerCase();
+      if (actualCodeHash !== normalizedSourcePluginCodeHash) {
+        throw new Error(
+          `source plugin code hash mismatch: expected ${normalizedSourcePluginCodeHash}, received ${actualCodeHash}`,
+        );
+      }
+    }
   }
-  if (Number(reads[20][0]) !== 18 || Number(reads[21][0]) !== 6) {
-    throw new Error("reviewed route requires 18-decimal token0 and 6-decimal token1");
+  const token0Decimals = Number(reads[20][0]);
+  const token1Decimals = Number(reads[21][0]);
+  if (
+    token0Decimals !== expectedToken0Decimals ||
+    token1Decimals !== expectedToken1Decimals
+  ) {
+    throw new Error(
+      `token decimals changed: expected ${expectedToken0Decimals}/${expectedToken1Decimals}, received ${token0Decimals}/${token1Decimals}`,
+    );
   }
   const communityFee = Number(globalState.communityFee);
   if (requireFullCommunityFee && communityFee !== 1_000) {
@@ -314,11 +371,13 @@ export async function loadIchiVaultSnapshot({
   if (includeOracleHistory) {
     if (!reads[25][0]) throw new Error("source oracle is not initialized");
     requireAddress("source plugin pool", reads[26][0], sourcePool);
-    requireAddress(
-      "source plugin implementation",
-      reads[27][0],
-      expectedSourcePluginImplementation,
-    );
+    if (sourcePluginBeacon) {
+      requireAddress(
+        "source plugin implementation",
+        reads[27][0],
+        expectedSourcePluginImplementation,
+      );
+    }
   }
   const blockTimestamp = Number(block.timestamp);
   const oldestRequiredTimestamp =
@@ -372,8 +431,11 @@ export async function loadIchiVaultSnapshot({
     sourcePluginAddress: sourcePlugin,
     sourcePluginBeaconAddress: sourcePluginBeacon,
     sourcePluginImplementationAddress: expectedSourcePluginImplementation,
+    sourcePluginCodeHash: normalizedSourcePluginCodeHash,
     token0,
     token1,
+    token0Decimals,
+    token1Decimals,
     deposit1Max: BigInt(reads[6][0]),
     totalSupply: BigInt(reads[5][0]),
     total0: BigInt(totals.total0),

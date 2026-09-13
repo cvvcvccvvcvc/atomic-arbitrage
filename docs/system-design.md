@@ -14,6 +14,12 @@ WETH через `USDC deposit → immediate withdraw`, затем продаёт
 потенциал, но production пока не одобрен. Нужны full-transaction fork simulation
 и shadow на Base Flashblocks.
 
+Второй исследовательский кандидат — token1-only WBNB/BTCB Vault
+`0x73C…eeE9` на BSC с выходом BTCB → WBNB через Pancake V3 0,05% и Aave V3
+flash funding. Он использует ту же domain-математику, но отдельный market
+descriptor, канонический `newHeads/logs` transport и BSC-specific executor ABI.
+Его текущий статус — read-only shadow; Base production gate он не расширяет.
+
 | Компонент | Адрес / параметр на 11.09.2026 |
 |---|---|
 | ICHI Vault | `0x0C9be6dF4e114D5Cb04Cbb934172Be1FcC5526c6` |
@@ -302,6 +308,12 @@ Funding не выбирается произвольным параметром 
 или lender появляется отдельный проверенный funding executor только после
 конкретного экономического доказательства.
 
+На BSC таким кандидатом является Aave V3. Проверенный Pool сообщил premium
+`5 bps`; exact fixed-fork cycle вернул principal плюс этот premium. Поэтому BSC
+planner вычитает округлённый вверх proportional funding cost для каждого
+размера и отдельный консервативный gas cost. Изменение on-chain premium против
+market descriptor останавливает shadow вместо молчаливого изменения экономики.
+
 Flash loan не создаёт конкурентного преимущества: тот же бесплатный капитал
 доступен другим searchers. Напротив, он снижает барьер копирования стратегии.
 Операционным преимуществом остаются наблюдение pending-state, скорость,
@@ -417,12 +429,13 @@ RPC. Pancake/Aerodrome adapters отвечают за ABI и fee semantics. До
 с реальным Quoter/router; похожий интерфейс сам по себе недостаточен.
 
 Начальный ICHI snapshot загружается серией Multicall на фиксированном block:
-основной вызов читает Vault descriptor/totals/free balances/positions, Hydrex
-state/plugin, оба TWAP и plugin beacon implementation; один или несколько
+основной вызов читает Vault descriptor/totals/free balances/positions, source
+pool state/plugin, оба TWAP и проверяемую identity plugin; один или несколько
 пакетов добавляют raw oracle history до максимального TWAP period. Loader
 проверяет block hash до и после чтения, точное воспроизведение TWAP и totals и
 отклоняет изменение ожидаемых адресов, orientation, decimals, периодов,
-implementation или fee policy. Десять live-загрузок полной history дали p50
+beacon implementation либо direct runtime code hash, а также fee policy. Десять
+Base live-загрузок полной history дали p50
 `713.157 ms`, p95/max `1361.442 ms`, поэтому это путь запуска и recovery.
 
 Canonical replica применяет упорядоченные логи только следующего block. Первый
@@ -432,6 +445,14 @@ Hydrex swap в новом timestamp записывает cumulative tick с pre-
 `Rebalance`, fee-bearing изменения позиции, смена plugin/community fee/beacon,
 неизвестный event, gap или reorg требуют полной перезагрузки. Один immutable
 read view не меняется, пока новая версия ещё собирается.
+
+На сетях без preconfirmation feed канонический transport сначала подписывается
+на `newHeads` и узкие адресные `logs`, а затем загружает anchor snapshot. События,
+пришедшие во время bootstrap, буферизуются. Блок применяется только после head
+его ребёнка; поздний log, removed log, пропущенный head или parent mismatch
+инвалидирует anchor и вызывает полную reload. После bootstrap обычный блок не
+делает HTTP RPC: Vault и V3 replicas продвигаются по уже полученным header/logs,
+а sizing остаётся локальным.
 
 Результат с разными block identities недействителен. Ошибка pool/quoter не
 становится частичным успехом: planner может оценить subset без этого venue только
@@ -445,8 +466,10 @@ fees через `burn(0)` перед mint shares, а configuration и oracle plu
 ### Opportunity planner
 
 Planner является чистой функцией. Он выбирает deposit, venue subset, split,
-`minProfit`, gas cap и deadline. Он не выполняет RPC, не подписывает и не
-отправляет транзакции. Все суммы на границе хранятся в integer base units.
+`minProfit`, gas cap и deadline. Целевая функция вычитает фиксированный gas cost
+и округлённый вверх proportional funding cost, поэтому flash-loan premium влияет
+и на решение, и на оптимальный размер. Planner не выполняет RPC, не подписывает
+и не отправляет транзакции. Все суммы на границе хранятся в integer base units.
 
 ### Full-transaction simulator
 

@@ -60,6 +60,27 @@ describe("ICHI deposit optimizer", function () {
     expect(result.selected).to.equal(null);
   });
 
+  it("includes a conservative proportional funding cost in sizing", async function () {
+    const result = await optimizeIchiToken1Deposit({
+      vaultSnapshot: vaultSnapshot(),
+      quoteToken0Exit: () => 0n,
+      minimumDeposit: 1_001n,
+      maximumDeposit: 1_001n,
+      depositResolution: 1n,
+      fixedCostToken1: 2n,
+      proportionalCostBps: 5,
+    });
+
+    expect(result.optimum).to.include({
+      grossProfit: 0n,
+      fixedCostToken1: 2n,
+      proportionalCostToken1: 1n,
+      totalCostToken1: 3n,
+      netProfit: -3n,
+    });
+    expect(result.selected).to.equal(null);
+  });
+
   it("evaluates exact configured bounds when they are off the search grid", async function () {
     const result = await optimizeIchiToken1Deposit({
       vaultSnapshot: vaultSnapshot(),

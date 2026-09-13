@@ -25,7 +25,7 @@ export function createIchiMarketLogMatcher({
       sourcePluginAddress,
       sourcePluginBeaconAddress,
       ...exitPoolAddresses,
-    ],
+    ].filter(Boolean),
     "market addresses",
   );
   const tokens = addresses(tokenAddresses, "tokenAddresses");

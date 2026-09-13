@@ -24,6 +24,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E4d | Можно ли выбирать deposit локально и оставить одну exact simulation? | Collector integration подтверждена; длительный market gate открыт | [`e4d-local-sizing-results.md`](e4d-local-sizing-results.md) |
 | E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
+| E7 | Переносится ли локальная модель на BSC без постоянного RPC polling? | Fixed-state и короткий live smoke пройдены; длительный PnL gate открыт | `../research/docs/experiments/bsc-wbnb-btcb-atomic-routing.md` |
 
 ## E1: исходный Hydrex как выход
 
@@ -316,6 +317,27 @@ capital cap — $2 000, но каждая сделка должна иметь �
 Переход к $3k–$5k требует положительного cumulative net PnL и отсутствия
 необъяснимых deltas. Рост капитала не выполняется только потому, что контракт не
 ревертился.
+
+## E7: BSC WBNB/BTCB canonical shadow
+
+Второй read-only market descriptor фиксирует ICHI Vault/source plugin,
+Pancake V3 exit pool, token orientation/decimals, Aave Pool и ожидаемый premium.
+Loader принимает прямой Algebra plugin только при совпадении полного runtime
+code hash; Base beacon route остаётся прежним вариантом той же проверки.
+
+На BSC block `121688032` общая модель загрузила Vault с decimals `18/18`, direct
+plugin и Pancake fee `500`, после чего выбрала минимальный размер как наилучший в
+отрицательном состоянии. Независимый exact fork experiment подтвердил
+`deposit → withdraw → Pancake swap → Aave repay` и premium `5 bps` для размеров
+`0.05–5 WBNB`.
+
+20-секундный live smoke канонического transport обработал 49 последовательных
+блоков и один market log без gap, reload или error. После начального snapshot
+больше не было HTTP-вызовов: весь run использовал 11 calls (`6 eth_call`, четыре
+block reads и один code read). Локальная evaluation имела median `2.071 ms`, max
+`5.821 ms`; прибыльных состояний не было. Полный длительный shadow должен
+измерить независимые положительные режимы и подтвердить редкость late logs/reload,
+а full-transaction BSC simulation остаётся обязательным gate до любого executor.
 
 ## Артефакты research
 

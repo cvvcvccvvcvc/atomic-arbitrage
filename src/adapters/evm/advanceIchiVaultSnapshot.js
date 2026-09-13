@@ -30,7 +30,7 @@ export async function readIchiVaultBlockUpdate({ provider, snapshot, block }) {
         snapshot.sourcePoolAddress,
         snapshot.sourcePluginAddress,
         snapshot.sourcePluginBeaconAddress,
-      ],
+      ].filter(Boolean),
     },
     ...[snapshot.token0, snapshot.token1].flatMap((token) => [
       { address: token, topics: [TRANSFER_TOPIC, vaultTopic] },

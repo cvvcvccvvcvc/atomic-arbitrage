@@ -11,6 +11,7 @@ const Q96 = 1n << 96n;
 function marketView() {
   return {
     vaultSnapshot: {
+      token1Decimals: 6,
       total0: 1n,
       total1: 2n,
       deposit1Max: 3n,
@@ -75,6 +76,8 @@ describe("local ICHI Pancake candidate planner", function () {
           optimum: {
             deposit1: 2_000_000_000n,
             grossProfit: 11n,
+            totalCostToken1: 0n,
+            netProfit: 11n,
             exitAmount1: 9n,
             vaultExit: { amount0: 8n },
           },
@@ -96,6 +99,8 @@ describe("local ICHI Pancake candidate planner", function () {
       candidate: { display: "2000.0", amount: 2_000_000_000n },
       locallyProfitable: true,
       localGrossProfitBaseUnits: 11n,
+      localEstimatedCostBaseUnits: 0n,
+      localNetProfitBaseUnits: 11n,
       localWethSoldBaseUnits: 8n,
       localSwapOutputBaseUnits: 9n,
       quoteCalls: 24,
@@ -115,5 +120,32 @@ describe("local ICHI Pancake candidate planner", function () {
       vaultFreeWETH: 10n,
       vaultFreeUSDC: 20n,
     });
+  });
+
+  it("formats the candidate with the configured deposit-token decimals", async function () {
+    const view = marketView();
+    view.vaultSnapshot.token1Decimals = 18;
+    const result = await planLocalIchiPancakeCandidate({
+      marketView: view,
+      token0Address: TOKEN0,
+      minimumDeposit: 1n,
+      maximumDeposit: 2_000_000_000_000_000_000n,
+      depositResolution: 1n,
+      async optimize() {
+        return {
+          optimum: {
+            deposit1: 2_000_000_000_000_000_000n,
+            grossProfit: 0n,
+            exitAmount1: 0n,
+            vaultExit: { amount0: 0n },
+          },
+          selected: null,
+          quoteCalls: 0,
+          evaluatedCandidates: 1,
+        };
+      },
+    });
+
+    expect(result.candidate.display).to.equal("2.0");
   });
 });

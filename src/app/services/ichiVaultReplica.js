@@ -8,8 +8,6 @@ const REQUIRED_SPEC_FIELDS = [
   "vaultAddress",
   "sourcePoolAddress",
   "sourcePluginAddress",
-  "sourcePluginBeaconAddress",
-  "expectedSourcePluginImplementationAddress",
   "token0Address",
   "token1Address",
   "expectedTwapPeriod",
@@ -31,6 +29,14 @@ function normalizeSpec(spec) {
     if (spec[field] === undefined || spec[field] === null) {
       throw new TypeError(`vaultSpec.${field} is required`);
     }
+  }
+  const hasBeacon = spec.sourcePluginBeaconAddress != null;
+  const hasImplementation = spec.expectedSourcePluginImplementationAddress != null;
+  const hasDirectCodeHash = spec.expectedSourcePluginCodeHash != null;
+  if (hasBeacon !== hasImplementation || hasBeacon === hasDirectCodeHash) {
+    throw new TypeError(
+      "vaultSpec must define exactly one complete plugin identity",
+    );
   }
   if (spec.includeOracleHistory === false) {
     throw new TypeError("IchiVaultReplica requires raw oracle history");
@@ -59,7 +65,9 @@ function projectedUpdate(snapshot, block, logs) {
       snapshot.sourcePluginBeaconAddress,
       snapshot.token0,
       snapshot.token1,
-    ].map((value) => value.toLowerCase()),
+    ]
+      .filter(Boolean)
+      .map((value) => value.toLowerCase()),
   );
   const ownedLogs = logs.filter(
     (log) =>

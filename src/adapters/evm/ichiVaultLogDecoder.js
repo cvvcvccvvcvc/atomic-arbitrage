@@ -138,7 +138,10 @@ export function decodeIchiVaultStateLog(log, snapshot) {
   if (address === snapshot.sourcePluginAddress.toLowerCase()) {
     return invalidate(log, "Hydrex oracle plugin configuration changed");
   }
-  if (address === snapshot.sourcePluginBeaconAddress.toLowerCase()) {
+  if (
+    snapshot.sourcePluginBeaconAddress &&
+    address === snapshot.sourcePluginBeaconAddress.toLowerCase()
+  ) {
     return invalidate(log, "Hydrex oracle plugin implementation changed");
   }
   if (

@@ -29,6 +29,7 @@ export async function optimizeIchiToken1Deposit({
   maximumDeposit,
   depositResolution,
   fixedCostToken1 = 0n,
+  proportionalCostBps = 0,
   minimumNetProfit = 0n,
 }) {
   requirePositiveBigInt("minimumDeposit", minimumDeposit);
@@ -36,6 +37,13 @@ export async function optimizeIchiToken1Deposit({
   requirePositiveBigInt("depositResolution", depositResolution);
   requireNonNegativeBigInt("fixedCostToken1", fixedCostToken1);
   requireNonNegativeBigInt("minimumNetProfit", minimumNetProfit);
+  if (
+    !Number.isInteger(proportionalCostBps) ||
+    proportionalCostBps < 0 ||
+    proportionalCostBps > 10_000
+  ) {
+    throw new TypeError("proportionalCostBps must be an integer between 0 and 10000");
+  }
   if (typeof quoteToken0Exit !== "function") {
     throw new TypeError("quoteToken0Exit must be a function");
   }
@@ -67,12 +75,20 @@ export async function optimizeIchiToken1Deposit({
       typeof exitQuote === "bigint" ? exitQuote : exitQuote?.amountOut;
     requireNonNegativeBigInt("token0 exit amount", exitAmount1);
     const grossProfit = vaultExit.amount1 + exitAmount1 - deposit1;
-    const netProfit = grossProfit - fixedCostToken1;
+    const proportionalCostToken1 = ceilDivide(
+      deposit1 * BigInt(proportionalCostBps),
+      10_000n,
+    );
+    const totalCostToken1 = fixedCostToken1 + proportionalCostToken1;
+    const netProfit = grossProfit - totalCostToken1;
     const candidate = {
       deposit1,
       vaultExit,
       exitAmount1,
       grossProfit,
+      fixedCostToken1,
+      proportionalCostToken1,
+      totalCostToken1,
       netProfit,
     };
     cache.set(key, candidate);

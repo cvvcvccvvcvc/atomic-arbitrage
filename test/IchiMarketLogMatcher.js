@@ -45,4 +45,18 @@ describe("ICHI market log matcher", function () {
       false,
     );
   });
+
+  it("supports a direct source plugin without a beacon", function () {
+    const directMatcher = createIchiMarketLogMatcher({
+      vaultAddress: vault,
+      sourcePoolAddress: sourcePool,
+      sourcePluginAddress: plugin,
+      sourcePluginBeaconAddress: null,
+      tokenAddresses: [token0, token1],
+      exitPoolAddresses: [exitPool],
+    });
+
+    expect(directMatcher({ address: plugin, topics: [] })).to.equal(true);
+    expect(directMatcher({ address: exitPool, topics: [] })).to.equal(true);
+  });
 });
