@@ -78,11 +78,14 @@ export class PendingReceiptIchiShadowCoordinator {
   #hydrationLatencies = [];
   #canonicalSyncLatencies = [];
   #requiresCanonicalSync = true;
+  #requiresCanonicalReload = false;
   #canonicalCommitCount = 0;
   #canonicalSyncCount = 0;
+  #canonicalReloadCount = 0;
   #canonicalFallbackSyncCount = 0;
   #canonicalEarlyCommitCount = 0;
   #canonicalReconciliationCount = 0;
+  #evaluationGeneration = 0;
   #canonicalAuditBlocks;
   #headsSinceCanonicalAudit = 0;
   #maximumConcurrentHydrations;
@@ -107,6 +110,7 @@ export class PendingReceiptIchiShadowCoordinator {
       "syncTo",
       "canonicalMarket",
     );
+    requireMethod(canonicalMarket, "bootstrap", "canonicalMarket");
     requireMethod(canonicalMarket, "status", "canonicalMarket");
     requireMethod(canonicalMarket, "projectBlock", "canonicalMarket");
     requireMethod(canonicalMarket, "commitBlock", "canonicalMarket");
@@ -147,9 +151,20 @@ export class PendingReceiptIchiShadowCoordinator {
     this.#onView = onView;
     this.#onError = onError;
     this.#evaluationRunner = new LatestOnlyAsyncRunner({
-      worker: (candidate) => this.#onView(candidate),
-      onError: (error, candidate) =>
-        this.#onError(error, { phase: "evaluation", candidate }),
+      worker: (candidate) =>
+        candidate.generation === this.#evaluationGeneration
+          ? this.#onView(candidate.view)
+          : undefined,
+      onError: (error, candidate) => {
+        this.#evaluationGeneration += 1;
+        this.#requiresCanonicalSync = true;
+        this.#requiresCanonicalReload = true;
+        this.#reset("local evaluation failed; canonical reload required");
+        return this.#onError(error, {
+          phase: "evaluation",
+          candidate: candidate.view,
+        });
+      },
     });
   }
 
@@ -227,6 +242,7 @@ export class PendingReceiptIchiShadowCoordinator {
       canonicalSyncLatency: latencyDistribution(this.#canonicalSyncLatencies),
       canonicalCommitCount: this.#canonicalCommitCount,
       canonicalSyncCount: this.#canonicalSyncCount,
+      canonicalReloadCount: this.#canonicalReloadCount,
       canonicalFallbackSyncCount: this.#canonicalFallbackSyncCount,
       canonicalEarlyCommitCount: this.#canonicalEarlyCommitCount,
       canonicalReconciliationCount: this.#canonicalReconciliationCount,
@@ -282,7 +298,9 @@ export class PendingReceiptIchiShadowCoordinator {
   #enqueue(operation) {
     const task = this.#queue.then(operation, operation);
     this.#queue = task.catch(async (error) => {
+      this.#evaluationGeneration += 1;
       this.#requiresCanonicalSync = true;
+      this.#requiresCanonicalReload = true;
       this.#reset("pending receipt projection failed; see recorded error");
       await this.#onError(error, { phase: "receipt-projection" });
     });
@@ -293,6 +311,20 @@ export class PendingReceiptIchiShadowCoordinator {
     this.#block = null;
     this.#transactions.clear();
     this.#reason = reason;
+  }
+
+  async #reloadCanonical(target) {
+    const startedAtMs = performance.now();
+    await this.#canonicalMarket.bootstrap(target);
+    this.#canonicalSyncCount += 1;
+    this.#canonicalReloadCount += 1;
+    this.#headsSinceCanonicalAudit = 0;
+    this.#canonicalSyncLatencies.push(performance.now() - startedAtMs);
+    if (this.#canonicalSyncLatencies.length > 2_048) {
+      this.#canonicalSyncLatencies.shift();
+    }
+    this.#requiresCanonicalSync = false;
+    this.#requiresCanonicalReload = false;
   }
 
   async #acceptCanonicalHead(event) {
@@ -308,6 +340,13 @@ export class PendingReceiptIchiShadowCoordinator {
     }
     const status = this.#canonicalMarket.status();
     if (head.number > status.blockNumber) {
+      if (this.#requiresCanonicalReload) {
+        await this.#reloadCanonical({ number: head.number, hash: head.hash });
+        if (this.#block && head.number >= this.#block.number) {
+          this.#reset("waiting for a relevant transaction in the next pending block");
+        }
+        return;
+      }
       const canCommit =
         head.number === status.blockNumber + 1 &&
         sameHash(head.parentHash, status.blockHash);
@@ -393,6 +432,14 @@ export class PendingReceiptIchiShadowCoordinator {
       hash: context.block.parentHash,
     };
     let canonicalStatus = this.#canonicalMarket.status();
+    if (canonicalStatus.blockNumber > canonicalParent.number) {
+      this.#staleSignalCount += 1;
+      return;
+    }
+    if (this.#requiresCanonicalReload) {
+      await this.#reloadCanonical(canonicalParent);
+      canonicalStatus = this.#canonicalMarket.status();
+    }
     if (
       this.#readCanonicalHead !== null &&
       canonicalStatus.ready &&
@@ -510,13 +557,15 @@ export class PendingReceiptIchiShadowCoordinator {
     });
     this.#marketRevision += 1;
     this.#reason = null;
+    const view = Object.freeze({
+      kind: "local-pending-view",
+      receivedAtMs: event.receivedAtMs,
+      transactionHash: context.transaction.transactionHash,
+      projectionStatus: this.status(),
+      marketView,
+    });
     this.#evaluationRunner.trigger(
-      Object.freeze({
-        kind: "local-pending-view",
-        receivedAtMs: event.receivedAtMs,
-        projectionStatus: this.status(),
-        marketView,
-      }),
+      Object.freeze({ generation: this.#evaluationGeneration, view }),
     );
   }
 }

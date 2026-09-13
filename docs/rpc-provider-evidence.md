@@ -104,18 +104,44 @@ Alchemy HTTP дважды не завершил Vault bootstrap за 10/30 се�
 работал локально; проверенный серверный preconfirmation HTTP загрузил replica за
 5.2 секунды.
 
+## Длительность WebSocket 13.09.2026
+
+Каждый probe был ограничен 180 секундами. Один и тот же Alchemy endpoint и
+одинаковые подписки разделяют влияние provider и сетевого пути.
+
+| Хост / endpoint | `pendingLogs` | `newHeads` | Вывод |
+|---|---:|---:|---|
+| Mac без VPN / Alchemy | 180 s, 67 events, без close | 180 s, 89 events, без close | Локальный путь устойчив |
+| RUVDS / Alchemy | close `1006` около 124 s | close `1006` около 98 s | Сбой пути RUVDS → Alchemy |
+| RUVDS / dRPC | не проверялся | 180 s, 90 events | Подходит для canonical heads |
+| RUVDS / Base preconf | не открылся | не проверялся | Не является fallback на этом хосте |
+| Selectel / Alchemy | 180 s, 44 events, без close | 180 s, 90 events, без close | Подходит для длительного shadow |
+| Selectel / Base preconf | не открылся, close `1006` | не проверялся | Не использовать как signal |
+
+На RUVDS повторные Alchemy sockets жили около 86 и 197 секунд. Reconnect до ack
+занимал около 664 ms, после чего следующая попытка не открылась в границах probe.
+Это не общий запрет российского IP: Selectel с тем же географическим классом
+стабилен. Наблюдение указывает на конкретный маршрут/egress RUVDS, а не на формат
+сообщений или размер payload.
+
+## Остановленный filtered-run
+
+72-часовой read-only run из commit `858730b` был остановлен 13.09.2026 в
+`14:53:48 UTC`, когда появились два блокирующих ограничения. За 2 часа 39 минут
+он записал 451 строку: 440 local plans, 216 exact evaluations, 11 errors и 50
+connection epochs. Container завершён штатным `SIGTERM`, OOM и restart не было;
+artifact сохранён. Runtime не содержал submit path и не отправлял транзакции.
+
+Серия из семи liquidity-invariant errors показала, что incremental sync не
+восстанавливал ранее разошедшуюся replica. Coordinator теперь требует полный
+canonical reload после projection/evaluation invariant. Второе ограничение —
+верхняя граница `$5,000`, которую baseline выбирал в 1 805 из 1 980 положительных
+строк. Она заменена фактическим строгим Vault deposit limit.
+
 ## Следующая проверка
 
-Длительный RUVDS shadow должен отдельно сохранить event bytes по WSS-роли,
-request count/failures по HTTP-роли, conditional retry, stale reasons и latency.
-Через контрольные короткие окна его revisions нужно сравнить с полным
-`newFlashblockTransactions(true)` потоком. Только это докажет, что экономия не
-создала систематические false negatives.
-
-72-часовой read-only run запущен 13.09.2026 в `12:09:49 UTC` из commit
-`858730b`. Server run id:
-`20260913T120949Z-lean-72h-858730b`, container:
-`atomic-shadow-lean-72h-20260913T120949Z`, плановое окончание — 16.09.2026 в
-`12:09:49 UTC`. Первый health check: container running, restart/OOM отсутствуют,
-11 записей, `stderr=0`, recorded errors `0`. Runtime не содержит submit path и
-не отправляет транзакции.
+Длительный Selectel shadow должен отдельно сохранить event bytes по WSS-роли,
+request count/failures по HTTP-роли, conditional retry, stale reasons, replica
+reload и latency. Через контрольные короткие окна его revisions нужно сравнить с
+полным `newFlashblockTransactions(true)` потоком. Только это докажет, что
+экономия не создала систематические false negatives.

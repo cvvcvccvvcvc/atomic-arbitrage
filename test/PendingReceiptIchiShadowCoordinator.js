@@ -41,11 +41,17 @@ function context({ blockNumber = 102, transaction = 2001, index = 2 } = {}) {
 function canonicalMarket() {
   let status = { ready: true, blockNumber: 100, blockHash: hash(100) };
   const syncs = [];
+  const reloads = [];
   const projections = [];
   return {
     syncs,
+    reloads,
     projections,
     status: () => status,
+    async bootstrap(target) {
+      reloads.push(target);
+      status = { ready: true, blockNumber: target.number, blockHash: target.hash };
+    },
     async syncTo(target) {
       syncs.push(target);
       status = { ready: true, blockNumber: target.number, blockHash: target.hash };
@@ -360,6 +366,122 @@ describe("pending receipt ICHI shadow coordinator", function () {
       canonicalSyncCount: 0,
       canonicalFallbackSyncCount: 0,
       canonicalReconciliationCount: 1,
+    });
+  });
+
+  it("fully reloads the canonical replicas after a local evaluation invariant fails", async function () {
+    const market = canonicalMarket();
+    const errors = [];
+    const evaluatedTransactions = [];
+    let releaseFirstEvaluation;
+    const firstEvaluationStarted = new Promise((resolve) => {
+      releaseFirstEvaluation = resolve;
+    });
+    let failFirstEvaluation;
+    const firstEvaluationReleased = new Promise((resolve) => {
+      failFirstEvaluation = resolve;
+    });
+    const contexts = [
+      context({ blockNumber: 101, transaction: 2001 }),
+      context({ blockNumber: 102, transaction: 2002 }),
+      context({ blockNumber: 102, transaction: 2003, index: 3 }),
+      context({ blockNumber: 103, transaction: 3001 }),
+    ];
+    const coordinator = new PendingReceiptIchiShadowCoordinator({
+      canonicalMarket: market,
+      readContext: async () => contexts.shift(),
+      onView: async (view) => {
+        evaluatedTransactions.push(view.transactionHash);
+        if (evaluatedTransactions.length === 1) {
+          releaseFirstEvaluation();
+          await firstEvaluationReleased;
+          throw new Error("active liquidity became negative");
+        }
+      },
+      onError: async (error) => errors.push(error.message),
+    });
+
+    coordinator.acceptEvent(signal(2001));
+    coordinator.acceptEvent(
+      signal(2002, {
+        payload: { transactionHash: hash(2002), blockHash: hash(1022) },
+      }),
+    );
+    await firstEvaluationStarted;
+    coordinator.acceptEvent(
+      signal(2003, {
+        payload: { transactionHash: hash(2003), blockHash: hash(1023) },
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    failFirstEvaluation();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    coordinator.acceptEvent({
+      kind: "canonical-head",
+      connectionEpoch: 1,
+      head: { number: 102, hash: hash(102), parentHash: hash(101), timestamp: 1_102 },
+    });
+    coordinator.acceptEvent(
+      signal(3001, {
+        payload: { transactionHash: hash(3001), blockHash: hash(1032) },
+      }),
+    );
+    await coordinator.close();
+
+    expect(errors).to.deep.equal(["active liquidity became negative"]);
+    expect(evaluatedTransactions).to.deep.equal([hash(2002), hash(3001)]);
+    expect(market.reloads).to.deep.equal([{ number: 102, hash: hash(102) }]);
+    expect(coordinator.status()).to.include({
+      canonicalReloadCount: 1,
+      canonicalSyncCount: 2,
+    });
+  });
+
+  it("fully reloads before the next projection after a pending invariant fails", async function () {
+    const market = canonicalMarket();
+    const projectBlock = market.projectBlock;
+    let failProjection = true;
+    market.projectBlock = (input) => {
+      if (failProjection) {
+        failProjection = false;
+        throw new Error("negative liquidityGross at tick -198173");
+      }
+      return projectBlock(input);
+    };
+    const errors = [];
+    const views = [];
+    const contexts = [
+      context({ blockNumber: 101, transaction: 2001 }),
+      context({ blockNumber: 102, transaction: 2002 }),
+      context({ blockNumber: 103, transaction: 3001 }),
+    ];
+    const coordinator = new PendingReceiptIchiShadowCoordinator({
+      canonicalMarket: market,
+      readContext: async () => contexts.shift(),
+      onView: async (view) => views.push(view),
+      onError: async (error) => errors.push(error.message),
+    });
+
+    coordinator.acceptEvent(signal(2001));
+    coordinator.acceptEvent(
+      signal(2002, {
+        payload: { transactionHash: hash(2002), blockHash: hash(1022) },
+      }),
+    );
+    coordinator.acceptEvent(
+      signal(3001, {
+        payload: { transactionHash: hash(3001), blockHash: hash(1032) },
+      }),
+    );
+    await coordinator.close();
+
+    expect(errors).to.deep.equal(["negative liquidityGross at tick -198173"]);
+    expect(market.reloads).to.deep.equal([{ number: 102, hash: hash(102) }]);
+    expect(views).to.have.length(1);
+    expect(views[0]).to.include({ transactionHash: hash(3001) });
+    expect(coordinator.status()).to.include({
+      canonicalReloadCount: 1,
+      canonicalSyncCount: 2,
     });
   });
 });

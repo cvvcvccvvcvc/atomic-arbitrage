@@ -199,7 +199,26 @@ Pancake signal logs в одном 20-секундном окне: до multi-rou
 preconfirmation signal/simulation завершился самостоятельно, без errors и gaps.
 Он получил 30 heads, 11 pending logs и потратил 10 receipt плюс 11 block reads;
 hydration p50 составил `255 ms`, planner p50 `3.2 ms`, signal-to-evaluation p50
-`318 ms`. Это выбранный профиль следующего 72-часового read-only run.
+`318 ms`.
+
+Первый длительный filtered-run остановлен после 2 часов 39 минут: 440 local
+plans, 216 exact evaluations, 11 recorded errors и 50 connection epochs. Семь
+ошибок были повторным нарушением V3 liquidity invariant после накопленного
+расхождения replica; coordinator теперь выполняет полный canonical reload после
+такого сбоя. Второе ограничение run — искусственный максимум `$5,000`: старый
+baseline чаще всего выбирал именно его, поэтому он не находил экономический
+оптимум.
+
+Read-only проверка диапазона до `$50,000` нашла допустимый exact cycle с net
+`$1.489741`; Morpho держал около `215.9m USDC`, а строгий Vault deposit limit
+составлял `10m USDC`. Полный локальный поиск по 48–50 котировкам до этого лимита
+занимал `2–11 ms`. Следующий shadow использует Vault limit как верхнюю границу и
+local gross gate `$0.07`, покрывающий оценку газа и минимальный net `$0.05`.
+
+Alchemy `pendingLogs/newHeads` на RUVDS закрывались через 1–3 минуты, но те же
+потоки на Mac и Selectel жили полные 180 секунд. Поэтому следующий 72-часовой
+read-only run запускается на Selectel после короткого smoke; это меняет хост, но
+не provider-neutral конфигурацию runtime.
 
 Следующий E4 run должен сравнить за одинаковое окно filtered-receipt и полный
 контрольный режим: число уникальных market transactions, совпадение model
