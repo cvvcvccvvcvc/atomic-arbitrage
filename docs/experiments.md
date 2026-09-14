@@ -440,6 +440,31 @@ passing tests. Selectel smoke commit `3080486` обработал 49 блоко�
 `20260914T074649Z-base-profit-portfolio6-72h-3080486`, а предыдущий
 пятирынковый процесс остановлен.
 
+## E4j: USDC → cbBTC
+
+Седьмым Base descriptor выбран Vault `0x5feb…dd27`. Среди ещё не подключённых
+рынков это наиболее простой profit-first кандидат: снимок screening оценивал
+Vault примерно в `$47.5k`, Morpho предоставляет прямой USDC principal без
+premium, а paired cbBTC имеет несколько глубоких прямых выходов. Более крупный
+`USDC→HYDX` пока отложен: его индексированный внешний выход составлял лишь около
+`$4.6k` и требует отдельной модели Hydrex exit pool.
+
+На блоке `51,292,276` Vault разрешал только token0 USDC deposit, держал
+`32,619.812712 USDC` и `0.19290993 cbBTC`, а `deposit0Max` превышал `$10m`.
+Descriptor ограничивает исследовательский поиск `$1m`, сравнивает Pancake V3
+`1 bp`, Aerodrome Slipstream с live dynamic fee около `3.36 bp` и Uniswap V3
+`5 bp`, и вычитает консервативные `$0.05` fixed costs. Прямой source plugin
+зафиксирован runtime code hash, поэтому его незаметная замена закрывает рынок.
+
+Fork на блоке `51,130,466` подтвердил реальный `USDC deposit → withdraw`,
+совпадение локальной ICHI-модели с событиями Vault в пределах `1,000 ppm` и
+побитовое совпадение локального cbBTC→USDC quote с Pancake Quoter. Локальный
+семирынковый smoke обработал 17 последовательных блоков с `0`
+gaps/reloads/RPC/route errors, bootstrap `6.32 s` и общим evaluation p95 не выше
+`41.9 ms`. В этом коротком режиме новый рынок был отрицательным примерно на
+`$0.052` после fixed cost и выбирал минимальный `$1` deposit; это текущий
+ценовой режим, а не основание исключать рынок из длительного shadow.
+
 ## E5: безопасность
 
 До canary нужны:

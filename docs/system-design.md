@@ -56,6 +56,12 @@ Hydrex plugin проверяется по runtime code hash. Его Aerodrome ex
 другому Slipstream deployment и остаётся обычным descriptor с динамической fee;
 domain-модель от адреса router или factory не зависит.
 
+USDC→cbBTC Vault `0x5feb…dd27` добавлен тем же generic token0 descriptor. Он
+сравнивает cbBTC→USDC через Pancake V3 1 bp, Aerodrome Slipstream с динамической
+fee и Uniswap V3 5 bp, а principal берёт из прямой Morpho USDC ликвидности.
+Source plugin имеет неизменяемый ожидаемый runtime code hash; отдельной ветки в
+collector, Vault model или optimizer для этого рынка нет.
+
 Aerodrome `fee()` динамическая, поэтому её нельзя фиксировать на весь run.
 Collector перечитывает одним Multicall все dynamic pools, в которых был event в
 новом блоке, и делает контрольное чтение раз в 60 блоков. Это один HTTP request
