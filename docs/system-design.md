@@ -513,7 +513,10 @@ Hydrex swap в новом timestamp записывает cumulative tick с pre-
 read view не меняется, пока новая версия ещё собирается.
 
 На сетях без preconfirmation feed канонический transport сначала подписывается
-на `newHeads` и узкие адресные `logs`, а затем загружает anchor snapshot. События,
+на `newHeads` и узкие `logs`, а затем загружает anchor snapshot. Критические
+Vault/source/plugin адреса остаются широкими для fail-closed обработки
+неизвестных событий; exit-only pools получают topic-фильтр всех вариантов
+`Swap/Mint/Burn`, поддерживаемых replica. События,
 пришедшие во время bootstrap, буферизуются. Блок применяется только после head
 его ребёнка. Если stream пропустил до 16 последовательных heads, assembler
 сохраняет anchor и уже полученный будущий head, а HTTP adapter дочитывает каждый
@@ -525,6 +528,15 @@ burst. Ошибка backfill, больший разрыв, reconnect, поздн
 parent mismatch по-прежнему вызывают полную reload. Поэтому обычный блок не
 делает HTTP RPC, а редкая потеря WSS-события не требует дорогого snapshot всех
 Vault и pool replicas.
+
+Canonical HTTP и WSS имеют независимые упорядоченные списки endpoint'ов. Один
+retryable transport/rate-limit сбой повторяет primary, затем включает холодные
+fallback по одному и в конце снова primary. Детерминированный `eth_call` revert
+не повторяется на другом провайдере. HTTP failover остаётся внутри чтения
+фиксированного block number, а loaders проверяют block hash до и после составного
+snapshot. Любой WSS reconnect или 15-секундное отсутствие heads создаёт gap и
+новую coherent generation до возобновления оценок. Поэтому fallback не смешивает
+непроверенные состояния и не создаёт трафик в здоровом режиме.
 
 Результат с разными block identities недействителен. Ошибка pool/quoter не
 становится частичным успехом: planner может оценить subset без этого venue только

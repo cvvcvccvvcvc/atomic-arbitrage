@@ -29,12 +29,6 @@ const EXIT_POOLS = Object.freeze([
     feeMode: "dynamic",
     wordRadius: 6,
   }),
-  Object.freeze({
-    id: "uniswap-30bp",
-    poolAddress: "0x6c561b446416e1a00e8e93e221854d6ea4171372",
-    protocol: "uniswap-v3",
-    wordRadius: 1,
-  }),
 ]);
 
 const BASE = Object.freeze({

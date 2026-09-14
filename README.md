@@ -89,6 +89,15 @@ canonical-сверки — `SHADOW_CANONICAL_AUDIT_BLOCKS` (по умолчан�
 перезаписывается. JSONL завершается строкой `kind=summary`, run остаётся
 read-only.
 
+Для canonical portfolio primary HTTP/WSS задаются `BASE_CANONICAL_RPC_URL` и
+`BASE_CANONICAL_WSS_URL`; следующие имена из market descriptor становятся
+холодными fallback. Явный запуск может задать comma-separated
+`SHADOW_CANONICAL_RPC_FALLBACK_URLS` и
+`SHADOW_CANONICAL_WSS_FALLBACK_URLS` рядом с соответствующим
+`SHADOW_CANONICAL_*_URL`. Здоровый primary обслуживает весь поток один: fallback
+не получает дублирующих запросов. `SHADOW_MAXIMUM_HEAD_SILENCE_MS` задаёт
+watchdog canonical heads (по умолчанию 15 секунд).
+
 ## Границы проектов
 
 | Репозиторий | Ответственность |

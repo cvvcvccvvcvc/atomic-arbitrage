@@ -1,0 +1,39 @@
+const RETRYABLE_CODES = new Set(["NETWORK_ERROR", "TIMEOUT", "SERVER_ERROR"]);
+const RETRYABLE_RPC_CODES = new Set([-32603, -32005]);
+const RETRYABLE_MESSAGE =
+  /(?:timeout|timed out|socket|connection|network|fetch failed|rate.?limit|too many requests|capacity limit|compute units|service unavailable|bad gateway|gateway timeout|temporarily unavailable)/iu;
+
+export function isRetryableRpcError(error) {
+  if (error?.code === "CALL_EXCEPTION" || error?.code === "BAD_DATA") return false;
+  if (RETRYABLE_CODES.has(error?.code)) return true;
+  const rpcCode = Number(error?.error?.code ?? error?.info?.error?.code);
+  if (RETRYABLE_RPC_CODES.has(rpcCode)) return true;
+  const status = Number(error?.status ?? error?.response?.status);
+  if (status === 429 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
+  return RETRYABLE_MESSAGE.test(String(error?.message ?? error));
+}
+
+/** Executes one logical read sequentially; healthy requests never fan out. */
+export async function sendWithRpcFallback({
+  method,
+  params,
+  attemptPlan,
+  senders,
+  onAttempt = () => undefined,
+  shouldRetry = isRetryableRpcError,
+}) {
+  for (let attempt = 0; attempt < attemptPlan.length; attempt += 1) {
+    const { endpointIndex } = attemptPlan[attempt];
+    try {
+      const result = await senders[endpointIndex](method, params);
+      onAttempt({ method, endpointIndex, attempt, failed: false });
+      return result;
+    } catch (error) {
+      onAttempt({ method, endpointIndex, attempt, failed: true });
+      if (!shouldRetry(error) || attempt === attemptPlan.length - 1) throw error;
+    }
+  }
+  throw new Error("RPC attempt plan is empty");
+}

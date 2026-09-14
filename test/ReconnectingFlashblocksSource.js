@@ -30,11 +30,13 @@ class ControlledSource {
 
 function harness(sources, options = {}) {
   const waits = [];
+  const factoryCalls = [];
   const connections = [];
   const events = [];
   const disconnects = [];
   const source = new ReconnectingFlashblocksSource({
-    sourceFactory() {
+    sourceFactory(context) {
+      factoryCalls.push(context);
       const next = sources.shift();
       if (!next) throw new Error("test source exhausted");
       return next;
@@ -46,6 +48,7 @@ function harness(sources, options = {}) {
   return {
     source,
     waits,
+    factoryCalls,
     connections,
     events,
     disconnects,
@@ -109,6 +112,11 @@ describe("reconnecting Flashblocks source", function () {
     expect(ready.connectionEpoch).to.equal(1);
     expect(state.waits).to.deep.equal([100, 150]);
     expect(state.connections[0]).to.include({ epoch: 1, failedAttempts: 2 });
+    expect(state.factoryCalls).to.deep.equal([
+      { reconnecting: false, failedAttempts: 0 },
+      { reconnecting: false, failedAttempts: 1 },
+      { reconnecting: false, failedAttempts: 2 },
+    ]);
     state.source.stop();
   });
 

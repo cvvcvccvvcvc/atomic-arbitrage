@@ -83,9 +83,13 @@ export class CanonicalLogsWebSocketSource {
   #url;
   #logFilters;
   #connectionTimeoutMs;
+  #maximumHeadSilenceMs;
   #webSocketFactory;
   #now;
+  #setTimer;
+  #clearTimer;
   #socket = null;
+  #headSilenceTimer = null;
   #started = false;
   #stopped = false;
   #subscriptions = new Map();
@@ -94,8 +98,11 @@ export class CanonicalLogsWebSocketSource {
     url,
     logFilters,
     connectionTimeoutMs = 10_000,
+    maximumHeadSilenceMs = 15_000,
     webSocketFactory = (endpoint) => new WebSocket(endpoint),
     now = () => performance.now(),
+    setTimer = (callback, milliseconds) => setTimeout(callback, milliseconds),
+    clearTimer = (timer) => clearTimeout(timer),
   }) {
     if (typeof url !== "string" || !url.startsWith("wss://")) {
       throw new TypeError("canonical stream url must be a wss:// endpoint");
@@ -103,15 +110,25 @@ export class CanonicalLogsWebSocketSource {
     if (!Number.isInteger(connectionTimeoutMs) || connectionTimeoutMs <= 0) {
       throw new TypeError("connectionTimeoutMs must be a positive integer");
     }
+    if (!Number.isInteger(maximumHeadSilenceMs) || maximumHeadSilenceMs <= 0) {
+      throw new TypeError("maximumHeadSilenceMs must be a positive integer");
+    }
     if (typeof webSocketFactory !== "function") {
       throw new TypeError("webSocketFactory must be a function");
     }
     if (typeof now !== "function") throw new TypeError("now must be a function");
+    if (typeof setTimer !== "function") throw new TypeError("setTimer must be a function");
+    if (typeof clearTimer !== "function") {
+      throw new TypeError("clearTimer must be a function");
+    }
     this.#url = url;
     this.#logFilters = normalizeFilters(logFilters);
     this.#connectionTimeoutMs = connectionTimeoutMs;
+    this.#maximumHeadSilenceMs = maximumHeadSilenceMs;
     this.#webSocketFactory = webSocketFactory;
     this.#now = now;
+    this.#setTimer = setTimer;
+    this.#clearTimer = clearTimer;
   }
 
   start({ onEvent, onDisconnect = () => undefined }) {
@@ -146,6 +163,7 @@ export class CanonicalLogsWebSocketSource {
         if (disconnected || this.#stopped) return;
         disconnected = true;
         this.#stopped = true;
+        this.#clearHeadSilenceTimer();
         this.#subscriptions.clear();
         onDisconnect(error);
       };
@@ -215,6 +233,9 @@ export class CanonicalLogsWebSocketSource {
             ready = true;
             settled = true;
             clearTimeout(timeout);
+            this.#armHeadSilenceTimer(() =>
+              fail(new Error("canonical head stream became idle")),
+            );
             resolve(Object.freeze({ subscriptionCount: expected }));
           }
           return;
@@ -223,17 +244,21 @@ export class CanonicalLogsWebSocketSource {
         const kind = this.#subscriptions.get(message.params?.subscription);
         if (!kind) return;
         try {
-          onEvent(
-            Object.freeze({
-              kind,
-              receivedAtMs: this.#now(),
-              wireBytes,
-              stream: kind,
-              ...(kind === "canonical-head"
-                ? { head: compactHead(message.params.result) }
-                : { payload: compactLog(message.params.result) }),
-            }),
-          );
+          const normalized = Object.freeze({
+            kind,
+            receivedAtMs: this.#now(),
+            wireBytes,
+            stream: kind,
+            ...(kind === "canonical-head"
+              ? { head: compactHead(message.params.result) }
+              : { payload: compactLog(message.params.result) }),
+          });
+          if (kind === "canonical-head") {
+            this.#armHeadSilenceTimer(() =>
+              fail(new Error("canonical head stream became idle")),
+            );
+          }
+          onEvent(normalized);
         } catch (error) {
           disconnect(error);
           close();
@@ -252,8 +277,23 @@ export class CanonicalLogsWebSocketSource {
 
   stop() {
     this.#stopped = true;
+    this.#clearHeadSilenceTimer();
     this.#subscriptions.clear();
     this.#socket?.close();
     this.#socket = null;
+  }
+
+  #clearHeadSilenceTimer() {
+    if (this.#headSilenceTimer === null) return;
+    this.#clearTimer(this.#headSilenceTimer);
+    this.#headSilenceTimer = null;
+  }
+
+  #armHeadSilenceTimer(onTimeout) {
+    this.#clearHeadSilenceTimer();
+    this.#headSilenceTimer = this.#setTimer(() => {
+      this.#headSilenceTimer = null;
+      onTimeout();
+    }, this.#maximumHeadSilenceMs);
   }
 }

@@ -329,6 +329,13 @@ Aerodrome route достигло незагруженного слова. Общ
 Fork сверка подтвердила точное совпадение локального Aerodrome output с router в
 обоих направлениях.
 
+Четырёхчасовой восьмирынковый run позже показал, что более глубокий Aerodrome
+cbBTC pool создал 18,123 log notifications, но ни разу не выиграл прибыльную
+котировку ни в одном направлении. Low-fee Aerodrome выиграл 706 из 895
+прибыльных block observations, остальные выиграл Pancake. Дорогой deep route
+исключён из hot descriptor; Uniswap 5 bp оставлен как дешёвый наблюдаемый
+кандидат.
+
 Selectel smoke общего трёхрыночного процесса с bootstrap concurrency `2`
 обработал 89 блоков: `0` gaps/errors/stale work, `0` stderr, planner p95 около
 `30 ms`. Bootstrap занял `59.6 s` и пережил один повтор provider-вызова; 52
@@ -351,10 +358,12 @@ MCADE→WETH сочетает примерно `$3.5k` выхода с отсу�
 principal. WETH→USDC имеет до `4,000 WETH` разрешённого депозита, большой Morpho
 WETH balance и глубокие прямые выходы.
 
-Descriptor сравнивает Pancake V3 1 bp, Aerodrome Slipstream 0.8 bp и Uniswap V3
-30 bp на одном coherent block. Высокая fee Uniswap не исключает его: большая
-active liquidity может выиграть на крупном paired-USDC объёме. Optimizer ищет
-размер отдельно для каждого exit curve и выбирает максимальный net result.
+Descriptor сравнивает Pancake V3 1 bp и Aerodrome Slipstream 0.8 bp на одном
+coherent block. Первоначально также наблюдался Uniswap V3 30 bp, но за 7,152
+блока он ни разу не выиграл прибыльную WETH→USDC или USDC→WETH котировку и создал
+2,457 оплачиваемых log notifications. Он исключён из hot descriptor; повторная
+проверка относится к ограниченному offline experiment после изменения fee или
+ликвидности, а не к постоянному polling.
 
 Fork на блоке `51,130,466` подтвердил реальный token0-only
 `deposit → withdraw`; Pancake USDC→WETH output совпал с on-chain quoter. Перед
@@ -377,6 +386,20 @@ route участвует в общем event-driven fee refresh. Более ме
 безопасное подключение требует route-specific sizing cap, чтобы глубокий route
 не ограничивался узким bitmap-окном мелкого пула.
 
+Обратный Vault `0xc351…aeee` разрешает только token1 cbXRP и является отдельным
+источником прибыли. Он делит Hydrex source, plugin и Aerodrome exit с
+WETH→cbXRP, поэтому историческое окно 7,152 блоков не добавило ни одного нового
+регулярного WSS event: у нового Vault не было собственных logs или релевантных
+transfers. Morpho держал около `99.0m cbXRP`, а live `deposit1Max` был `10m
+cbXRP`; descriptor ограничен на один шаг ниже строгой границы Vault.
+
+Fork на блоке `51,130,466` подтвердил реальный `1,000 cbXRP deposit → withdraw`
+и точное совпадение локальной WETH→cbXRP котировки с Aerodrome router. Первый
+двухминутный девятирынковый Chainstack smoke обработал 62 блока: `0`
+gaps/reloads/errors/route failures, `0/106` failed HTTP calls, bootstrap `5.90
+s`. cbXRP→WETH был локально положительным в 24 строках; это одно короткое ценовое
+состояние, а не 24 независимые сделки.
+
 Локальный 30-секундный portfolio smoke обработал 16 блоков без
 gaps/reloads/errors; WETH→cbXRP был положительным во всех строках, размер менялся
 от `10.343` до `33.198 WETH`, conservative net — от `0.000675` до `0.001433
@@ -395,7 +418,7 @@ Ankr canonical HTTP и общей Alchemy canonical-подпиской. Перв
 ## E4h: USDC → WETH как обратное направление
 
 USDC-deposit Vault `0x0C9b…26c6` использует тот же Hydrex source и те же
-Pancake/Aerodrome/Uniswap exits, что WETH→USDC. Morpho предоставляет прямой USDC
+Pancake/Aerodrome exits, что WETH→USDC. Morpho предоставляет прямой USDC
 principal без premium. Live exact local screen выбрал Pancake 1 bp около
 `25,195.9 USDC`: gross `0.060495 USDC`, conservative net `0.010495 USDC` после
 фиксированного shadow cost `$0.05`. Это слишком тонко для production-решения,

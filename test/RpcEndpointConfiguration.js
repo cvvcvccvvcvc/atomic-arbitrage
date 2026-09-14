@@ -1,0 +1,121 @@
+import { expect } from "chai";
+
+import { configuredRpcUrls } from "../src/config/configuredRpcUrls.js";
+import { rpcEndpointRetryPlan } from "../src/config/rpcEndpointRetryPlan.js";
+import {
+  isRetryableRpcError,
+  sendWithRpcFallback,
+} from "../src/adapters/evm/sendWithRpcFallback.js";
+
+const specs = [
+  {
+    providerEnvironment: {
+      rpc: ["PRIMARY_RPC", "FALLBACK_RPC"],
+      wss: ["PRIMARY_WSS", "FALLBACK_WSS"],
+    },
+  },
+];
+
+describe("RPC endpoint configuration", function () {
+  it("resolves and deduplicates role-specific endpoints in declared order", function () {
+    expect(
+      configuredRpcUrls({
+        specs,
+        kind: "wss",
+        scheme: "wss://",
+        environment: {
+          PRIMARY_WSS: "wss://primary.invalid",
+          FALLBACK_WSS: "wss://fallback.invalid",
+        },
+      }),
+    ).to.deep.equal(["wss://primary.invalid", "wss://fallback.invalid"]);
+  });
+
+  it("supports an explicit primary and comma-separated cold fallbacks", function () {
+    expect(
+      configuredRpcUrls({
+        specs,
+        kind: "rpc",
+        scheme: "http",
+        environment: {
+          SHADOW_CANONICAL_RPC_URL: "https://primary.invalid",
+          SHADOW_CANONICAL_RPC_FALLBACK_URLS:
+            "https://fallback-a.invalid, https://fallback-b.invalid",
+        },
+      }),
+    ).to.deep.equal([
+      "https://primary.invalid",
+      "https://fallback-a.invalid",
+      "https://fallback-b.invalid",
+    ]);
+  });
+
+  it("retries primary once, checks fallbacks once, then returns to primary", function () {
+    expect(
+      rpcEndpointRetryPlan([
+        "wss://primary.invalid",
+        "wss://fallback-a.invalid",
+        "wss://fallback-b.invalid",
+      ]).map(({ endpointIndex }) => endpointIndex),
+    ).to.deep.equal([0, 0, 1, 2, 0]);
+  });
+
+  it("uses the fallback only after two retryable primary failures", async function () {
+    const calls = [];
+    const attempts = [];
+    const primary = async () => {
+      calls.push("primary");
+      throw Object.assign(new Error("request timed out"), { code: "TIMEOUT" });
+    };
+    const fallback = async () => {
+      calls.push("fallback");
+      return "ok";
+    };
+
+    expect(
+      await sendWithRpcFallback({
+        method: "eth_getBlockByNumber",
+        params: ["latest", false],
+        attemptPlan: rpcEndpointRetryPlan(["primary", "fallback"]),
+        senders: [primary, fallback],
+        onAttempt: (attempt) => attempts.push(attempt),
+      }),
+    ).to.equal("ok");
+    expect(calls).to.deep.equal(["primary", "primary", "fallback"]);
+    expect(attempts.map(({ endpointIndex, failed }) => [endpointIndex, failed])).to.deep.equal([
+      [0, true],
+      [0, true],
+      [1, false],
+    ]);
+  });
+
+  it("does not repeat deterministic execution failures", async function () {
+    const calls = [];
+    const error = Object.assign(new Error("execution reverted"), {
+      code: "CALL_EXCEPTION",
+    });
+    let caught;
+    try {
+      await sendWithRpcFallback({
+        method: "eth_call",
+        params: [],
+        attemptPlan: rpcEndpointRetryPlan(["primary", "fallback"]),
+        senders: [
+          async () => {
+            calls.push("primary");
+            throw error;
+          },
+          async () => {
+            calls.push("fallback");
+            return "unexpected";
+          },
+        ],
+      });
+    } catch (failure) {
+      caught = failure;
+    }
+    expect(caught).to.equal(error);
+    expect(calls).to.deep.equal(["primary"]);
+    expect(isRetryableRpcError(error)).to.equal(false);
+  });
+});

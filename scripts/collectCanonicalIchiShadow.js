@@ -8,8 +8,6 @@ import {
   getAddress,
   Interface,
   JsonRpcProvider,
-  id,
-  zeroPadValue,
 } from "ethers";
 
 import { createIchiMarketLogMatcher } from "../src/adapters/base/ichiMarketLogMatcher.js";
@@ -25,10 +23,13 @@ import { readMulticall3 } from "../src/adapters/evm/readMulticall3.js";
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
 import { loadCanonicalGapBackfill } from "../src/adapters/evm/loadCanonicalGapBackfill.js";
 import { createSharedSnapshotLoader } from "../src/app/services/sharedSnapshotLoader.js";
+import { canonicalMarketLogFilters } from "../src/adapters/evm/canonicalMarketLogFilters.js";
+import { sendWithRpcFallback } from "../src/adapters/evm/sendWithRpcFallback.js";
+import { configuredRpcUrls } from "../src/config/configuredRpcUrls.js";
+import { rpcEndpointRetryPlan } from "../src/config/rpcEndpointRetryPlan.js";
 
 const AAVE_POOL_ABI = ["function FLASHLOAN_PREMIUM_TOTAL() view returns(uint128)"];
 const POOL_FEE_INTERFACE = new Interface(["function fee() view returns(uint24)"]);
-const TRANSFER_TOPIC = id("Transfer(address,address,uint256)");
 const DEFAULT_QUOTE_ORIGIN = "0x1000000000000000000000000000000000000001";
 
 function positiveInteger(name, raw, fallback) {
@@ -67,31 +68,6 @@ function exitPools(spec) {
     throw new Error(`market ${spec.id} must define at least one exit pool`);
   }
   return pools;
-}
-
-function configuredUrl(specs, kind, scheme) {
-  const overrideName = `SHADOW_CANONICAL_${kind.toUpperCase()}_URL`;
-  const override = process.env[overrideName];
-  if (override !== undefined) {
-    if (!override.startsWith(scheme)) {
-      throw new Error(`${overrideName} must use ${scheme}`);
-    }
-    return override;
-  }
-  const names = specs[0].providerEnvironment?.[kind] ?? [];
-  const compatible = specs.every(
-    (spec) =>
-      JSON.stringify(spec.providerEnvironment?.[kind] ?? []) ===
-      JSON.stringify(names),
-  );
-  if (!compatible) {
-    throw new Error(`all markets must use the same ${kind} provider configuration`);
-  }
-  for (const name of names) {
-    const value = process.env[name];
-    if (typeof value === "string" && value.startsWith(scheme)) return value;
-  }
-  throw new Error(`${names.join(" or ")} must be configured with ${scheme}`);
 }
 
 function json(value) {
@@ -172,29 +148,6 @@ function fixedCost(spec, marketCount) {
   throw new Error(`market ${spec.id} has no supported conservative cost model`);
 }
 
-function logFiltersFor(specs) {
-  const core = new Set();
-  const filters = [];
-  for (const spec of specs) {
-    for (const address of [
-      spec.vaultSpec.vaultAddress,
-      spec.vaultSpec.sourcePoolAddress,
-      spec.vaultSpec.sourcePluginAddress,
-      spec.vaultSpec.sourcePluginBeaconAddress,
-      ...exitPools(spec).map((pool) => pool.poolAddress),
-    ].filter(Boolean)) {
-      core.add(address);
-    }
-    const vaultTopic = zeroPadValue(spec.vaultSpec.vaultAddress, 32);
-    const tokens = [spec.vaultSpec.token0Address, spec.vaultSpec.token1Address];
-    filters.push(
-      { address: tokens, topics: [TRANSFER_TOPIC, vaultTopic] },
-      { address: tokens, topics: [TRANSFER_TOPIC, null, vaultTopic] },
-    );
-  }
-  return [{ address: [...core] }, ...filters];
-}
-
 function marketRuntime(
   spec,
   provider,
@@ -265,7 +218,7 @@ if (chainIds.size !== 1) {
   throw new Error("one canonical shadow process can only monitor one chain");
 }
 const chainId = specs[0].chainId;
-const canonicalLogFilters = logFiltersFor(specs);
+const canonicalLogFilters = canonicalMarketLogFilters(specs);
 const durationSeconds = positiveInteger(
   "SHADOW_DURATION_SECONDS",
   process.env.SHADOW_DURATION_SECONDS,
@@ -277,8 +230,10 @@ if (
 ) {
   throw new Error("SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS requires exactly one market");
 }
-const rpcUrl = configuredUrl(specs, "rpc", "http");
-const wssUrl = configuredUrl(specs, "wss", "wss://");
+const rpcUrls = configuredRpcUrls({ specs, kind: "rpc", scheme: "http" });
+const wssUrls = configuredRpcUrls({ specs, kind: "wss", scheme: "wss://" });
+const rpcRetryPlan = rpcEndpointRetryPlan(rpcUrls);
+const wssRetryPlan = rpcEndpointRetryPlan(wssUrls);
 const outputDirectory = path.resolve(
   process.env.SHADOW_OUTPUT_DIRECTORY ??
     `runs/${specs.map(({ id }) => id).join("+")}`,
@@ -294,16 +249,20 @@ const errors = createWriteStream(path.join(outputDirectory, "errors.jsonl"), {
   flags: "a",
 });
 
-const request = new FetchRequest(rpcUrl);
-request.timeout = positiveInteger(
+const rpcTimeoutMs = positiveInteger(
   "SHADOW_RPC_TIMEOUT_MS",
   process.env.SHADOW_RPC_TIMEOUT_MS,
   30_000,
 );
-const provider = new JsonRpcProvider(request, chainId, {
-  staticNetwork: true,
-  batchMaxCount: 1,
+const rpcProviders = rpcUrls.map((url) => {
+  const request = new FetchRequest(url);
+  request.timeout = rpcTimeoutMs;
+  return new JsonRpcProvider(request, chainId, {
+    staticNetwork: true,
+    batchMaxCount: 1,
+  });
 });
+const provider = rpcProviders[0];
 const quoteOrigin = getAddress(
   process.env.SHADOW_QUOTE_ORIGIN ?? DEFAULT_QUOTE_ORIGIN,
 );
@@ -331,18 +290,31 @@ const sharedPoolSnapshotLoader = createSharedSnapshotLoader({
       multicallAddress ?? "",
     ].join(":"),
 });
-const rpc = { total: 0, failed: 0, byMethod: {} };
-const send = provider.send.bind(provider);
-provider.send = async (method, params) => {
-  rpc.total += 1;
-  rpc.byMethod[method] = (rpc.byMethod[method] ?? 0) + 1;
-  try {
-    return await send(method, params);
-  } catch (error) {
-    rpc.failed += 1;
-    throw error;
-  }
+const rpc = {
+  total: 0,
+  failed: 0,
+  fallbackSuccesses: 0,
+  lastEndpointIndex: null,
+  configuredEndpoints: rpcUrls.length,
+  byMethod: {},
 };
+const rpcSenders = rpcProviders.map((rpcProvider) =>
+  rpcProvider.send.bind(rpcProvider),
+);
+provider.send = (method, params) =>
+  sendWithRpcFallback({
+    method,
+    params,
+    attemptPlan: rpcRetryPlan,
+    senders: rpcSenders,
+    onAttempt({ endpointIndex, failed }) {
+      rpc.total += 1;
+      rpc.byMethod[method] = (rpc.byMethod[method] ?? 0) + 1;
+      rpc.lastEndpointIndex = endpointIndex;
+      if (failed) rpc.failed += 1;
+      else if (endpointIndex !== 0) rpc.fallbackSuccesses += 1;
+    },
+  });
 
 const premiums = await Promise.all(
   specs.map((spec) => fundingCostBps(spec, provider)),
@@ -405,6 +377,8 @@ const stats = {
   staleWork: 0,
   connectionEpoch: 0,
   connections: 0,
+  connectionEndpointIndex: null,
+  configuredWssEndpoints: wssUrls.length,
   wireBytes: 0,
   signalEvents: {
     canonicalHead: 0,
@@ -773,15 +747,22 @@ function dispatch(events, eventGeneration = generation) {
 
 const source = new ReconnectingWebSocketSource({
   label: `chain ${chainId} canonical stream`,
-  sourceFactory: () =>
-    new CanonicalLogsWebSocketSource({
-      url: wssUrl,
+  sourceFactory: ({ failedAttempts = 0 } = {}) => {
+    const endpoint = wssRetryPlan[Math.min(failedAttempts, wssRetryPlan.length - 1)];
+    return new CanonicalLogsWebSocketSource({
+      url: endpoint.url,
       logFilters: canonicalLogFilters,
-    }),
+      maximumHeadSilenceMs: positiveInteger(
+        "SHADOW_MAXIMUM_HEAD_SILENCE_MS",
+        process.env.SHADOW_MAXIMUM_HEAD_SILENCE_MS,
+        15_000,
+      ),
+    });
+  },
   maximumReconnectAttempts: positiveInteger(
     "SHADOW_MAXIMUM_RECONNECT_ATTEMPTS",
     process.env.SHADOW_MAXIMUM_RECONNECT_ATTEMPTS,
-    8,
+    wssRetryPlan.length - 1,
   ),
 });
 
@@ -800,6 +781,10 @@ await source.start({
   onConnection(connection) {
     stats.connections += 1;
     stats.connectionEpoch = connection.epoch;
+    stats.connectionEndpointIndex =
+      wssRetryPlan[
+        Math.min(connection.failedAttempts, wssRetryPlan.length - 1)
+      ].endpointIndex;
   },
   onDisconnect(error) {
     fail(error);
@@ -831,7 +816,7 @@ clearTimeout(timeout);
 clearInterval(statusTimer);
 source.stop();
 await work;
-provider.destroy();
+for (const rpcProvider of rpcProviders) rpcProvider.destroy();
 stats.finishedAt = new Date().toISOString();
 await writeLine(statuses, {
   ...statusSnapshot(outcome.kind),

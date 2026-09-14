@@ -31,13 +31,6 @@ const EXIT_POOLS = Object.freeze([
     wordRadius: 2,
   }),
   Object.freeze({
-    id: "aerodrome-deep",
-    poolAddress: "0x42d4a22cad0f5a49681a5715ce994af73a43b76b",
-    protocol: "aerodrome-slipstream",
-    feeMode: "dynamic",
-    wordRadius: 1,
-  }),
-  Object.freeze({
     id: "uniswap-5bp",
     poolAddress: "0x7aea2e8a3843516afa07293a10ac8e49906dabd1",
     protocol: "uniswap-v3",

@@ -85,7 +85,9 @@ export class ReconnectingWebSocketSource {
     let failures = 0;
     let lastError;
     while (!this.#stopped) {
-      const source = this.#sourceFactory();
+      const source = this.#sourceFactory(
+        Object.freeze({ reconnecting, failedAttempts: failures }),
+      );
       const connection = {
         source,
         epoch: this.#epoch + 1,

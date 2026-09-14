@@ -148,4 +148,42 @@ describe("canonical logs WebSocket source", function () {
     expect(error.message).to.equal("canonical subscription failed: not supported");
     expect(socket.closed).to.equal(true);
   });
+
+  it("disconnects a ready socket when canonical heads become silent", async function () {
+    const socket = new FakeWebSocket();
+    const scheduled = [];
+    const cleared = [];
+    const disconnects = [];
+    const source = new CanonicalLogsWebSocketSource({
+      url: "wss://unused.invalid",
+      logFilters: [{ address: ["0x1"] }],
+      maximumHeadSilenceMs: 12_345,
+      webSocketFactory() {
+        queueMicrotask(() => socket.emit("open"));
+        return socket;
+      },
+      setTimer(callback, milliseconds) {
+        const timer = { callback, milliseconds };
+        scheduled.push(timer);
+        return timer;
+      },
+      clearTimer(timer) {
+        cleared.push(timer);
+      },
+    });
+
+    await source.start({
+      onEvent: () => undefined,
+      onDisconnect: (error) => disconnects.push(error),
+    });
+    expect(scheduled).to.have.length(1);
+    expect(scheduled[0].milliseconds).to.equal(12_345);
+
+    scheduled[0].callback();
+
+    expect(disconnects.map(({ message }) => message)).to.deep.equal([
+      "canonical head stream became idle",
+    ]);
+    expect(socket.closed).to.equal(true);
+  });
 });

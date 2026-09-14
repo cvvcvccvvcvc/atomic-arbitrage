@@ -162,24 +162,36 @@ Alchemy: 979 событий для 90 блоков, `130.6 MB`, максимум
 Один план поэтому может дать отдельные Base и BSC endpoints, но BSC transport
 нужно проверить после создания второго node.
 
-Текущая проекция Base составляет `~16.9–17.6m RU/month`: `~10.50m` canonical
-portfolio плюс `~6.4–7.1m` compact pending. Она помещается в Growth allowance.
-Если добавить ранее измеренные `~6.3m RU/month` BSC canonical, общий диапазон
-станет `~23.2–23.9m`; Growth с overage обойдётся примерно в `$97–108/month` и
-останется дешевле Pro `$199`. Это стартовый budget по коротким окнам, а не
-предел: решение о следующем тарифе принимается по недельным event counters.
+Growth оплачен 14.09.2026. Chainstack назначается primary для Base signal,
+canonical, pending receipt/block и simulation. Alchemy сохраняется как холодный
+fallback и parity reference, но не используется до обновления исчерпанной
+месячной квоты. URL назначаются по ролям через env; planner/coordinator не знает
+имя провайдера.
 
-Предварительное назначение после оплаты: Chainstack — primary для Base signal,
-canonical, pending receipt/block и simulation; Alchemy остаётся независимым
-fallback и parity reference. URL продолжают назначаться по ролям через env:
-код planner/coordinator не знает имя провайдера, а fallback начинает новый
-attempt со всеми identity checks.
+Четырёхчасовой run на 7,152 блоках показал два безопасных источника экономии.
+Aerodrome deep cbBTC и Uniswap WETH/USDC 30 bp создали соответственно 18,123 и
+2,457 notifications, но ни разу не выиграли прибыльную котировку; они удалены из
+hot descriptors. Из оставшихся exit-only событий 11,622 относились к `Collect`
+и другим сообщениям, которые V3 replica не использует. Topic subscription теперь
+оставляет все поддерживаемые `Swap/Mint/Burn`, а критические Vault/source/plugin
+адреса остаются широкими. На отдельном 62-блочном окне новый фильтр сохранил 540
+из 734 прежних релевантных delivery (`26.4%` экономии) без потери model event.
 
-Практический вывод по Base: Growth имеет смысл покупать. После оплаты нужно
-создать отдельный BSC node, повторить canonical WSS/HTTP smoke и только затем
-переводить BSC long-run. Постоянный full `newFlashblocks` не включать: compact
-path быстрее укладывается в allowance и уже сохраняет обязательную полную
-симуляцию перед будущим submit.
+С учётом обоих изменений measured canonical projection снижается примерно с
+`10.50m` до `6.1m RU/month`. Девятый cbXRP→WETH рынок переиспользует существующие
+source/exit адреса и на историческом окне имел нулевую добавочную регулярную WSS
+нагрузку. Вместе с compact pending `6.4–7.1m` текущая Base проекция составляет
+`~12.5–13.2m RU/month`, оставляя `~6.8–7.5m` allowance. Это бюджет по коротким
+окнам; решение о новых сетях принимается по недельным counters. BSC пока не
+запускается.
+
+Primary retry и fallback не создают расхода в здоровом режиме. При retryable
+transport/rate-limit ошибке primary пробуется дважды, затем каждый разрешённый
+fallback один раз и в конце снова primary. Детерминированный contract revert не
+повторяется. Каждый WSS reconnect и 15-секундный head silence создаёт gap и
+полную coherent recovery; status содержит только endpoint index. Постоянный full
+`newFlashblocks` не включается: compact path сохраняет обязательную полную
+симуляцию перед будущим submit при меньшем RU.
 
 ## RUVDS smoke
 

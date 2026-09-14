@@ -75,11 +75,7 @@ describe("Base WETH/USDC inverse ICHI model on fork", function () {
         }),
       ),
     );
-    expect(poolSnapshots.map(({ feePips }) => feePips)).to.deep.equal([
-      100,
-      80,
-      3_000,
-    ]);
+    expect(poolSnapshots.map(({ feePips }) => feePips)).to.deep.equal([100, 80]);
 
     const depositAmount = parseEther("5");
     const prediction = quoteIchiImmediateExit(snapshot, depositAmount);

@@ -9,6 +9,11 @@ const POOL_EVENTS = new Interface([
   "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 overrideFee, uint24 pluginFee)",
 ]);
 
+const eventTopics = [];
+POOL_EVENTS.forEachEvent((event) => eventTopics.push(event.topicHash));
+
+export const CONCENTRATED_LIQUIDITY_EVENT_TOPICS = Object.freeze(eventTopics);
+
 export function decodeConcentratedLiquidityLog(log) {
   let parsed;
   try {

@@ -1,0 +1,77 @@
+import { expect } from "chai";
+import { id, zeroPadValue } from "ethers";
+
+import { canonicalMarketLogFilters } from "../src/adapters/evm/canonicalMarketLogFilters.js";
+import { CONCENTRATED_LIQUIDITY_EVENT_TOPICS } from "../src/adapters/evm/concentratedLiquidityLogDecoder.js";
+
+const address = (value) => `0x${value.toString(16).padStart(40, "0")}`;
+
+function market(idValue, overrides = {}) {
+  return {
+    id: `market-${idValue}`,
+    vaultSpec: {
+      vaultAddress: address(idValue),
+      sourcePoolAddress: address(100 + idValue),
+      sourcePluginAddress: address(200 + idValue),
+      sourcePluginBeaconAddress: address(300 + idValue),
+      token0Address: address(400),
+      token1Address: address(401),
+      ...overrides.vaultSpec,
+    },
+    exitPools: overrides.exitPools ?? [
+      { id: "exit", poolAddress: address(500 + idValue) },
+    ],
+  };
+}
+
+describe("canonical market log filters", function () {
+  it("keeps critical contracts broad and narrows exit-only pools", function () {
+    const spec = market(1);
+    const filters = canonicalMarketLogFilters([spec]);
+
+    expect(filters[0]).to.deep.equal({
+      address: [
+        spec.vaultSpec.vaultAddress,
+        spec.vaultSpec.sourcePoolAddress,
+        spec.vaultSpec.sourcePluginAddress,
+        spec.vaultSpec.sourcePluginBeaconAddress,
+      ],
+    });
+    expect(filters[1]).to.deep.equal({
+      address: [spec.exitPools[0].poolAddress],
+      topics: [[...CONCENTRATED_LIQUIDITY_EVENT_TOPICS]],
+    });
+    expect(filters.slice(2)).to.deep.equal([
+      {
+        address: [spec.vaultSpec.token0Address, spec.vaultSpec.token1Address],
+        topics: [
+          id("Transfer(address,address,uint256)"),
+          zeroPadValue(spec.vaultSpec.vaultAddress, 32),
+        ],
+      },
+      {
+        address: [spec.vaultSpec.token0Address, spec.vaultSpec.token1Address],
+        topics: [
+          id("Transfer(address,address,uint256)"),
+          null,
+          zeroPadValue(spec.vaultSpec.vaultAddress, 32),
+        ],
+      },
+    ]);
+  });
+
+  it("does not narrow an exit pool that is also state-critical", function () {
+    const shared = address(777);
+    const spec = market(2, {
+      vaultSpec: { sourcePoolAddress: shared },
+      exitPools: [{ id: "shared", poolAddress: shared }],
+    });
+    const filters = canonicalMarketLogFilters([spec]);
+
+    expect(filters).to.have.length(3);
+    expect(filters[0].address).to.include(shared);
+    expect(filters.some((filter) => Array.isArray(filter.topics?.[0]))).to.equal(
+      false,
+    );
+  });
+});
