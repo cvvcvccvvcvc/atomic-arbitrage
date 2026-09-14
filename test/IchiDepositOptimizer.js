@@ -129,7 +129,10 @@ describe("ICHI deposit optimizer", function () {
   });
 
   it("finds the largest local quote range after a classified capacity error", async function () {
-    const capacityError = new Error("bounded snapshot exhausted");
+    const capacityError = Object.assign(
+      new Error("bounded snapshot exhausted"),
+      { maximumAmountIn: 1_500n },
+    );
     const successfulQuotes = [];
     const result = await optimizeIchiDeposit({
       vaultSnapshot: {
@@ -148,11 +151,12 @@ describe("ICHI deposit optimizer", function () {
       minimumDeposit: 100n,
       maximumDeposit: 10_000n,
       depositResolution: 100n,
-      isQuoteCapacityError: (error) => error === capacityError,
+      quoteCapacityFromError: (error) =>
+        error === capacityError ? error.maximumAmountIn : null,
     });
 
     expect(result.quoteCapacityLimited).to.equal(true);
-    expect(result.quoteCapacityFailures).to.be.greaterThan(0);
+    expect(result.quoteCapacityFailures).to.equal(1);
     expect(result.boundedMaximum).to.be.lessThan(10_000n);
     expect(Math.max(...successfulQuotes.map(Number))).to.be.at.most(1_500);
   });

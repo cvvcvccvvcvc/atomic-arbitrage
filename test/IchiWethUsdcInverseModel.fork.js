@@ -181,8 +181,10 @@ describe("Base WETH/USDC inverse ICHI model on fork", function () {
         fixedCostDepositToken: spec.conservativeCost.amount,
         proportionalCostBps: 0,
         poolId: poolSpec.id,
-        isQuoteCapacityError: (error) =>
-          error?.name === "IncompleteTickSnapshot",
+        quoteCapacityFromError: (error) =>
+          error?.name === "IncompleteTickSnapshot"
+            ? error.maximumAmountIn
+            : null,
       });
       expect(plan.quoteCapacityLimited).to.equal(true);
       expect(plan.effectiveMaximumDepositBaseUnits).to.be.lessThan(

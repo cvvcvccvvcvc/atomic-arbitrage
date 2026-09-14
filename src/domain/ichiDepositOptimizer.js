@@ -32,7 +32,7 @@ export async function optimizeIchiDeposit({
   fixedCostDepositToken = 0n,
   proportionalCostBps = 0,
   minimumNetProfit = 0n,
-  isQuoteCapacityError = null,
+  quoteCapacityFromError = null,
 }) {
   requirePositiveBigInt("minimumDeposit", minimumDeposit);
   requirePositiveBigInt("maximumDeposit", maximumDeposit);
@@ -53,10 +53,10 @@ export async function optimizeIchiDeposit({
     throw new TypeError("quotePairedTokenExit must be a function");
   }
   if (
-    isQuoteCapacityError !== null &&
-    typeof isQuoteCapacityError !== "function"
+    quoteCapacityFromError !== null &&
+    typeof quoteCapacityFromError !== "function"
   ) {
-    throw new TypeError("isQuoteCapacityError must be a function or null");
+    throw new TypeError("quoteCapacityFromError must be a function or null");
   }
   if (minimumDeposit > maximumDeposit) {
     throw new RangeError("minimumDeposit exceeds maximumDeposit");
@@ -78,16 +78,22 @@ export async function optimizeIchiDeposit({
 
   const cache = new Map();
   let quoteCalls = 0;
-  const evaluateAmount = async (depositAmount) => {
-    const key = depositAmount.toString();
-    if (cache.has(key)) return cache.get(key);
+  const simulateDeposit = (depositAmount) => {
     const vaultExit = quoteIchiImmediateExit(
       vaultSnapshot,
       depositAmount,
       depositTokenIndex,
     );
-    const pairedAmount =
-      depositTokenIndex === 0 ? vaultExit.amount1 : vaultExit.amount0;
+    return {
+      vaultExit,
+      pairedAmount:
+        depositTokenIndex === 0 ? vaultExit.amount1 : vaultExit.amount0,
+    };
+  };
+  const evaluateAmount = async (depositAmount) => {
+    const key = depositAmount.toString();
+    if (cache.has(key)) return cache.get(key);
+    const { vaultExit, pairedAmount } = simulateDeposit(depositAmount);
     const returnedDepositAmount =
       depositTokenIndex === 0 ? vaultExit.amount0 : vaultExit.amount1;
     const exitQuote = await quotePairedTokenExit(pairedAmount);
@@ -125,36 +131,50 @@ export async function optimizeIchiDeposit({
   let quoteCapacityFailures = 0;
   const evaluateWithinCapacity = async (depositAmount) => {
     try {
-      return await evaluateAmount(depositAmount);
+      return Object.freeze({
+        candidate: await evaluateAmount(depositAmount),
+        pairedInputCapacity: null,
+      });
     } catch (error) {
-      if (isQuoteCapacityError === null || !isQuoteCapacityError(error)) {
+      const pairedInputCapacity = quoteCapacityFromError?.(error) ?? null;
+      if (pairedInputCapacity === null) {
         throw error;
       }
+      if (typeof pairedInputCapacity !== "bigint" || pairedInputCapacity < 0n) {
+        throw new TypeError(
+          "quoteCapacityFromError must return a non-negative bigint or null",
+        );
+      }
       quoteCapacityFailures += 1;
-      return null;
+      return Object.freeze({ candidate: null, pairedInputCapacity });
     }
   };
 
-  if (
-    isQuoteCapacityError !== null &&
-    (await evaluateWithinCapacity(boundedMaximum)) === null
-  ) {
-    quoteCapacityLimited = true;
-    const minimumCandidate = await evaluateWithinCapacity(minimumDeposit);
-    if (minimumCandidate === null) {
-      throw new RangeError("minimum deposit exceeds the exit quote capacity");
-    }
+  if (quoteCapacityFromError !== null) {
+    const maximumAttempt = await evaluateWithinCapacity(boundedMaximum);
+    if (maximumAttempt.candidate === null) {
+      quoteCapacityLimited = true;
+      const minimumAttempt = await evaluateWithinCapacity(minimumDeposit);
+      if (minimumAttempt.candidate === null) {
+        throw new RangeError("minimum deposit exceeds the exit quote capacity");
+      }
 
-    let highestValidIndex = minimumIndex - 1n;
-    if (await evaluateWithinCapacity(minimumIndex * depositResolution)) {
-      if (await evaluateWithinCapacity(maximumIndex * depositResolution)) {
-        highestValidIndex = maximumIndex;
-      } else {
+      let highestValidIndex = minimumIndex - 1n;
+      // The exit quote reports capacity in paired-token units. The Vault cycle
+      // is monotone in deposit size, so map that limit back onto the deposit
+      // grid with local Vault math instead of repeating expensive DEX quotes.
+      if (
+        simulateDeposit(minimumIndex * depositResolution).pairedAmount <=
+        maximumAttempt.pairedInputCapacity
+      ) {
         let valid = minimumIndex;
-        let invalid = maximumIndex;
+        let invalid = maximumIndex + 1n;
         while (valid + 1n < invalid) {
           const middle = (valid + invalid) >> 1n;
-          if (await evaluateWithinCapacity(middle * depositResolution)) {
+          if (
+            simulateDeposit(middle * depositResolution).pairedAmount <=
+            maximumAttempt.pairedInputCapacity
+          ) {
             valid = middle;
           } else {
             invalid = middle;
@@ -162,12 +182,12 @@ export async function optimizeIchiDeposit({
         }
         highestValidIndex = valid;
       }
+      maximumIndex = highestValidIndex;
+      boundedMaximum =
+        highestValidIndex >= minimumIndex
+          ? highestValidIndex * depositResolution
+          : minimumDeposit;
     }
-    maximumIndex = highestValidIndex;
-    boundedMaximum =
-      highestValidIndex >= minimumIndex
-        ? highestValidIndex * depositResolution
-        : minimumDeposit;
   }
 
   let low = minimumIndex;

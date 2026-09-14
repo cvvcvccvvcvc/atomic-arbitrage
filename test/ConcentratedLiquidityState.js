@@ -176,6 +176,8 @@ describe("concentrated-liquidity state", function () {
       failure = error;
     }
     expect(failure?.name).to.equal("IncompleteTickSnapshot");
+    expect(failure?.maximumAmountIn).to.be.a("bigint");
+    expect(failure.maximumAmountIn).to.be.at.least(0n);
   });
 });
 

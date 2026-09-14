@@ -442,9 +442,12 @@ async function evaluate(runtime, block, logCount) {
         fixedCostDepositToken: runtime.fixedCost,
         proportionalCostBps: runtime.premiumBps,
         poolId: pool.id,
-        isQuoteCapacityError:
+        quoteCapacityFromError:
           pool.boundToLoadedLiquidity === true
-            ? (error) => error?.name === "IncompleteTickSnapshot"
+            ? (error) =>
+                error?.name === "IncompleteTickSnapshot"
+                  ? error.maximumAmountIn
+                  : null
             : null,
       }),
     })),

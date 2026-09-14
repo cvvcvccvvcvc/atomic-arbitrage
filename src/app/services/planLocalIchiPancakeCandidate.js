@@ -109,7 +109,7 @@ export async function planLocalIchiExitCandidate({
   fixedCostDepositToken = 0n,
   proportionalCostBps = 0,
   poolId,
-  isQuoteCapacityError = null,
+  quoteCapacityFromError = null,
   now = () => performance.now(),
   optimize = optimizeIchiDeposit,
 }) {
@@ -143,7 +143,7 @@ export async function planLocalIchiExitCandidate({
     fixedCostDepositToken,
     proportionalCostBps,
     minimumNetProfit,
-    isQuoteCapacityError,
+    quoteCapacityFromError,
   });
   const optimum = optimization.optimum;
   if (!optimum || typeof optimum.depositAmount !== "bigint") {

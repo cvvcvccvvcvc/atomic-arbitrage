@@ -306,7 +306,19 @@ export async function quoteConcentratedLiquidityExactInput(snapshot, tokenInAddr
 
   while (amountRemaining !== 0n && sqrtPrice !== sqrtLimit) {
     const sqrtStart = sqrtPrice;
-    let [tickNext, initialized] = ticks.nextInitializedTickWithinOneWord(tick, zeroForOne);
+    let tickNext;
+    let initialized;
+    try {
+      [tickNext, initialized] = ticks.nextInitializedTickWithinOneWord(
+        tick,
+        zeroForOne,
+      );
+    } catch (error) {
+      if (error instanceof IncompleteTickSnapshot) {
+        error.maximumAmountIn = amountIn - amountRemaining;
+      }
+      throw error;
+    }
     tickNext = Math.max(MIN_TICK, Math.min(MAX_TICK, tickNext));
     const sqrtAtNextTick = sqrtRatioAtTick(tickNext);
     const sqrtTarget = zeroForOne
