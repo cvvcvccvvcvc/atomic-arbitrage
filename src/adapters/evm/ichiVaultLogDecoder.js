@@ -106,6 +106,7 @@ function decodeSourcePoolLog(log, vaultAddress) {
     }
     return null;
   }
+  if (event.name === "Fee") return null;
   return invalidate(log, `Hydrex ${event.name} requires a reload`);
 }
 

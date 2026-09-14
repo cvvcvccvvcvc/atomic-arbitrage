@@ -309,6 +309,8 @@ describe("ICHI Vault state log decoder", function () {
   const pool = new Interface([
     "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 price, uint128 liquidity, int24 tick, uint24 overrideFee, uint24 pluginFee)",
     "event Burn(address indexed owner, int24 indexed bottomTick, int24 indexed topTick, uint128 liquidityAmount, uint256 amount0, uint256 amount1, uint24 pluginFee)",
+    "event Fee(uint16 fee)",
+    "event CommunityFee(uint16 communityFeeNew)",
   ]);
   const beacon = new Interface([
     "event Upgraded(address indexed implementation)",
@@ -403,5 +405,20 @@ describe("ICHI Vault state log decoder", function () {
     expect(burnZero).to.equal(null);
     expect(burnPosition).to.include({ kind: "invalidate" });
     expect(upgraded).to.include({ kind: "invalidate" });
+  });
+
+  it("ignores source swap-fee changes but invalidates community-fee changes", function () {
+    const fee = decodeIchiVaultStateLog(
+      encodedLog(pool, "Fee", [500n], ADDRESSES.sourcePool),
+      snapshot,
+    );
+    const communityFee = decodeIchiVaultStateLog(
+      encodedLog(pool, "CommunityFee", [900n], ADDRESSES.sourcePool),
+      snapshot,
+    );
+
+    expect(fee).to.equal(null);
+    expect(communityFee).to.include({ kind: "invalidate" });
+    expect(communityFee.reason).to.contain("CommunityFee");
   });
 });

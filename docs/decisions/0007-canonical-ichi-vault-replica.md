@@ -35,6 +35,9 @@ Hydrex `Swap` добавляет не более одной pre-swap oracle-то
 `Withdraw`, `Rebalance`, fee collection, ненулевой Mint/Burn позиции Vault,
 flash/excess fees, смена community fee, plugin/config/beacon implementation,
 неизвестный event, gap, reorg или изменившийся block hash инвалидируют реплику.
+Обычный `Fee(uint16)` исходного Hydrex pool можно игнорировать: swap fee не
+входит в spot, oracle или LP principal, а loader всё равно требует
+`communityFee=1000`, исключая невымоделированное накопление LP fees.
 Управляющий сервис в таком случае перечитывает полный snapshot и публикует его
 только после повторной проверки block hash. Во время обновления старый read view
 остаётся неизменным.
