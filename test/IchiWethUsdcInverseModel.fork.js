@@ -148,7 +148,7 @@ describe("Base WETH/USDC inverse ICHI model on fork", function () {
 
   it("covers the configured WETH search range on the Aerodrome exit", async function () {
     const spec = BASE_WETH_USDC_MARKET;
-    const blockTag = 51_308_168;
+    const blockTag = 51_308_398;
     const upstream = new JsonRpcProvider(process.env.BASE_RPC_URL, 8453, {
       staticNetwork: true,
       batchMaxCount: 1,
