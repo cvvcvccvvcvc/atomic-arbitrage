@@ -146,7 +146,7 @@ describe("Base WETH/USDC inverse ICHI model on fork", function () {
     expect(quote.amountOut).to.be.greaterThan(0n);
   });
 
-  it("covers the configured WETH search range on the Aerodrome exit", async function () {
+  it("covers the configured WETH route cap on the Aerodrome exit", async function () {
     const spec = BASE_WETH_USDC_MARKET;
     const blockTag = 51_308_398;
     const upstream = new JsonRpcProvider(process.env.BASE_RPC_URL, 8453, {
@@ -176,13 +176,14 @@ describe("Base WETH/USDC inverse ICHI model on fork", function () {
         marketView,
         depositTokenIndex: spec.vaultSpec.expectedDepositTokenIndex,
         minimumDeposit: spec.sizing.minimumDeposit,
-        maximumDeposit: spec.sizing.maximumDeposit,
+        maximumDeposit:
+          spec.sizing.maximumDepositByExitPool[poolSpec.id],
         depositResolution: spec.sizing.depositResolution,
         fixedCostDepositToken: spec.conservativeCost.amount,
         proportionalCostBps: 0,
         poolId: poolSpec.id,
       });
-      expect(plan.quoteCalls).to.equal(45);
+      expect(plan.quoteCalls).to.equal(34);
       expect(plan.candidate.amount).to.equal(spec.sizing.minimumDeposit);
     } finally {
       upstream.destroy();

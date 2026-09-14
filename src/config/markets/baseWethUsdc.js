@@ -27,7 +27,7 @@ const EXIT_POOLS = Object.freeze([
     poolAddress: "0x4e392fbfe4d0557c82d2f97f02ec39daa31516dd",
     protocol: "aerodrome-slipstream",
     feeMode: "dynamic",
-    wordRadius: 16,
+    wordRadius: 24,
   }),
 ]);
 
@@ -57,6 +57,9 @@ export const BASE_WETH_USDC_MARKET = Object.freeze({
     minimumDeposit: 10_000_000_000_000_000n,
     maximumDeposit: 4_000_000_000_000_000_000_000n,
     depositResolution: 1_000_000_000_000_000n,
+    maximumDepositByExitPool: Object.freeze({
+      "aerodrome-0.8bp": 100_000_000_000_000_000_000n,
+    }),
   }),
   conservativeCost: Object.freeze({
     kind: "fixed-deposit-token",

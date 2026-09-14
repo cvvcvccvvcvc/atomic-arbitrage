@@ -70,6 +70,22 @@ function exitPools(spec) {
   return pools;
 }
 
+function routeMaximumDeposit(spec, pool, marketMaximumDeposit) {
+  const configured = spec.sizing.maximumDepositByExitPool?.[pool.id];
+  if (configured === undefined) return marketMaximumDeposit;
+  if (typeof configured !== "bigint" || configured <= 0n) {
+    throw new TypeError(
+      `maximum deposit for ${spec.id}/${pool.id} must be a positive bigint`,
+    );
+  }
+  if (configured < spec.sizing.minimumDeposit) {
+    throw new RangeError(
+      `maximum deposit for ${spec.id}/${pool.id} is below the market minimum`,
+    );
+  }
+  return configured < marketMaximumDeposit ? configured : marketMaximumDeposit;
+}
+
 function json(value) {
   return JSON.stringify(value, (_, item) =>
     typeof item === "bigint" ? item.toString() : item,
@@ -436,7 +452,7 @@ async function evaluate(runtime, block, logCount) {
         depositTokenIndex:
           runtime.spec.vaultSpec.expectedDepositTokenIndex ?? 1,
         minimumDeposit: runtime.spec.sizing.minimumDeposit,
-        maximumDeposit,
+        maximumDeposit: routeMaximumDeposit(runtime.spec, pool, maximumDeposit),
         depositResolution: runtime.spec.sizing.depositResolution,
         minimumNetProfit: 0n,
         fixedCostDepositToken: runtime.fixedCost,
