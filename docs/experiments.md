@@ -465,6 +465,15 @@ gaps/reloads/RPC/route errors, bootstrap `6.32 s` и общим evaluation p95 �
 `$0.052` после fixed cost и выбирал минимальный `$1` deposit; это текущий
 ценовой режим, а не основание исключать рынок из длительного shadow.
 
+Selectel smoke commit `3267496` обработал 50 блоков для семи рынков с `0`
+gaps/RPC/route errors и пустым stderr; bootstrap занял `10.28 s`, общий
+evaluation p95 остался ниже `84.6 ms`. Затем запущен 72-часовой read-only run
+`20260914T083133Z-base-profit-portfolio7-72h-3267496`. На первых 64 блоках
+ошибок или stale work не было; новый активный Pancake exit трижды пересёк
+центральное bitmap word, поэтому replica выполнила fail-closed reload и каждый
+раз продолжила наблюдения. Предыдущий шестирынковый run остановлен после
+проверки нового процесса, его данные сохранены.
+
 ## E5: безопасность
 
 До canary нужны:
