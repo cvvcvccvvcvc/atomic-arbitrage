@@ -55,6 +55,9 @@ WETH→cbETH Vault `0x8a81…f05a` использует тот же generic toke
 Hydrex plugin проверяется по runtime code hash. Его Aerodrome exit принадлежит
 другому Slipstream deployment и остаётся обычным descriptor с динамической fee;
 domain-модель от адреса router или factory не зависит.
+Обратный cbETH→WETH Vault `0x5057…9060` является отдельным token0 descriptor,
+но разделяет тот же source, plugin, exit replica и dynamic-fee read. Поэтому он
+добавляет отдельный Vault inventory и opportunity без нового DEX snapshot.
 
 USDC→cbBTC Vault `0x5feb…dd27` добавлен тем же generic token0 descriptor. Он
 сравнивает cbBTC→USDC через Pancake V3 1 bp, Aerodrome Slipstream с динамической

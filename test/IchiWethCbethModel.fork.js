@@ -4,7 +4,10 @@ import { network } from "hardhat";
 
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
 import { loadIchiVaultSnapshot } from "../src/adapters/evm/loadIchiVaultSnapshot.js";
-import { BASE_WETH_CBETH_MARKET } from "../src/config/markets/baseWethCbeth.js";
+import {
+  BASE_CBETH_WETH_MARKET,
+  BASE_WETH_CBETH_MARKET,
+} from "../src/config/markets/baseWethCbeth.js";
 import { quoteConcentratedLiquidityExactInput } from "../src/domain/concentratedLiquidity.js";
 import { quoteIchiImmediateExit } from "../src/domain/ichiImmediateExit.js";
 
@@ -15,6 +18,7 @@ const ERC20_ABI = [
   "function deposit() payable",
   "function approve(address spender, uint256 amount) returns(bool)",
   "function balanceOf(address account) view returns(uint256)",
+  "function transfer(address recipient, uint256 amount) returns(bool)",
 ];
 const VAULT_ABI = [
   "function deposit(uint256 amount0, uint256 amount1, address receiver) returns(uint256 shares)",
@@ -120,6 +124,92 @@ describe("Base WETH/cbETH ICHI model on fork", function () {
       recipient: trader.address,
       deadline: latest.timestamp + 600,
       amountIn: withdrawn.args.amount0,
+      amountOutMinimum: 0,
+      sqrtPriceLimitX96: 0,
+    });
+    expect(local.amountOut).to.equal(chain);
+  });
+
+  it("matches the opposite cbETH-deposit Vault and Aerodrome exit", async function () {
+    const [trader] = await ethers.getSigners();
+    const spec = BASE_CBETH_WETH_MARKET;
+    const cbeth = await ethers.getContractAt(
+      ERC20_ABI,
+      spec.vaultSpec.token0Address,
+      trader,
+    );
+    const weth = await ethers.getContractAt(
+      ERC20_ABI,
+      spec.vaultSpec.token1Address,
+      trader,
+    );
+    const vault = await ethers.getContractAt(
+      VAULT_ABI,
+      spec.vaultSpec.vaultAddress,
+      trader,
+    );
+    expect(await cbeth.balanceOf(MORPHO)).to.be.greaterThan(
+      spec.sizing.maximumDeposit,
+    );
+
+    const depositAmount = parseEther("5");
+    await ethers.provider.send("hardhat_setBalance", [
+      MORPHO,
+      "0xDE0B6B3A7640000",
+    ]);
+    await ethers.provider.send("hardhat_impersonateAccount", [MORPHO]);
+    const morpho = await ethers.getSigner(MORPHO);
+    await (await cbeth.connect(morpho).transfer(trader.address, depositAmount)).wait();
+
+    const vaultSnapshot = await loadIchiVaultSnapshot({
+      provider: ethers.provider,
+      ...spec.vaultSpec,
+      blockTag: "latest",
+      quoteOrigin: trader.address,
+      includeOracleHistory: false,
+    });
+    const prediction = quoteIchiImmediateExit(vaultSnapshot, depositAmount);
+    await cbeth.approve(await vault.getAddress(), depositAmount);
+    const deposited = parsedEvent(
+      vault,
+      await (await vault.deposit(depositAmount, 0, trader.address)).wait(),
+      "Deposit",
+    );
+    const withdrawn = parsedEvent(
+      vault,
+      await (await vault.withdraw(deposited.args.shares, trader.address)).wait(),
+      "Withdraw",
+    );
+    expect(errorPpm(prediction.shares, deposited.args.shares)).to.be.lessThan(1_000n);
+    expect(errorPpm(prediction.amount0, withdrawn.args.amount0)).to.be.lessThan(1_000n);
+    expect(errorPpm(prediction.amount1, withdrawn.args.amount1)).to.be.lessThan(1_000n);
+
+    await weth.approve(AERODROME_ROUTER, ethers.MaxUint256);
+    const exitPool = spec.exitPools[0];
+    const poolSnapshot = await loadConcentratedLiquiditySnapshot({
+      provider: ethers.provider,
+      ...exitPool,
+      blockTag: "latest",
+      quoteOrigin: trader.address,
+    });
+    const local = await quoteConcentratedLiquidityExactInput(
+      poolSnapshot,
+      spec.vaultSpec.token1Address,
+      withdrawn.args.amount1,
+    );
+    const router = new Contract(
+      AERODROME_ROUTER,
+      AERODROME_ROUTER_ABI,
+      trader,
+    );
+    const latest = await ethers.provider.getBlock("latest");
+    const chain = await router.exactInputSingle.staticCall({
+      tokenIn: spec.vaultSpec.token1Address,
+      tokenOut: spec.vaultSpec.token0Address,
+      tickSpacing: poolSnapshot.tickSpacing,
+      recipient: trader.address,
+      deadline: latest.timestamp + 600,
+      amountIn: withdrawn.args.amount1,
       amountOutMinimum: 0,
       sqrtPriceLimitX96: 0,
     });

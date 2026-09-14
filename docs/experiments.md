@@ -474,6 +474,22 @@ evaluation p95 остался ниже `84.6 ms`. Затем запущен 72-�
 раз продолжила наблюдения. Предыдущий шестирынковый run остановлен после
 проверки нового процесса, его данные сохранены.
 
+## E4k: cbETH → WETH
+
+Обратный Vault `0x5057…9060` добавлен сразу после USDC→cbBTC, потому что это
+отдельный источник прибыли с собственными inventory и deposit limit, но он
+разделяет уже загруженные Hydrex cbETH/WETH source, direct plugin и Aerodrome
+exit с WETH→cbETH. Morpho предоставляет прямой cbETH principal без premium.
+Добавление рынка поэтому требует только второй Vault replica и локальный
+optimizer, без нового exit snapshot или WebSocket потока.
+
+Fork на блоке `51,130,466` подтвердил реальный token0 `cbETH deposit → withdraw`
+и точное совпадение локального WETH→cbETH output с Aerodrome router. Локальный
+восьмирынковый smoke обработал 17 блоков с `0` gaps/reloads/RPC/route errors,
+bootstrap `5.82 s` и portfolio evaluation p95 `34.7 ms`. В этом коротком режиме
+оптимум оставался на минимуме `0.01 cbETH`, net был около `-0.00005084 cbETH`
+после fixed cost; длительный shadow нужен для других ценовых режимов.
+
 ## E5: безопасность
 
 До canary нужны:
