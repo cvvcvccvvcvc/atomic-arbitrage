@@ -70,22 +70,6 @@ function exitPools(spec) {
   return pools;
 }
 
-function routeMaximumDeposit(spec, pool, marketMaximumDeposit) {
-  const configured = spec.sizing.maximumDepositByExitPool?.[pool.id];
-  if (configured === undefined) return marketMaximumDeposit;
-  if (typeof configured !== "bigint" || configured <= 0n) {
-    throw new TypeError(
-      `maximum deposit for ${spec.id}/${pool.id} must be a positive bigint`,
-    );
-  }
-  if (configured < spec.sizing.minimumDeposit) {
-    throw new RangeError(
-      `maximum deposit for ${spec.id}/${pool.id} is below the market minimum`,
-    );
-  }
-  return configured < marketMaximumDeposit ? configured : marketMaximumDeposit;
-}
-
 function json(value) {
   return JSON.stringify(value, (_, item) =>
     typeof item === "bigint" ? item.toString() : item,
@@ -452,12 +436,16 @@ async function evaluate(runtime, block, logCount) {
         depositTokenIndex:
           runtime.spec.vaultSpec.expectedDepositTokenIndex ?? 1,
         minimumDeposit: runtime.spec.sizing.minimumDeposit,
-        maximumDeposit: routeMaximumDeposit(runtime.spec, pool, maximumDeposit),
+        maximumDeposit,
         depositResolution: runtime.spec.sizing.depositResolution,
         minimumNetProfit: 0n,
         fixedCostDepositToken: runtime.fixedCost,
         proportionalCostBps: runtime.premiumBps,
         poolId: pool.id,
+        isQuoteCapacityError:
+          pool.boundToLoadedLiquidity === true
+            ? (error) => error?.name === "IncompleteTickSnapshot"
+            : null,
       }),
     })),
   );
@@ -528,6 +516,11 @@ async function evaluate(runtime, block, logCount) {
     estimatedNetProfitBaseUnits: selected.plan.localNetProfitBaseUnits,
     locallyProfitable: selected.plan.locallyProfitable,
     quoteCalls: routePlans.reduce((sum, { plan }) => sum + plan.quoteCalls, 0),
+    quoteCapacityLimited: selected.plan.quoteCapacityLimited,
+    quoteCapacityFailures: routePlans.reduce(
+      (sum, { plan }) => sum + plan.quoteCapacityFailures,
+      0,
+    ),
     plannerLatencyMs: routePlans.reduce(
       (sum, { plan }) => sum + plan.plannerLatencyMs,
       0,
@@ -540,6 +533,10 @@ async function evaluate(runtime, block, logCount) {
       grossProfitBaseUnits: plan.localGrossProfitBaseUnits,
       estimatedNetProfitBaseUnits: plan.localNetProfitBaseUnits,
       locallyProfitable: plan.locallyProfitable,
+      effectiveMaximumDepositBaseUnits:
+        plan.effectiveMaximumDepositBaseUnits,
+      quoteCapacityLimited: plan.quoteCapacityLimited,
+      quoteCapacityFailures: plan.quoteCapacityFailures,
     })),
     routeErrors,
   });

@@ -32,6 +32,7 @@ export async function optimizeIchiDeposit({
   fixedCostDepositToken = 0n,
   proportionalCostBps = 0,
   minimumNetProfit = 0n,
+  isQuoteCapacityError = null,
 }) {
   requirePositiveBigInt("minimumDeposit", minimumDeposit);
   requirePositiveBigInt("maximumDeposit", maximumDeposit);
@@ -51,20 +52,26 @@ export async function optimizeIchiDeposit({
   if (typeof quotePairedTokenExit !== "function") {
     throw new TypeError("quotePairedTokenExit must be a function");
   }
+  if (
+    isQuoteCapacityError !== null &&
+    typeof isQuoteCapacityError !== "function"
+  ) {
+    throw new TypeError("isQuoteCapacityError must be a function or null");
+  }
   if (minimumDeposit > maximumDeposit) {
     throw new RangeError("minimumDeposit exceeds maximumDeposit");
   }
   const depositLimitName = depositTokenIndex === 0 ? "deposit0Max" : "deposit1Max";
   requirePositiveBigInt(`vault ${depositLimitName}`, vaultSnapshot[depositLimitName]);
   const strictMaximum = vaultSnapshot[depositLimitName] - 1n;
-  const boundedMaximum =
+  let boundedMaximum =
     maximumDeposit < strictMaximum ? maximumDeposit : strictMaximum;
   if (minimumDeposit > boundedMaximum) {
     throw new RangeError("no deposit fits below the strict Vault limit");
   }
 
   const minimumIndex = ceilDivide(minimumDeposit, depositResolution);
-  const maximumIndex = boundedMaximum / depositResolution;
+  let maximumIndex = boundedMaximum / depositResolution;
   if (minimumIndex > maximumIndex) {
     throw new RangeError("deposit grid is empty inside the configured bounds");
   }
@@ -114,28 +121,81 @@ export async function optimizeIchiDeposit({
   };
   const evaluateIndex = (index) => evaluateAmount(index * depositResolution);
 
+  let quoteCapacityLimited = false;
+  let quoteCapacityFailures = 0;
+  const evaluateWithinCapacity = async (depositAmount) => {
+    try {
+      return await evaluateAmount(depositAmount);
+    } catch (error) {
+      if (isQuoteCapacityError === null || !isQuoteCapacityError(error)) {
+        throw error;
+      }
+      quoteCapacityFailures += 1;
+      return null;
+    }
+  };
+
+  if (
+    isQuoteCapacityError !== null &&
+    (await evaluateWithinCapacity(boundedMaximum)) === null
+  ) {
+    quoteCapacityLimited = true;
+    const minimumCandidate = await evaluateWithinCapacity(minimumDeposit);
+    if (minimumCandidate === null) {
+      throw new RangeError("minimum deposit exceeds the exit quote capacity");
+    }
+
+    let highestValidIndex = minimumIndex - 1n;
+    if (await evaluateWithinCapacity(minimumIndex * depositResolution)) {
+      if (await evaluateWithinCapacity(maximumIndex * depositResolution)) {
+        highestValidIndex = maximumIndex;
+      } else {
+        let valid = minimumIndex;
+        let invalid = maximumIndex;
+        while (valid + 1n < invalid) {
+          const middle = (valid + invalid) >> 1n;
+          if (await evaluateWithinCapacity(middle * depositResolution)) {
+            valid = middle;
+          } else {
+            invalid = middle;
+          }
+        }
+        highestValidIndex = valid;
+      }
+    }
+    maximumIndex = highestValidIndex;
+    boundedMaximum =
+      highestValidIndex >= minimumIndex
+        ? highestValidIndex * depositResolution
+        : minimumDeposit;
+  }
+
   let low = minimumIndex;
-  let high = maximumIndex;
-  while (low < high) {
-    const middle = (low + high) >> 1n;
-    const [current, next] = await Promise.all([
-      evaluateIndex(middle),
-      evaluateIndex(middle + 1n),
-    ]);
-    if (next.netProfit > current.netProfit) low = middle + 1n;
-    else high = middle;
+  if (minimumIndex <= maximumIndex) {
+    let high = maximumIndex;
+    while (low < high) {
+      const middle = (low + high) >> 1n;
+      const [current, next] = await Promise.all([
+        evaluateIndex(middle),
+        evaluateIndex(middle + 1n),
+      ]);
+      if (next.netProfit > current.netProfit) low = middle + 1n;
+      else high = middle;
+    }
   }
 
   const candidateAmounts = new Set([
     minimumDeposit,
     boundedMaximum,
-    minimumIndex * depositResolution,
-    maximumIndex * depositResolution,
   ]);
-  for (let offset = -3n; offset <= 3n; offset += 1n) {
-    const index = low + offset;
-    if (index >= minimumIndex && index <= maximumIndex) {
-      candidateAmounts.add(index * depositResolution);
+  if (minimumIndex <= maximumIndex) {
+    candidateAmounts.add(minimumIndex * depositResolution);
+    candidateAmounts.add(maximumIndex * depositResolution);
+    for (let offset = -3n; offset <= 3n; offset += 1n) {
+      const index = low + offset;
+      if (index >= minimumIndex && index <= maximumIndex) {
+        candidateAmounts.add(index * depositResolution);
+      }
     }
   }
   let optimum = null;
@@ -153,6 +213,8 @@ export async function optimizeIchiDeposit({
     evaluatedCandidates: cache.size,
     depositResolution,
     boundedMaximum,
+    quoteCapacityLimited,
+    quoteCapacityFailures,
   };
 }
 

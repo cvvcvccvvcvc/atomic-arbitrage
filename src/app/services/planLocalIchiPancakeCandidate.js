@@ -109,6 +109,7 @@ export async function planLocalIchiExitCandidate({
   fixedCostDepositToken = 0n,
   proportionalCostBps = 0,
   poolId,
+  isQuoteCapacityError = null,
   now = () => performance.now(),
   optimize = optimizeIchiDeposit,
 }) {
@@ -142,6 +143,7 @@ export async function planLocalIchiExitCandidate({
     fixedCostDepositToken,
     proportionalCostBps,
     minimumNetProfit,
+    isQuoteCapacityError,
   });
   const optimum = optimization.optimum;
   if (!optimum || typeof optimum.depositAmount !== "bigint") {
@@ -162,6 +164,9 @@ export async function planLocalIchiExitCandidate({
     swapOutputBaseUnits: optimum.exitAmount,
     quoteCalls: optimization.quoteCalls,
     evaluatedCandidates: optimization.evaluatedCandidates,
+    effectiveMaximumDepositBaseUnits: optimization.boundedMaximum,
+    quoteCapacityLimited: optimization.quoteCapacityLimited ?? false,
+    quoteCapacityFailures: optimization.quoteCapacityFailures ?? 0,
     plannerLatencyMs: Number((now() - startedAtMs).toFixed(3)),
     marketFingerprint: localIchiExitFingerprint(view, poolId),
   });
