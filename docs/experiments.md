@@ -605,8 +605,16 @@ conservative fixed cost — `100 sat`.
 всех десяти рынков: `0` gaps, reloads, RPC failures, fallbacks и route errors,
 `250` observations и пустой `errors.jsonl`. На весь процесс пришлось `81` HTTP
 call; новый рынок не добавил exit snapshot или dynamic-fee pool read. Его
-evaluation p95 составил `33.387 ms`, максимум — `34.612 ms`. Перед заменой
-текущего девятирынкового long-run остаётся короткий server smoke того же release.
+evaluation p95 составил `33.387 ms`, максимум — `34.612 ms`.
+
+Двухминутный Selectel smoke release `5ce6e62` обработал 63 блока для всех десяти
+рынков: `0` gaps/reloads/errors/stale work/route failures, `0/101` failed HTTP
+calls, один WSS connection и пустые stderr/`errors.jsonl`. Новый рынок получил
+63 observations, его evaluation p95 составил `78.319 ms`, максимум — `85.033
+ms`. После smoke запущен единственный активный 72-часовой read-only run
+`20260914T175907Z-base10-chainstack-72h-5ce6e62` с плановым окончанием около
+17.09.2026 17:59 UTC. Предыдущий девятирынковый run штатно остановлен с exit `0`
+после 1,145 блоков без gaps, errors или RPC failures; его dataset сохранён.
 
 ## E5: безопасность
 
