@@ -295,4 +295,26 @@ describe("pending Morpho simulation", function () {
     expect(error).to.be.instanceOf(JsonRpcError);
     expect(error).to.include({ code: -32000, data: "0x01" });
   });
+
+  it("requests an identity-encoded response for portable JSON parsing", async function () {
+    let requestOptions;
+    const client = new HttpJsonRpcClient({
+      url: "https://unused.invalid",
+      fetchImpl: async (_url, options) => {
+        requestOptions = options;
+        return {
+          ok: true,
+          async json() {
+            return { result: "0x1" };
+          },
+        };
+      },
+    });
+
+    expect(await client.request("eth_chainId")).to.equal("0x1");
+    expect(requestOptions.headers).to.deep.equal({
+      "content-type": "application/json",
+      "accept-encoding": "identity",
+    });
+  });
 });

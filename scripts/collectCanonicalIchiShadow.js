@@ -406,6 +406,10 @@ const stats = {
   connectionEpoch: 0,
   connections: 0,
   wireBytes: 0,
+  signalEvents: {
+    canonicalHead: 0,
+    canonicalLog: 0,
+  },
   lastBlock: null,
   lastError: null,
   backfills: 0,
@@ -785,6 +789,8 @@ await source.start({
   onEvent(event) {
     if (!accepting) return;
     if (Number.isInteger(event.wireBytes)) stats.wireBytes += event.wireBytes;
+    if (event.stream === "canonical-head") stats.signalEvents.canonicalHead += 1;
+    if (event.stream === "canonical-log") stats.signalEvents.canonicalLog += 1;
     if (event.kind === "gap") {
       dispatch([{ kind: "gap", reason: event.reason }]);
       return;

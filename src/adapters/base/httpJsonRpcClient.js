@@ -38,7 +38,10 @@ export class HttpJsonRpcClient {
       : timeoutSignal;
     const response = await this.#fetch(this.#url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        "accept-encoding": "identity",
+      },
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: ++this.#nextId,

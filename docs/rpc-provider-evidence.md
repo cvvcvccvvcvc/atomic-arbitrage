@@ -23,7 +23,7 @@ signal. `advanced` означает нормальную гонку: к моме
 | Ankr | 5/5, p50 695 ms | 5/5 same-height, p50 480 ms | Обе pending-роли поддержаны |
 | dRPC | 5/5, p50 1080 ms | 3/5 same-height, p50 448 ms | Поддерживает preconfirmed HTTP; burst обоих методов упирался в `429` до сокращения signal set |
 | Infura | 5/5, p50 1071 ms | 3/5 same-height, p50 1012 ms | Поддерживает preconfirmed HTTP, но совмещение pending и bootstrap/reconciliation вызвало throttling |
-| Chainstack env endpoint | 0/6 | не оценивался | Настроенный endpoint относится к Sonic, поэтому это не Base comparison |
+| Старый `CHAINSTACK_RPC` | 0/6 | не оценивался | Endpoint относился к Sonic и не являлся Base comparison |
 
 В отдельном раннем окне Alchemy reference дал 6/6 полных контекстов с p50 около
 125 ms, dRPC — 6/6 с p50 около 572 ms, Infura — 5/6 с p50 около 1115 ms. Разброс
@@ -71,6 +71,115 @@ opportunity path, который ограничен `SHADOW_RPC_TIMEOUT_MS`.
 Провайдерная ошибка завершает текущую возможность. Автоматический переход на
 fallback внутри уже собранного attempt запрещён: новый provider должен начать
 новый attempt и заново пройти все identity checks.
+
+## Chainstack Base 14.09.2026
+
+Новый Base Global Node проверен против того же Alchemy endpoint без VPN. В
+двенадцати параллельных HTTP-сериях оба провайдера ответили 12/12 раз. Для
+Chainstack latency имела p50/p95/max `115/225/230 ms`, для Alchemy —
+`108/208/226 ms`. Chainstack 12/12 раз возвращал формирующийся `pending` block
+впереди `latest`; 11/12 последовательных pending-снимков менялись, число
+транзакций составляло от 1 до 176. Простой `eth_simulateV1` занял `141 ms`
+против `112 ms` у Alchemy.
+
+Одновременный локальный WSS probe за 90 секунд получил у каждого провайдера 44
+одинаковых `newHeads` и пять одинаковых `pendingLogs`; Chainstack доставлял эти
+пять logs на 0–6 ms раньше, медиана преимущества составила 3 ms. На Selectel
+более активное 180-секундное окно дало у обоих ровно 90 общих heads и 526
+pending logs без close или error. Значит Base WSS Chainstack не воспроизводит
+потерю потока, наблюдавшуюся на маршруте RUVDS → Alchemy.
+
+Receipt проверялся в момент получения Chainstack `pendingLogs`. Локально оба
+провайдера вернули 12/12 receipt с нулём расхождений в `blockNumber`,
+`transactionIndex` и `status`; p50 Chainstack/Alchemy была `135/134 ms`, p95 —
+`432/515 ms`. На Selectel результат составил 20/20 у обоих, ноль расхождений,
+p50 `63/61 ms`, p95 `236/209 ms`. Ни один sample не потребовал повторного
+чтения.
+
+Полная read-only Morpho/ICHI simulation дала одинаковые pending context,
+fingerprint, economics, gas и ожидаемый защитный revert у обоих провайдеров;
+Chainstack занял `669 ms`, Alchemy `786 ms`. Отдельный запуск настоящего
+`HttpJsonRpcClient` на Selectel также завершился с exit `0`, gas `874,211` и RPC
+latency `252 ms`. Он не отправлял транзакцию.
+
+Первый восьмирыночный canonical smoke через Chainstack обработал 154 блока за
+пять минут: `0` gaps, `0` RPC failures, одно соединение, 197 HTTP requests и
+пустой stderr. Единственный reload USDC→cbBTC в точности совпал по блоку и
+причине с параллельным Alchemy-run и оказался слишком строгим локальным
+условием bitmap recenter, то есть не ошибкой провайдера.
+
+После исправления recenter и добавления прямых event counters второй smoke за
+`309.8 s` обработал 153 блока: 154 head notifications, 924 log notifications и
+177 HTTP calls, `0` reload/gaps/errors/stale work/RPC failures. Всего 1,255 RU
+за окно проецируются в `~10.50m RU/month` для текущего восьмирыночного canonical
+portfolio. Рынки должны оставаться в одном chain-level процессе: отдельный
+process на Vault повторно оплатил бы head и пересекающиеся pool logs.
+
+Полный пятиминутный compact pending shadow на Selectel получил 150 heads и 183
+filtered pending logs, построил 169 local views и выполнил 40 полных
+`eth_simulateV1`. Итог: `0` coordinator errors/gaps/reloads, один connection,
+hydration p50/p95 `68/196 ms`, signal-to-evaluation-start p50/p95 `73/229 ms`,
+simulation p50/p95 `133/234 ms`. Два единичных HTTP ответа завершились ошибкой
+на старом клиенте, но conditional retry восстановил оба контекста. Всего было
+333 WSS notifications и 492 HTTP calls; при неизменной активности это около
+`7.13m RU/month` для одного compact pending процесса. Повтор с явным identity
+encoding получил 150 heads, 143 pending logs и выполнил 60 simulations: все 448
+HTTP calls успешны, coordinator сохранил `0` errors/gaps/reloads и отбросил один
+нормально устаревший receipt. Второе окно проецируется в `6.40m RU/month`.
+Рабочий диапазон этих двух пятиминутных samples — `6.4–7.1m RU/month`; реальный
+месяц нужно считать по добавленным event counters, а не экстраполировать одно
+активное окно.
+
+Отдельный `newFlashblocks` probe на Selectel подтвердил поддержку тяжёлого
+потока: 989 событий для 91 формирующегося блока за 180 секунд, `161.1 MB`,
+максимум `861,791` bytes на событие, без close/error. Это диагностический и
+comparison path, а не рекомендуемый постоянный signal. По
+[правилам RU](https://docs.chainstack.com/docs/request-units) каждая WSS push
+notification является отдельным request; наблюдавшаяся частота проецируется в
+`~14.24m RU/month` ещё до canonical logs и HTTP. Compact
+`newHeads + pendingLogs + receipt` сохраняет полный final simulation и поэтому
+остаётся основным runtime-путём; full Flashblocks нужен для ограниченных parity
+окон.
+
+Тот же 180-секундный heavy probe выполнен непосредственно на RUVDS, где рвался
+Alchemy: 979 событий для 90 блоков, `130.6 MB`, максимум `640,908` bytes,
+подписка подтверждена и прожила всё окно без close/error. Соседний CEX–DEX bot
+остался running с прежним restart count. Следовательно, оплаченный RUVDS можно
+сохранить: прежнее ограничение относится к маршруту RUVDS → Alchemy, а не к
+способности хоста принимать Flashblocks.
+
+При локальном receipt probe Node 26 четыре из первых двенадцати HTTP-ответов
+пришли как нераспакованный zstd body. Явный `Accept-Encoding: identity` дал
+12/12, а затем 40/40 последовательных pending block reads с p50/p95
+`114/243 ms`. `HttpJsonRpcClient` закрепляет этот header; это устраняет
+зависимость от версии встроенного Fetch и не меняет JSON-RPC semantics.
+
+Бесплатный Developer endpoint не обслужил historical-state `eth_call` старше
+текущего окна и вернул требование archive upgrade. Для live path это не
+ограничение: все его state reads относятся к текущему или формирующемуся блоку.
+[Growth](https://chainstack.com/pricing/) стоит `$49/month`, включает `20m RU`,
+`250 RPS`, десять nodes и archive data; перерасход стоит `$15` за `1m RU`.
+Один план поэтому может дать отдельные Base и BSC endpoints, но BSC transport
+нужно проверить после создания второго node.
+
+Текущая проекция Base составляет `~16.9–17.6m RU/month`: `~10.50m` canonical
+portfolio плюс `~6.4–7.1m` compact pending. Она помещается в Growth allowance.
+Если добавить ранее измеренные `~6.3m RU/month` BSC canonical, общий диапазон
+станет `~23.2–23.9m`; Growth с overage обойдётся примерно в `$97–108/month` и
+останется дешевле Pro `$199`. Это стартовый budget по коротким окнам, а не
+предел: решение о следующем тарифе принимается по недельным event counters.
+
+Предварительное назначение после оплаты: Chainstack — primary для Base signal,
+canonical, pending receipt/block и simulation; Alchemy остаётся независимым
+fallback и parity reference. URL продолжают назначаться по ролям через env:
+код planner/coordinator не знает имя провайдера, а fallback начинает новый
+attempt со всеми identity checks.
+
+Практический вывод по Base: Growth имеет смысл покупать. После оплаты нужно
+создать отдельный BSC node, повторить canonical WSS/HTTP smoke и только затем
+переводить BSC long-run. Постоянный full `newFlashblocks` не включать: compact
+path быстрее укладывается в allowance и уже сохраняет обязательную полную
+симуляцию перед будущим submit.
 
 ## RUVDS smoke
 
