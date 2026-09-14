@@ -400,6 +400,17 @@ gaps/reloads/errors/route failures, `0/106` failed HTTP calls, bootstrap `5.90
 s`. cbXRP→WETH был локально положительным в 24 строках; это одно короткое ценовое
 состояние, а не 24 независимые сделки.
 
+Финальный двухминутный Selectel smoke release `76fadd8` обработал 63 блока для
+каждого из девяти рынков: `0` gaps, reloads, RPC failures, fallbacks и route
+failures; `errors.jsonl` и stderr пусты. После него запущен единственный активный
+72-часовой read-only run
+`20260914T172159Z-base9-chainstack-72h-76fadd8` (окончание около
+17.09.2026 17:22 UTC). На первом статусе все рынки имели 33/33 observations;
+`cbXRP→WETH` считал каждый блок без собственной добавочной подписки. Предыдущий
+run `20260914T170800Z-base9-chainstack-72h-da910d3`, в котором Aerodrome
+WETH→USDC не покрывал полный размерный поиск, штатно остановлен и оставлен только
+как диагностический dataset.
+
 Локальный 30-секундный portfolio smoke обработал 16 блоков без
 gaps/reloads/errors; WETH→cbXRP был положительным во всех строках, размер менялся
 от `10.343` до `33.198 WETH`, conservative net — от `0.000675` до `0.001433

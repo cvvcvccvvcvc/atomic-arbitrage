@@ -185,6 +185,14 @@ source/exit адреса и на историческом окне имел ну
 окнам; решение о новых сетях принимается по недельным counters. BSC пока не
 запускается.
 
+Selectel release `76fadd8` прошёл 63-блочный девятирынковый smoke через
+Chainstack primary с `104` HTTP requests, `0` failures/fallbacks, одним WSS
+connection и `0` gaps/reloads/route errors. Текущий 72-часовой run
+`20260914T172159Z-base9-chainstack-72h-76fadd8` на первом статусе обработал 33
+блока, сделал 85 HTTP requests только через primary и не записал ни одной
+ошибки. Эти counters являются начальной проверкой wiring; фактический месячный
+RU rate следует пересчитать по завершённому длинному окну.
+
 Primary retry и fallback не создают расхода в здоровом режиме. При retryable
 transport/rate-limit ошибке primary пробуется дважды, затем каждый разрешённый
 fallback один раз и в конце снова primary. Детерминированный contract revert не
