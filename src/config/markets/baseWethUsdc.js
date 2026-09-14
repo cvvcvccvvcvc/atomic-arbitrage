@@ -20,7 +20,7 @@ const EXIT_POOLS = Object.freeze([
     id: "pancake-1bp",
     poolAddress: "0x72AB388E2E2F6FaceF59E3C3FA2C4E29011c2D38",
     protocol: "pancake-v3",
-    wordRadius: 1,
+    wordRadius: 2,
   }),
   Object.freeze({
     id: "aerodrome-0.8bp",

@@ -1,6 +1,7 @@
 import { id, zeroPadValue } from "ethers";
 
 import { CONCENTRATED_LIQUIDITY_EVENT_TOPICS } from "./concentratedLiquidityLogDecoder.js";
+import { CONSTANT_PRODUCT_EVENT_TOPICS } from "./constantProductLogDecoder.js";
 
 const TRANSFER_TOPIC = id("Transfer(address,address,uint256)");
 
@@ -38,7 +39,15 @@ export function canonicalMarketLogFilters(specs) {
     ]) {
       addAddress(critical, address);
     }
-    for (const { poolAddress } of poolsFor(spec)) addAddress(exits, poolAddress);
+    for (const pool of poolsFor(spec)) {
+      const key = pool.poolAddress.toLowerCase();
+      const model = pool.model ?? "concentrated-liquidity";
+      const existing = exits.get(key);
+      if (existing && existing.model !== model) {
+        throw new Error(`exit pool ${pool.poolAddress} has conflicting state models`);
+      }
+      exits.set(key, { address: pool.poolAddress, model });
+    }
 
     const vaultTopic = zeroPadValue(spec.vaultSpec.vaultAddress, 32);
     const tokens = [spec.vaultSpec.token0Address, spec.vaultSpec.token1Address];
@@ -50,15 +59,34 @@ export function canonicalMarketLogFilters(specs) {
 
   const exitOnly = [...exits]
     .filter(([key]) => !critical.has(key))
-    .map(([, address]) => address);
+    .map(([, value]) => value);
+  const concentratedLiquidity = exitOnly
+    .filter(({ model }) => model === "concentrated-liquidity")
+    .map(({ address }) => address);
+  const constantProduct = exitOnly
+    .filter(({ model }) => model === "volatile-constant-product")
+    .map(({ address }) => address);
+  const unsupported = exitOnly.find(
+    ({ model }) =>
+      model !== "concentrated-liquidity" && model !== "volatile-constant-product",
+  );
+  if (unsupported) throw new Error(`unsupported exit-pool model ${unsupported.model}`);
   return [
     { address: [...critical.values()] },
-    ...(exitOnly.length === 0
+    ...(concentratedLiquidity.length === 0
       ? []
       : [
           {
-            address: exitOnly,
+            address: concentratedLiquidity,
             topics: [[...CONCENTRATED_LIQUIDITY_EVENT_TOPICS]],
+          },
+        ]),
+    ...(constantProduct.length === 0
+      ? []
+      : [
+          {
+            address: constantProduct,
+            topics: [[...CONSTANT_PRODUCT_EVENT_TOPICS]],
           },
         ]),
     ...transfers,

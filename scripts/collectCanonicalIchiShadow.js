@@ -14,13 +14,14 @@ import { createIchiMarketLogMatcher } from "../src/adapters/base/ichiMarketLogMa
 import { CanonicalLogsWebSocketSource } from "../src/adapters/evm/canonicalLogsWebSocketSource.js";
 import { ReconnectingWebSocketSource } from "../src/adapters/evm/reconnectingWebSocketSource.js";
 import { CanonicalBlockAssembler } from "../src/app/services/canonicalBlockAssembler.js";
-import { ConcentratedLiquidityReplicaSet } from "../src/app/services/concentratedLiquidityReplicaSet.js";
+import { createExitPoolReplicaSet } from "../src/app/services/createExitPoolReplicaSet.js";
 import { IchiExitMarketReplicaSet } from "../src/app/services/ichiExitMarketReplicaSet.js";
 import { IchiVaultReplica } from "../src/app/services/ichiVaultReplica.js";
 import { planLocalIchiExitCandidate } from "../src/app/services/planLocalIchiPancakeCandidate.js";
 import { canonicalShadowMarket } from "../src/config/markets/index.js";
 import { readMulticall3 } from "../src/adapters/evm/readMulticall3.js";
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
+import { loadConstantProductSnapshot } from "../src/adapters/evm/loadConstantProductSnapshot.js";
 import { loadCanonicalGapBackfill } from "../src/adapters/evm/loadCanonicalGapBackfill.js";
 import { createSharedSnapshotLoader } from "../src/app/services/sharedSnapshotLoader.js";
 import { canonicalMarketLogFilters } from "../src/adapters/evm/canonicalMarketLogFilters.js";
@@ -29,7 +30,10 @@ import { configuredRpcUrls } from "../src/config/configuredRpcUrls.js";
 import { rpcEndpointRetryPlan } from "../src/config/rpcEndpointRetryPlan.js";
 
 const AAVE_POOL_ABI = ["function FLASHLOAN_PREMIUM_TOTAL() view returns(uint128)"];
-const POOL_FEE_INTERFACE = new Interface(["function fee() view returns(uint24)"]);
+const V3_POOL_FEE_INTERFACE = new Interface(["function fee() view returns(uint24)"]);
+const HYDREX_CLASSIC_FEE_INTERFACE = new Interface([
+  "function getFee() view returns(uint256)",
+]);
 const DEFAULT_QUOTE_ORIGIN = "0x1000000000000000000000000000000000000001";
 
 function positiveInteger(name, raw, fallback) {
@@ -153,7 +157,7 @@ function marketRuntime(
   provider,
   premiumBps,
   configuredFixedCost,
-  sharedPoolSnapshotLoader,
+  sharedPoolSnapshotLoaders,
   quoteOrigin,
 ) {
   const pools = exitPools(spec).map((pool) =>
@@ -166,10 +170,10 @@ function marketRuntime(
       ...(quoteOrigin ? { quoteOrigin } : {}),
     }),
   });
-  const exitPoolsReplica = new ConcentratedLiquidityReplicaSet({
+  const exitPoolsReplica = createExitPoolReplicaSet({
     provider,
     pools,
-    loadSnapshot: sharedPoolSnapshotLoader,
+    ...sharedPoolSnapshotLoaders,
   });
   const market = new IchiExitMarketReplicaSet({
     provider,
@@ -266,7 +270,7 @@ const provider = rpcProviders[0];
 const quoteOrigin = getAddress(
   process.env.SHADOW_QUOTE_ORIGIN ?? DEFAULT_QUOTE_ORIGIN,
 );
-const sharedPoolSnapshotLoader = createSharedSnapshotLoader({
+const sharedConcentratedLiquiditySnapshotLoader = createSharedSnapshotLoader({
   loadSnapshot: loadConcentratedLiquiditySnapshot,
   maximumConcurrency: positiveInteger(
     "SHADOW_BOOTSTRAP_POOL_CONCURRENCY",
@@ -289,6 +293,36 @@ const sharedPoolSnapshotLoader = createSharedSnapshotLoader({
       String(wordRadius),
       multicallAddress ?? "",
     ].join(":"),
+});
+const sharedConstantProductSnapshotLoader = createSharedSnapshotLoader({
+  loadSnapshot: loadConstantProductSnapshot,
+  maximumConcurrency: positiveInteger(
+    "SHADOW_BOOTSTRAP_POOL_CONCURRENCY",
+    process.env.SHADOW_BOOTSTRAP_POOL_CONCURRENCY,
+    2,
+  ),
+  cacheKey: ({
+    poolAddress,
+    protocol,
+    blockTag,
+    quoteOrigin: origin,
+    expectedPoolCodeHash,
+    expectedStable,
+    multicallAddress,
+  }) =>
+    [
+      getAddress(poolAddress).toLowerCase(),
+      protocol,
+      String(blockTag),
+      origin ? getAddress(origin).toLowerCase() : "",
+      String(expectedPoolCodeHash).toLowerCase(),
+      String(expectedStable),
+      multicallAddress ?? "",
+    ].join(":"),
+});
+const sharedPoolSnapshotLoaders = Object.freeze({
+  loadConcentratedLiquiditySnapshot: sharedConcentratedLiquiditySnapshotLoader,
+  loadConstantProductSnapshot: sharedConstantProductSnapshotLoader,
 });
 const rpc = {
   total: 0,
@@ -325,7 +359,7 @@ const markets = specs.map((spec, index) =>
     provider,
     premiums[index],
     fixedCost(spec, specs.length),
-    sharedPoolSnapshotLoader,
+    sharedPoolSnapshotLoaders,
     quoteOrigin,
   ),
 );
@@ -347,13 +381,35 @@ const maximumBackfillBlocks = positiveInteger(
 );
 const dynamicPools = new Map();
 for (const runtime of markets) {
-  for (const pool of runtime.pools.filter(({ feeMode }) => feeMode === "dynamic")) {
+  for (const pool of runtime.pools.filter(({ feeMode }) => feeMode)) {
+    let feeReader;
+    if (pool.feeMode === "dynamic") {
+      feeReader = {
+        interface: V3_POOL_FEE_INTERFACE,
+        functionName: "fee",
+        scaleToPips: 1n,
+        refreshOnPoolLog: true,
+      };
+    } else if (pool.feeMode === "hydrex-classic") {
+      feeReader = {
+        interface: HYDREX_CLASSIC_FEE_INTERFACE,
+        functionName: "getFee",
+        scaleToPips: 10n,
+        refreshOnPoolLog: false,
+      };
+    } else {
+      throw new Error(`unsupported fee mode ${pool.feeMode} for pool ${pool.id}`);
+    }
     const key = pool.poolAddress.toLowerCase();
     const existing = dynamicPools.get(key);
-    if (existing && existing.pool.protocol !== pool.protocol) {
+    if (
+      existing &&
+      (existing.pool.protocol !== pool.protocol ||
+        existing.pool.feeMode !== pool.feeMode)
+    ) {
       throw new Error(`dynamic pool ${pool.poolAddress} has conflicting descriptors`);
     }
-    if (!existing) dynamicPools.set(key, { pool, lastReadBlock: null });
+    if (!existing) dynamicPools.set(key, { pool, feeReader, lastReadBlock: null });
   }
 }
 
@@ -564,7 +620,9 @@ async function readDynamicFees(block, logs) {
         : block.number - state.lastReadBlock;
     return (
       distance >= dynamicFeeRefreshBlocks ||
-      (logAddresses.has(address) && distance >= dynamicFeeEventRefreshBlocks)
+      (state.feeReader.refreshOnPoolLog &&
+        logAddresses.has(address) &&
+        distance >= dynamicFeeEventRefreshBlocks)
     );
   });
   if (due.length === 0) return new Map();
@@ -572,17 +630,17 @@ async function readDynamicFees(block, logs) {
     provider,
     blockTag: block.number,
     from: quoteOrigin,
-    requests: due.map(([, { pool }]) => ({
+    requests: due.map(([, { pool, feeReader }]) => ({
       target: pool.poolAddress,
-      interface: POOL_FEE_INTERFACE,
-      functionName: "fee",
+      interface: feeReader.interface,
+      functionName: feeReader.functionName,
     })),
   });
   const result = new Map();
   for (let index = 0; index < due.length; index += 1) {
     const [address, state] = due[index];
-    const fee = Number(reads[index][0]);
-    if (!Number.isInteger(fee) || fee < 0 || fee > 1_000_000) {
+    const fee = Number(BigInt(reads[index][0]) * state.feeReader.scaleToPips);
+    if (!Number.isInteger(fee) || fee < 0 || fee >= 1_000_000) {
       throw new Error(`dynamic pool ${state.pool.id} returned invalid fee ${fee}`);
     }
     state.lastReadBlock = block.number;

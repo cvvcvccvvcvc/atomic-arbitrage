@@ -652,6 +652,48 @@ gaps/errors/stale work/route failures и `0/91` failed HTTP calls; WETH→USDC
 planner median составила `142.304 ms`. Предыдущий run `5ce6e62` штатно
 остановлен с exit `0`, его накопленный dataset сохранён.
 
+## E4m: USDC → HYDX и constant-product exit
+
+Одиннадцатым Base descriptor добавлен USDC-only Vault
+`0xff8b…73f7`. На блоке `51,314,957` он держал около `201,041.48 USDC` и
+`3.884m HYDX`; direct Morpho USDC даёт principal без premium. Единственный
+проверенный внешний выход — Hydrex Classic `0x605a…2E1d` — заметно мельче:
+резервы составляли около `92.86k HYDX` и `2,213.12 USDC`. Поэтому этот рынок
+полезен как отдельная возможность, но его исполнимый и оптимальный размер
+ограничивает внешний pool impact, а не Vault TVL.
+
+Hydrex Classic не использует V3 ticks. Для него добавлена отдельная volatile
+constant-product replica под тем же exit interface: coherent snapshot при
+bootstrap, локальное применение только `Sync(uint256,uint256)` и quote без RPC.
+Runtime code hash пула зафиксирован; `stable=false` проверяется. Прямой
+`getFee()` на контрольном блоке вернул `180`: для этого deployment это единицы
+по `0,001 bp`, то есть `18 bp` или `1,800` millionths. Локальная формула с
+точным integer rounding побитно совпала с `getAmountOut` для HYDX→USDC и
+USDC→HYDX на размерах от одной базовой единицы до крупных долей reserves.
+
+Fixed Base fork на блоке `51,130,466` подтвердил реальный
+`USDC deposit → withdraw`, ICHI amount/share prediction в пределах `1,000 ppm`
+и побитовое совпадение HYDX→USDC выхода с контрактом. Fee перечитывается одним
+Multicall раз в 60 блоков, но обычный `Sync` не вызывает HTTP read; свежая exact
+transaction simulation остаётся обязательной перед будущим исполнением.
+
+Финальный 180-секундный Selectel smoke через Chainstack обработал 94 блока по
+всем одиннадцати Base markets: `0` gaps/reloads/errors/stale work/route failures,
+`0/138` failed HTTP attempts, пустые `errors.jsonl` и stderr. USDC→HYDX получил
+94 observations с неизменной fee `1,800 pips`; текущий optimum был `$20.82`,
+gross `$0.019194` и conservative net `-$0.030806`. Самостоятельный повторный
+planner benchmark занимал около `2.1 ms`; portfolio wall-time p95 `88.611 ms`
+включает конкурентное выполнение всех рынков. Полный suite завершился с `187`
+passing tests, включая реальный fork-cycle нового Vault и exact exit parity.
+
+Первый 11-рынковый smoke одновременно подтвердил накопившуюся проблему старого
+WETH/USDC route: Pancake snapshot с radius `1` перезагружался при колебании tick
+между соседними bitmap words. В активном 10-рынковом run это дало по `28`
+reload для WETH→USDC и USDC→WETH за `2,004` блока. Radius увеличен до `2`:
+добавляются только два bitmap reads при редком bootstrap, block hot path и число
+подписок не меняются, а один word движения сохраняет необходимый запас с обеих
+сторон.
+
 ## E5: безопасность
 
 До canary нужны:

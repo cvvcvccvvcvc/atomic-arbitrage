@@ -73,6 +73,19 @@ export function localIchiExitFingerprint(marketView, poolId) {
   const vault = view.vaultSnapshot;
   const base = positionAmounts(vault.basePosition, vault.sqrtPriceX96);
   const limit = positionAmounts(vault.limitPosition, vault.sqrtPriceX96);
+  const exitState =
+    exitPool.model === "volatile-constant-product"
+      ? {
+          exitModel: exitPool.model,
+          exitReserve0: exitPool.reserve0,
+          exitReserve1: exitPool.reserve1,
+        }
+      : {
+          exitModel: exitPool.model ?? "concentrated-liquidity",
+          exitSqrtPriceX96: exitPool.sqrtPriceX96,
+          exitTick: exitPool.tick,
+          exitLiquidity: exitPool.liquidity,
+        };
   return Object.freeze({
     vaultTotal0: vault.total0,
     vaultTotal1: vault.total1,
@@ -91,10 +104,8 @@ export function localIchiExitFingerprint(marketView, poolId) {
     vaultFree0: vault.free0,
     vaultFree1: vault.free1,
     exitPoolId: exitPool.id,
-    exitSqrtPriceX96: exitPool.sqrtPriceX96,
-    exitTick: exitPool.tick,
-    exitLiquidity: exitPool.liquidity,
     exitFeePips: exitPool.feePips,
+    ...exitState,
   });
 }
 

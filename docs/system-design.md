@@ -71,19 +71,32 @@ collector, Vault model или optimizer для этого рынка нет.
 Vault snapshot и локальный optimizer: новых exit-pool snapshot, dynamic-fee
 read или постоянного потока DEX events для него не требуется.
 
-Aerodrome `fee()` динамическая, поэтому её нельзя фиксировать на весь run.
-Collector перечитывает одним Multicall все dynamic pools, в которых был event в
-новом блоке, и делает контрольное чтение раз в 60 блоков. Это один HTTP request
-на затронутый block независимо от числа pools. Каждая строка сохраняет
-фактически использованный `exitFeePips`; production всё равно требует свежую
-полную simulation точного calldata. `SHADOW_QUOTE_ORIGIN` позволяет считать fee
-для будущего operator EOA; до его назначения используется фиксированный
-исследовательский EOA без ключа.
+USDC→HYDX Vault `0xff8b…73f7` расширяет exit-модель за пределы V3. Его внешний
+Hydrex Classic pool `0x605a…2E1d` объявлен в descriptor как
+`volatile-constant-product`; runtime выбирает для всего exit set отдельные
+snapshot, `Sync` decoder, state transition и exact-input quote. ICHI replica,
+optimizer и coherent market boundary остаются общими. Runtime code hash пула и
+прямого source plugin фиксируются, `stable=false` проверяется при bootstrap.
+Математика пула подтверждена против `getAmountOut` в обе стороны: `getFee()`
+возвращает единицы по `0,001 bp`, которые нормализуются в общие millionths
+(`180 → 1,800 fee pips = 18 bp`). Обычный блок применяет только `Sync` и не
+читает storage.
+
+Live fee нельзя фиксировать на весь run. Для Aerodrome collector перечитывает
+`fee()` одним Multicall после pool event и контрольным чтением раз в 60 блоков.
+Hydrex Classic `getFee()` не перечитывается после обычного `Sync`: swap не может
+изменить настройку fee, поэтому достаточно общего контрольного чтения раз в 60
+блоков. Все значения нормализуются в `exitFeePips`, а несколько due pools входят
+в один HTTP request. Production всё равно требует свежую полную simulation
+точного calldata. `SHADOW_QUOTE_ORIGIN` позволяет считать fee для будущего
+operator EOA; до его назначения используется фиксированный исследовательский
+EOA без ключа.
 
 Одинаковые exit pool snapshots для нескольких направлений разделяют in-flight
-загрузку по ключу `pool/block/origin/window`. Не более двух уникальных pools
-загружаются одновременно по умолчанию, чтобы bootstrap не создавал burst и
-provider timeout; предел можно изменить через
+загрузку по ключу состояния: для V3 это `pool/block/origin/window`, для
+constant-product — `pool/block/origin/code-hash/stable`. Не более двух
+уникальных pools загружаются одновременно по умолчанию, чтобы bootstrap не
+создавал burst и provider timeout; предел можно изменить через
 `SHADOW_BOOTSTRAP_POOL_CONCURRENCY`.
 После bootstrap каждая replica развивается локально и не делит изменяемое
 состояние. Ошибка одного exit quote помечает только этот route; остальные
