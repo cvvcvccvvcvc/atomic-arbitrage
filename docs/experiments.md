@@ -418,6 +418,16 @@ evaluation p95 остался в диапазоне `23–28 ms`. Selectel smoke
 дополнительных bitmap word на snapshot. Descriptor расширен до этой измеренной
 границы; неполный snapshot по-прежнему считается ошибкой маршрута.
 
+На блоке `51,295,229` сдвиг цены и ликвидности снова вывел максимальную
+WETH→USDC точку за окно: Aerodrome требовал word `-768`, поэтому route корректно
+отключался, хотя меньшие размеры оставались исполнимыми. Live probe на одном
+block показал: `wordRadius=5` воспроизводит ошибку, `wordRadius=6` обсчитывает
+все три exit route по полному диапазону с 45 local quotes каждый. Окно расширено
+на один word в обе стороны; это увеличивает только bootstrap snapshot и не
+добавляет RPC в block hot path. Минутный восьмирыночный Selectel smoke обработал
+34 блока с `0` route failures/reloads/gaps/errors, `0/97` failed HTTP requests и
+пустым stderr.
+
 ## E4i: WETH → cbETH
 
 Шестой Base descriptor покрывает token1-only Vault `0x8a81…f05a`. На live
