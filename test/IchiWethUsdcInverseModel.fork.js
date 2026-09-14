@@ -10,6 +10,7 @@ import {
 } from "../src/config/markets/baseWethUsdc.js";
 import { quoteConcentratedLiquidityExactInput } from "../src/domain/concentratedLiquidity.js";
 import { quoteIchiImmediateExit } from "../src/domain/ichiImmediateExit.js";
+import { planLocalIchiExitCandidate } from "../src/app/services/planLocalIchiPancakeCandidate.js";
 
 const { ethers } = await network.create();
 const FORK_BLOCK = 51_130_466;
@@ -143,5 +144,48 @@ describe("Base WETH/USDC inverse ICHI model on fork", function () {
       immediate.amount0,
     );
     expect(quote.amountOut).to.be.greaterThan(0n);
+  });
+
+  it("covers the configured WETH search range on the Aerodrome exit", async function () {
+    const spec = BASE_WETH_USDC_MARKET;
+    const blockTag = 51_308_168;
+    const upstream = new JsonRpcProvider(process.env.BASE_RPC_URL, 8453, {
+      staticNetwork: true,
+      batchMaxCount: 1,
+    });
+    try {
+      const vaultSnapshot = await loadIchiVaultSnapshot({
+        provider: upstream,
+        ...spec.vaultSpec,
+        blockTag,
+        includeOracleHistory: false,
+      });
+      const poolSpec = spec.exitPools.find(({ id }) => id === "aerodrome-0.8bp");
+      const poolSnapshot = await loadConcentratedLiquiditySnapshot({
+        provider: upstream,
+        ...poolSpec,
+        blockTag,
+      });
+      const marketView = {
+        vaultSnapshot,
+        pools: [{ id: poolSpec.id, ...poolSnapshot }],
+        quoteExactInput: (_poolId, tokenIn, amountIn) =>
+          quoteConcentratedLiquidityExactInput(poolSnapshot, tokenIn, amountIn),
+      };
+      const plan = await planLocalIchiExitCandidate({
+        marketView,
+        depositTokenIndex: spec.vaultSpec.expectedDepositTokenIndex,
+        minimumDeposit: spec.sizing.minimumDeposit,
+        maximumDeposit: spec.sizing.maximumDeposit,
+        depositResolution: spec.sizing.depositResolution,
+        fixedCostDepositToken: spec.conservativeCost.amount,
+        proportionalCostBps: 0,
+        poolId: poolSpec.id,
+      });
+      expect(plan.quoteCalls).to.equal(45);
+      expect(plan.candidate.amount).to.equal(spec.sizing.minimumDeposit);
+    } finally {
+      upstream.destroy();
+    }
   });
 });

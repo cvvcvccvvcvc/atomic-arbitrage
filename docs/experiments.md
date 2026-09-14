@@ -451,6 +451,15 @@ block показал: `wordRadius=5` воспроизводит ошибку, `w
 34 блока с `0` route failures/reloads/gaps/errors, `0/97` failed HTTP requests и
 пустым stderr.
 
+После добавления девятого рынка новый Selectel smoke обнаружил следующую
+реальную границу на блоке `51,308,168`: при `wordRadius=6` максимальная пробная
+точка WETH→USDC достигала незагруженного word `-767`. Сравнение на одном и том
+же snapshot показало, что `wordRadius=7` и `8` оба завершают все 45 вызовов
+optimizer и выбирают одинаковый минимум `0.01 WETH`; радиус `7` поэтому является
+минимальным измеренным исправлением. Regression fork закреплён на этом блоке.
+Два дополнительных bitmap word читаются только в общем bootstrap/recovery
+snapshot этого pool и не расширяют постоянную WebSocket-подписку.
+
 ## E4i: WETH → cbETH
 
 Шестой Base descriptor покрывает token1-only Vault `0x8a81…f05a`. На live
