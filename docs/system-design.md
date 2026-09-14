@@ -51,6 +51,11 @@ fee; отдельного процесса или ветки в planner для �
 Morpho USDC principal и добавляет только собственное Vault состояние и локальный
 поиск размера.
 
+WETH→cbETH Vault `0x8a81…f05a` использует тот же generic token1 путь, но прямой
+Hydrex plugin проверяется по runtime code hash. Его Aerodrome exit принадлежит
+другому Slipstream deployment и остаётся обычным descriptor с динамической fee;
+domain-модель от адреса router или factory не зависит.
+
 Aerodrome `fee()` динамическая, поэтому её нельзя фиксировать на весь run.
 Collector перечитывает одним Multicall все dynamic pools, в которых был event в
 новом блоке, и делает контрольное чтение раз в 60 блоков. Это один HTTP request
