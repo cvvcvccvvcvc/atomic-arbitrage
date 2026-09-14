@@ -20,6 +20,7 @@ import {
   BASE_WETH_USDC_MARKET,
 } from "./baseWethUsdc.js";
 import { BASE_USDC_HYDX_MARKET } from "./baseUsdcHydx.js";
+import { BASE_WETH_MCADE_MARKET } from "./baseWethMcade.js";
 
 export const CANONICAL_SHADOW_MARKETS = Object.freeze(
   Object.fromEntries(
@@ -35,6 +36,7 @@ export const CANONICAL_SHADOW_MARKETS = Object.freeze(
       BASE_USDC_CBBTC_MARKET,
       BASE_CBBTC_USDC_MARKET,
       BASE_USDC_HYDX_MARKET,
+      BASE_WETH_MCADE_MARKET,
       BSC_WBNB_BTCB_MARKET,
     ].map((market) => [market.id, market]),
   ),

@@ -82,19 +82,29 @@ optimizer и coherent market boundary остаются общими. Runtime cod
 (`180 → 1,800 fee pips = 18 bp`). Обычный блок применяет только `Sync` и не
 читает storage.
 
-Live fee нельзя фиксировать на весь run. Для Aerodrome collector перечитывает
-`fee()` одним Multicall после pool event и контрольным чтением раз в 60 блоков.
+WETH→MCADE Vault `0x07d3…9fc5` повторно использует ту же volatile
+constant-product replica с Aerodrome Classic exit `0x2b4a…26b5`. Различается
+только descriptor комиссии: pool подтверждает свой factory, runtime code hash
+factory фиксируется, а `getFee(pool,false)` читается с него. Значение Aerodrome
+задано в basis points и нормализуется в общие millionths (`30 → 3,000 fee pips
+= 30 bp`). Такая граница позволяет подключать classic pools без адресных веток
+в planner, replica или collector.
+
+Live fee нельзя фиксировать на весь run. Для Aerodrome Slipstream collector
+перечитывает `fee()` одним Multicall после pool event и контрольным чтением раз
+в 60 блоков.
 Hydrex Classic `getFee()` не перечитывается после обычного `Sync`: swap не может
 изменить настройку fee, поэтому достаточно общего контрольного чтения раз в 60
-блоков. Все значения нормализуются в `exitFeePips`, а несколько due pools входят
-в один HTTP request. Production всё равно требует свежую полную simulation
-точного calldata. `SHADOW_QUOTE_ORIGIN` позволяет считать fee для будущего
-operator EOA; до его назначения используется фиксированный исследовательский
-EOA без ключа.
+блоков. Aerodrome Classic factory fee имеет тот же редкий режим: `Sync` меняет
+reserves, но не factory configuration. Все значения нормализуются в
+`exitFeePips`, а несколько due pools входят в один HTTP request. Production всё
+равно требует свежую полную simulation точного calldata. `SHADOW_QUOTE_ORIGIN`
+позволяет считать fee для будущего operator EOA; до его назначения используется
+фиксированный исследовательский EOA без ключа.
 
 Одинаковые exit pool snapshots для нескольких направлений разделяют in-flight
 загрузку по ключу состояния: для V3 это `pool/block/origin/window`, для
-constant-product — `pool/block/origin/code-hash/stable`. Не более двух
+constant-product — `pool/block/origin/code-hash/stable/fee-source`. Не более двух
 уникальных pools загружаются одновременно по умолчанию, чтобы bootstrap не
 создавал burst и provider timeout; предел можно изменить через
 `SHADOW_BOOTSTRAP_POOL_CONCURRENCY`.

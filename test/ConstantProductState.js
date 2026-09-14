@@ -2,12 +2,14 @@ import { expect } from "chai";
 import { Interface } from "ethers";
 
 import { decodeConstantProductLog } from "../src/adapters/evm/constantProductLogDecoder.js";
+import { constantProductFeeReader } from "../src/adapters/evm/constantProductFeeReader.js";
 import { quoteConstantProductExactInput } from "../src/domain/constantProduct.js";
 import { applyConstantProductBlock } from "../src/domain/constantProductState.js";
 
 const TOKEN0 = "0x0000000000000000000000000000000000000001";
 const TOKEN1 = "0x0000000000000000000000000000000000000002";
 const POOL = "0x0000000000000000000000000000000000000010";
+const FACTORY = "0x0000000000000000000000000000000000000020";
 
 function snapshot() {
   return {
@@ -27,6 +29,25 @@ function snapshot() {
 }
 
 describe("constant-product local state", function () {
+  it("normalizes Hydrex and Aerodrome Classic fee units into pips", function () {
+    const hydrex = constantProductFeeReader({
+      poolAddress: POOL,
+      feeMode: "hydrex-classic",
+    });
+    const aerodrome = constantProductFeeReader({
+      poolAddress: POOL,
+      feeMode: "aerodrome-classic",
+      feeSourceAddress: FACTORY,
+    });
+
+    expect(hydrex.target).to.equal(POOL);
+    expect(hydrex.args).to.deep.equal([]);
+    expect(hydrex.normalize(180n)).to.equal(1_800);
+    expect(aerodrome.target).to.equal(FACTORY);
+    expect(aerodrome.args).to.deep.equal([POOL, false]);
+    expect(aerodrome.normalize(30n)).to.equal(3_000);
+  });
+
   it("matches Hydrex volatile fee rounding in either direction", function () {
     const state = snapshot();
     const forward = quoteConstantProductExactInput(state, TOKEN0, 10_000n);

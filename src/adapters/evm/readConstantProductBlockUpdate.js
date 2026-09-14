@@ -1,9 +1,9 @@
-import { Interface } from "ethers";
-
 import { decodeConstantProductLog, CONSTANT_PRODUCT_SYNC_TOPIC } from "./constantProductLogDecoder.js";
+import {
+  constantProductFeeReader,
+  requireValidFeePips,
+} from "./constantProductFeeReader.js";
 import { readMulticall3 } from "./readMulticall3.js";
-
-const POOL_INTERFACE = new Interface(["function getFee() view returns(uint256)"]);
 
 /** Reads a single fallback/recovery block. The canonical hot path supplies logs directly. */
 export async function readConstantProductBlockUpdate({
@@ -19,6 +19,7 @@ export async function readConstantProductBlockUpdate({
   if (block.parentHash.toLowerCase() !== snapshot.blockHash.toLowerCase()) {
     throw new Error("parent hash mismatch while reading constant-product update");
   }
+  const feeReader = constantProductFeeReader(snapshot);
   const [logs, feeReads] = await Promise.all([
     provider.getLogs({
       address: snapshot.poolAddress,
@@ -32,9 +33,10 @@ export async function readConstantProductBlockUpdate({
       from: quoteOrigin,
       requests: [
         {
-          target: snapshot.poolAddress,
-          interface: POOL_INTERFACE,
-          functionName: "getFee",
+          target: feeReader.target,
+          interface: feeReader.interface,
+          functionName: feeReader.functionName,
+          args: feeReader.args,
         },
       ],
     }),
@@ -47,10 +49,7 @@ export async function readConstantProductBlockUpdate({
       throw new Error(`pool log does not belong to block ${expectedBlockNumber}`);
     }
   }
-  const feePips = Number(BigInt(feeReads[0][0]) * 10n);
-  if (!Number.isInteger(feePips) || feePips < 0 || feePips >= 1_000_000) {
-    throw new Error(`constant-product pool returned invalid fee ${feePips}`);
-  }
+  const feePips = requireValidFeePips(feeReader.normalize(feeReads[0][0]));
   return {
     number: Number(block.number),
     hash: block.hash,

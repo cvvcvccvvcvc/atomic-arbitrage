@@ -22,6 +22,10 @@ import { canonicalShadowMarket } from "../src/config/markets/index.js";
 import { readMulticall3 } from "../src/adapters/evm/readMulticall3.js";
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
 import { loadConstantProductSnapshot } from "../src/adapters/evm/loadConstantProductSnapshot.js";
+import {
+  constantProductFeeReader,
+  requireValidFeePips,
+} from "../src/adapters/evm/constantProductFeeReader.js";
 import { loadCanonicalGapBackfill } from "../src/adapters/evm/loadCanonicalGapBackfill.js";
 import { createSharedSnapshotLoader } from "../src/app/services/sharedSnapshotLoader.js";
 import { canonicalMarketLogFilters } from "../src/adapters/evm/canonicalMarketLogFilters.js";
@@ -31,9 +35,6 @@ import { rpcEndpointRetryPlan } from "../src/config/rpcEndpointRetryPlan.js";
 
 const AAVE_POOL_ABI = ["function FLASHLOAN_PREMIUM_TOTAL() view returns(uint128)"];
 const V3_POOL_FEE_INTERFACE = new Interface(["function fee() view returns(uint24)"]);
-const HYDREX_CLASSIC_FEE_INTERFACE = new Interface([
-  "function getFee() view returns(uint256)",
-]);
 const DEFAULT_QUOTE_ORIGIN = "0x1000000000000000000000000000000000000001";
 
 function positiveInteger(name, raw, fallback) {
@@ -87,11 +88,19 @@ function safeErrorMessage(error) {
   );
 }
 
-async function writeLine(stream, value) {
-  if (!stream.write(`${json(value)}\n`)) await once(stream, "drain");
+const streamWriteTails = new WeakMap();
+
+function writeLine(stream, value) {
+  const previous = streamWriteTails.get(stream) ?? Promise.resolve();
+  const next = previous.then(async () => {
+    if (!stream.write(`${json(value)}\n`)) await once(stream, "drain");
+  });
+  streamWriteTails.set(stream, next.catch(() => {}));
+  return next;
 }
 
 async function closeStream(stream) {
+  await streamWriteTails.get(stream);
   stream.end();
   await once(stream, "finish");
 }
@@ -308,6 +317,9 @@ const sharedConstantProductSnapshotLoader = createSharedSnapshotLoader({
     quoteOrigin: origin,
     expectedPoolCodeHash,
     expectedStable,
+    feeMode,
+    feeSourceAddress,
+    expectedFeeSourceCodeHash,
     multicallAddress,
   }) =>
     [
@@ -317,6 +329,9 @@ const sharedConstantProductSnapshotLoader = createSharedSnapshotLoader({
       origin ? getAddress(origin).toLowerCase() : "",
       String(expectedPoolCodeHash).toLowerCase(),
       String(expectedStable),
+      String(feeMode),
+      String(feeSourceAddress ?? "").toLowerCase(),
+      String(expectedFeeSourceCodeHash ?? "").toLowerCase(),
       multicallAddress ?? "",
     ].join(":"),
 });
@@ -385,16 +400,16 @@ for (const runtime of markets) {
     let feeReader;
     if (pool.feeMode === "dynamic") {
       feeReader = {
+        target: pool.poolAddress,
         interface: V3_POOL_FEE_INTERFACE,
         functionName: "fee",
-        scaleToPips: 1n,
+        args: Object.freeze([]),
         refreshOnPoolLog: true,
       };
-    } else if (pool.feeMode === "hydrex-classic") {
+    } else if (pool.model === "volatile-constant-product") {
+      const reader = constantProductFeeReader(pool);
       feeReader = {
-        interface: HYDREX_CLASSIC_FEE_INTERFACE,
-        functionName: "getFee",
-        scaleToPips: 10n,
+        ...reader,
         refreshOnPoolLog: false,
       };
     } else {
@@ -631,18 +646,21 @@ async function readDynamicFees(block, logs) {
     blockTag: block.number,
     from: quoteOrigin,
     requests: due.map(([, { pool, feeReader }]) => ({
-      target: pool.poolAddress,
+      target: feeReader.target,
       interface: feeReader.interface,
       functionName: feeReader.functionName,
+      args: feeReader.args,
     })),
   });
   const result = new Map();
   for (let index = 0; index < due.length; index += 1) {
     const [address, state] = due[index];
-    const fee = Number(BigInt(reads[index][0]) * state.feeReader.scaleToPips);
-    if (!Number.isInteger(fee) || fee < 0 || fee >= 1_000_000) {
-      throw new Error(`dynamic pool ${state.pool.id} returned invalid fee ${fee}`);
-    }
+    const fee = requireValidFeePips(
+      state.feeReader.normalize
+        ? state.feeReader.normalize(reads[index][0])
+        : Number(reads[index][0]),
+      `dynamic pool ${state.pool.id}`,
+    );
     state.lastReadBlock = block.number;
     result.set(address, fee);
   }

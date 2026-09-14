@@ -701,6 +701,45 @@ reload для WETH→USDC и USDC→WETH за `2,004` блока. Radius уве�
 подписок не меняются, а один word движения сохраняет необходимый запас с обеих
 сторон.
 
+## E4n: WETH → MCADE и внешний Aerodrome Classic fee source
+
+Двенадцатым Base descriptor выбран WETH-only Vault `0x07d3…9fc5`. На блоке
+`51,317,242` он держал около `13.46 WETH` и `10.40m MCADE`; source fee был `5
+bps`, а Morpho держал более `78k WETH` прямого principal без premium. Обратный
+MCADE-deposit Vault крупнее, но Morpho MCADE balance равен нулю, поэтому он не
+исполним в принятом flash-loan-only контуре. WETH→MCADE является отдельной
+возможностью с доступным funding.
+
+Выход Aerodrome Classic `0x2b4a…26b5` мелкий: около `0.695 WETH` и `1.73m
+MCADE` reserves на контрольном блоке. Его `stable=false`; factory
+`0x420d…40Da` возвращал fee `30 bp`. Pool и factory runtime code hashes, token
+orientation и связь `pool.factory()` с descriptor проверяются при bootstrap.
+Factory fee читается общим Multicall раз в 60 блоков, а `Sync` обновляет reserves
+локально без HTTP.
+
+Fixed Base fork на блоке `51,130,466` подтвердил реальный `1 WETH deposit →
+withdraw`, ICHI prediction в пределах `1,000 ppm` и побитовое совпадение
+MCADE→WETH local quote с `getAmountOut`. Размер shadow ограничен impact мелкого
+exit pool; крупный Vault TVL сам по себе не делает большой trade исполнимым.
+
+Финальный 180-секундный 12-рынковый Selectel smoke обработал 87 блоков по
+каждому рынку. Новый рынок не имел route failures и после одного общего
+fail-closed recovery продолжил считать каждый блок; `errors.jsonl` и stderr
+пусты. Recovery потребовался, когда primary Chainstack WSS не присылал heads 15
+секунд: соединение было закрыто, все replicas перечитаны, новый epoch продолжил
+работу. За run было 211 HTTP attempts, одна primary-ошибка успешно повторилась
+на том же endpoint без fallback.
+
+В текущем состоянии WETH→MCADE выбирал минимальные `0.01 WETH`: gross
+`-0.000015292729415192 WETH`, после fixed cost net
+`-0.000065292729415192 WETH`. Это отрицательное ценовое состояние, а не причина
+отключать рынок до long-run. Planner сделал 32 локальные котировки; его p95 был
+`100.471 ms`, общий evaluation p95 рынка — `100.533 ms`. При расширении до 12
+параллельных результатов JSONL writer был сериализован через один
+backpressure-aware tail на stream: это устранило Node listener warnings без
+изменения planner или RPC hot path. Полный suite завершился с `189` passing
+tests, включая 25 Base quote/fork checks.
+
 ## E5: безопасность
 
 До canary нужны:
