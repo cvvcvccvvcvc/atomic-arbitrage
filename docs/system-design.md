@@ -65,6 +65,12 @@ fee и Uniswap V3 5 bp, а principal берёт из прямой Morpho USDC л
 Source plugin имеет неизменяемый ожидаемый runtime code hash; отдельной ветки в
 collector, Vault model или optimizer для этого рынка нет.
 
+Обратный cbBTC→USDC Vault `0x2515…1b6a` использует тот же source pool, plugin и
+три exit replicas, но собственный token1 inventory и deposit limit. Morpho
+предоставляет прямой cbBTC principal без premium. Descriptor добавляет только
+Vault snapshot и локальный optimizer: новых exit-pool snapshot, dynamic-fee
+read или постоянного потока DEX events для него не требуется.
+
 Aerodrome `fee()` динамическая, поэтому её нельзя фиксировать на весь run.
 Collector перечитывает одним Multicall все dynamic pools, в которых был event в
 новом блоке, и делает контрольное чтение раз в 60 блоков. Это один HTTP request

@@ -580,6 +580,34 @@ Release `0014bf3` развёрнут после полного test suite. Ст�
 `20260914T095254Z-base-profit-portfolio8-72h-0014bf3` запущен именно так; первые
 34 блока дали `0` reload/gaps/errors/RPC failures и пустой stderr.
 
+## E4l: cbBTC → USDC
+
+Десятым Base descriptor выбран обратный Vault `0x2515…1b6a`. Он является
+отдельным источником прибыли с собственным inventory, но разделяет Hydrex
+USDC/cbBTC source и все три exit pools с USDC→cbBTC. Поэтому рынок расширяет
+существующий адресный фильтр только адресом Vault и не добавляет нового DEX
+snapshot или отдельной WebSocket-подписки.
+
+На live block `51,308,916` Vault разрешал token1 cbBTC deposit до `99 cbBTC`,
+держал `0.08684265 cbBTC` и `1,726.555695 USDC`; deposit ratio в cbBTC-оценке
+составлял около `79.86%`. Source fee был `5 bp`, а основной Pancake exit —
+`1 bp`. В текущем выровненном состоянии локальный поиск выбирал минимум
+`0.00001 cbBTC` с gross `-1 sat` и conservative net `-101 sat`; отрицательный
+одиночный снимок не заменяет длительный shadow.
+
+Fixed fork на block `51,130,466` подтвердил реальный token1
+`cbBTC deposit → withdraw`, ошибку локальной ICHI-модели менее `1,000 ppm` и
+побитовое совпадение обратной USDC→cbBTC котировки с Pancake Quoter. Диапазон
+исследовательского поиска составляет `0.00001–1 cbBTC`, шаг — `0.000001 cbBTC`,
+conservative fixed cost — `100 sat`.
+
+Локальный 45-секундный Chainstack smoke обработал 25 последовательных блоков для
+всех десяти рынков: `0` gaps, reloads, RPC failures, fallbacks и route errors,
+`250` observations и пустой `errors.jsonl`. На весь процесс пришлось `81` HTTP
+call; новый рынок не добавил exit snapshot или dynamic-fee pool read. Его
+evaluation p95 составил `33.387 ms`, максимум — `34.612 ms`. Перед заменой
+текущего девятирынкового long-run остаётся короткий server smoke того же release.
+
 ## E5: безопасность
 
 До canary нужны:
