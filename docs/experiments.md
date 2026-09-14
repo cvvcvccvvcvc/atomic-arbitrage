@@ -686,6 +686,13 @@ planner benchmark занимал около `2.1 ms`; portfolio wall-time p95 `8
 включает конкурентное выполнение всех рынков. Полный suite завершился с `187`
 passing tests, включая реальный fork-cycle нового Vault и exact exit parity.
 
+После smoke запущен активный 72-часовой read-only run
+`20260914T220702Z-base11-chainstack-72h-e662261`, плановое окончание — около
+17.09.2026 22:07 UTC. Первые 31 блок × 11 рынков дали `0` error lines и пустой
+stderr. Прежний 10-рынковый `20260914T204953Z-base10-chainstack-72h-672e03a`
+после проверки нового процесса штатно остановлен с exit `0`; его dataset
+сохранён. Heartbeat monitoring переведён на новый run.
+
 Первый 11-рынковый smoke одновременно подтвердил накопившуюся проблему старого
 WETH/USDC route: Pancake snapshot с radius `1` перезагружался при колебании tick
 между соседними bitmap words. В активном 10-рынковом run это дало по `28`
