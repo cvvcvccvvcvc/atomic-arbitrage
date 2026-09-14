@@ -18,8 +18,11 @@ function currentWord(snapshot) {
 function needsRecentering(snapshot) {
   const words = [...snapshot.bitmaps.keys()].sort((left, right) => left - right);
   if (words.length === 0) return true;
-  const center = Math.floor((words[0] + words[words.length - 1]) / 2);
-  return currentWord(snapshot) !== center;
+  const minimum = words[0];
+  const maximum = words[words.length - 1];
+  const current = currentWord(snapshot);
+  if (minimum === maximum) return current !== minimum;
+  return current <= minimum || current >= maximum;
 }
 
 function normalizePoolSpecs(pools, defaultWordRadius) {

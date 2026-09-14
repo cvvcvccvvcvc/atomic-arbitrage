@@ -4,7 +4,7 @@ import { ConcentratedLiquidityReplicaSet } from "../src/app/services/concentrate
 
 const block = (number, hash, parentHash) => ({ number, hash, parentHash });
 
-function snapshotFor(spec, chainBlock, tick = 0) {
+function snapshotFor(spec, chainBlock, tick = 0, wordRadius = 1) {
   const centerWord = Math.floor(tick / 10) >> 8;
   return {
     protocol: spec.protocol,
@@ -21,16 +21,17 @@ function snapshotFor(spec, chainBlock, tick = 0) {
     sqrtPriceX96: 2n ** 96n,
     tick,
     liquidity: 1_000_000n,
-    bitmaps: new Map([
-      [centerWord - 1, 0n],
-      [centerWord, 0n],
-      [centerWord + 1, 0n],
-    ]),
+    bitmaps: new Map(
+      Array.from({ length: wordRadius * 2 + 1 }, (_, offset) => [
+        centerWord - wordRadius + offset,
+        0n,
+      ]),
+    ),
     ticks: new Map(),
   };
 }
 
-function harness({ blocks, failPoolAt, swapTickAt } = {}) {
+function harness({ blocks, failPoolAt, swapTickAt, wordRadius } = {}) {
   const chain =
     blocks ??
     new Map([
@@ -50,7 +51,7 @@ function harness({ blocks, failPoolAt, swapTickAt } = {}) {
       return chain.get(Number(tag)) ?? null;
     },
   };
-  const loadSnapshot = async ({ poolAddress, blockTag }) => {
+  const loadSnapshot = async ({ poolAddress, blockTag, wordRadius: loadedWordRadius }) => {
     const spec = specByAddress.get(poolAddress);
     const chainBlock = chain.get(Number(blockTag));
     calls.loads.push({ id: spec.id, blockNumber: Number(blockTag) });
@@ -58,6 +59,7 @@ function harness({ blocks, failPoolAt, swapTickAt } = {}) {
       spec,
       chainBlock,
       swapTickAt?.blockNumber === Number(blockTag) ? swapTickAt.tick : 0,
+      loadedWordRadius,
     );
   };
   const readBlockUpdate = async ({ snapshot, block: chainBlock }) => {
@@ -90,7 +92,7 @@ function harness({ blocks, failPoolAt, swapTickAt } = {}) {
   const quote = async (snapshot) => ({ amountOut: BigInt(snapshot.blockNumber) });
   const replicas = new ConcentratedLiquidityReplicaSet({
     provider,
-    pools,
+    pools: pools.map((pool) => ({ ...pool, wordRadius })),
     loadSnapshot,
     readBlockUpdate,
     quote,
@@ -165,6 +167,20 @@ describe("concentrated-liquidity replica set", function () {
       blockNumber: 101,
     });
     expect(calls.loads.filter((call) => call.blockNumber === 101)).to.have.length(2);
+    expect(replicas.status().pools.every((pool) => pool.tick === 2_600)).to.equal(true);
+  });
+
+  it("keeps a wider bitmap window while the active tick retains one word of padding", async function () {
+    const { replicas, calls } = harness({
+      swapTickAt: { blockNumber: 101, tick: 2_600 },
+      wordRadius: 2,
+    });
+    await replicas.bootstrap(100);
+
+    const result = await replicas.syncTo(101);
+
+    expect(result).to.include({ mode: "incremental", blockNumber: 101 });
+    expect(calls.loads.filter((call) => call.blockNumber === 101)).to.have.length(0);
     expect(replicas.status().pools.every((pool) => pool.tick === 2_600)).to.equal(true);
   });
 
