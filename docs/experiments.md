@@ -508,6 +508,16 @@ word окна; `wordRadius=1` по-прежнему перечитывается
 453 блока с `0` reload/gaps/errors/stale work, одним соединением, `0/411` failed
 HTTP requests и пустым stderr.
 
+Release `0014bf3` развёрнут после полного test suite. Старый run `f548c73`
+остановлен после 2,044 блоков: его 12 reload относились только к исправленной
+границе USDC→cbBTC, а gaps/errors остальных рынков были нулевыми; dataset
+сохранён. Проверка lifecycle показала, что container command должна начинаться
+с `exec node`: без `exec` PID 1 shell не передавал SIGTERM, с `exec` отдельный
+шестиблочный smoke записал финальный `kind=stopped`, `signal=SIGTERM`, закрыл
+потоки и завершился с exit `0`. Текущий 72-часовой read-only run
+`20260914T095254Z-base-profit-portfolio8-72h-0014bf3` запущен именно так; первые
+34 блока дали `0` reload/gaps/errors/RPC failures и пустой stderr.
+
 ## E5: безопасность
 
 До canary нужны:
