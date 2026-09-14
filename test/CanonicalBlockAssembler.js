@@ -88,14 +88,31 @@ describe("canonical block assembler", function () {
     expect(assembler.status()).to.include({ ready: false, gapCount: 1 });
   });
 
-  it("invalidates a missing head or changed parent chain", function () {
+  it("requests a bounded backfill and resumes when the missing head arrives", function () {
     const missing = new CanonicalBlockAssembler();
     missing.anchor(head(100));
+    const [request] = missing.acceptEvent({ kind: "canonical-head", head: head(102) });
+
+    expect(request).to.include({
+      kind: "canonical-backfill",
+      reason: "canonical head sequence has a gap",
+      fromBlock: 101,
+      toBlock: 101,
+    });
+    expect(request.previousIdentity).to.deep.equal({ number: 100, hash: hash(100) });
+    expect(request.nextIdentity).to.deep.equal(head(102));
+    expect(missing.status()).to.include({ ready: true, gapCount: 0 });
+
+    missing.acceptEvent({ kind: "canonical-log", payload: log(101) });
     expect(
-      missing.acceptEvent({ kind: "canonical-head", head: head(102) }),
+      missing.acceptEvent({ kind: "canonical-head", head: head(101) }),
     ).to.deep.equal([
-      { kind: "gap", reason: "canonical head sequence has a gap" },
+      { kind: "canonical-block", block: head(101), logs: [log(101)] },
     ]);
+    expect(missing.status().pendingBackfill).to.equal(null);
+  });
+
+  it("invalidates a changed parent chain", function () {
 
     const changed = new CanonicalBlockAssembler();
     changed.anchor(head(100));

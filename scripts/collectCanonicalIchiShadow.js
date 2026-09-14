@@ -23,6 +23,7 @@ import { planLocalIchiExitCandidate } from "../src/app/services/planLocalIchiPan
 import { canonicalShadowMarket } from "../src/config/markets/index.js";
 import { readMulticall3 } from "../src/adapters/evm/readMulticall3.js";
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
+import { loadCanonicalGapBackfill } from "../src/adapters/evm/loadCanonicalGapBackfill.js";
 import { createSharedSnapshotLoader } from "../src/app/services/sharedSnapshotLoader.js";
 
 const AAVE_POOL_ABI = ["function FLASHLOAN_PREMIUM_TOTAL() view returns(uint128)"];
@@ -264,6 +265,7 @@ if (chainIds.size !== 1) {
   throw new Error("one canonical shadow process can only monitor one chain");
 }
 const chainId = specs[0].chainId;
+const canonicalLogFilters = logFiltersFor(specs);
 const durationSeconds = positiveInteger(
   "SHADOW_DURATION_SECONDS",
   process.env.SHADOW_DURATION_SECONDS,
@@ -366,6 +368,11 @@ const dynamicFeeEventRefreshBlocks = positiveInteger(
   process.env.SHADOW_DYNAMIC_FEE_EVENT_REFRESH_BLOCKS,
   1,
 );
+const maximumBackfillBlocks = positiveInteger(
+  "SHADOW_MAXIMUM_BACKFILL_BLOCKS",
+  process.env.SHADOW_MAXIMUM_BACKFILL_BLOCKS,
+  16,
+);
 const dynamicPools = new Map();
 for (const runtime of markets) {
   for (const pool of runtime.pools.filter(({ feeMode }) => feeMode === "dynamic")) {
@@ -401,6 +408,9 @@ const stats = {
   wireBytes: 0,
   lastBlock: null,
   lastError: null,
+  backfills: 0,
+  backfilledBlocks: 0,
+  backfillFailures: 0,
   dynamicFeeBatches: 0,
   dynamicFeePoolReads: 0,
 };
@@ -671,29 +681,88 @@ async function bootstrapMarkets(blockTag) {
   return block;
 }
 
+function scheduleFullRecovery(reason, countGap = true) {
+  if (!accepting) return;
+  if (countGap) stats.gaps += 1;
+  stats.lastGapReason = reason;
+  generation += 1;
+  const recoveryGeneration = generation;
+  assembler = new CanonicalBlockAssembler();
+  enqueue(async () => {
+    if (recoveryGeneration !== generation) return;
+    for (const runtime of markets) runtime.stats.reloads += 1;
+    const block = await bootstrapMarkets("latest");
+    dispatch(
+      assembler.anchor({ number: block.number, hash: block.hash }),
+      recoveryGeneration,
+    );
+  });
+}
+
+async function backfillCanonicalGap(event, eventGeneration) {
+  try {
+    const loaded = await loadCanonicalGapBackfill({
+      provider,
+      filters: canonicalLogFilters,
+      previousIdentity: event.previousIdentity,
+      nextIdentity: event.nextIdentity,
+      maximumBlocks: maximumBackfillBlocks,
+    });
+    if (eventGeneration !== generation) return;
+    const pending = assembler.status().pendingBackfill;
+    if (pending?.requestId !== event.requestId) return;
+    const emitted = [];
+    for (const { logs } of loaded) {
+      for (const log of logs) {
+        emitted.push(
+          ...assembler.acceptEvent({ kind: "canonical-log", payload: log }),
+        );
+      }
+    }
+    for (const { block } of [...loaded].reverse()) {
+      emitted.push(
+        ...assembler.acceptEvent({ kind: "canonical-head", head: block }),
+      );
+    }
+    stats.backfills += 1;
+    stats.backfilledBlocks += loaded.length;
+    await writeLine(errors, {
+      observedAt: new Date().toISOString(),
+      kind: "canonical-backfill",
+      fromBlock: event.fromBlock,
+      toBlock: event.toBlock,
+      blocks: loaded.length,
+    });
+    dispatch(emitted, eventGeneration);
+  } catch (error) {
+    if (eventGeneration !== generation) return;
+    stats.backfillFailures += 1;
+    const message = `canonical backfill failed: ${safeErrorMessage(error)}`;
+    await writeLine(errors, {
+      observedAt: new Date().toISOString(),
+      kind: "canonical-backfill-failed",
+      fromBlock: event.fromBlock,
+      toBlock: event.toBlock,
+      error: message,
+    });
+    scheduleFullRecovery(message, false);
+  }
+}
+
 function dispatch(events, eventGeneration = generation) {
   if (!accepting || events.length === 0) return;
   const gap = events.find((event) => event.kind === "gap");
   if (gap) {
-    generation += 1;
-    stats.gaps += 1;
-    stats.lastGapReason = gap.reason;
-    const recoveryGeneration = generation;
-    assembler = new CanonicalBlockAssembler();
-    enqueue(async () => {
-      if (recoveryGeneration !== generation) return;
-      for (const runtime of markets) runtime.stats.reloads += 1;
-      const block = await bootstrapMarkets("latest");
-      dispatch(
-        assembler.anchor({ number: block.number, hash: block.hash }),
-        recoveryGeneration,
-      );
-    });
+    scheduleFullRecovery(gap.reason);
     return;
   }
   for (const event of events) {
     if (event.kind === "canonical-block") {
       enqueue(() => applyBlock(event, eventGeneration));
+    } else if (event.kind === "canonical-backfill") {
+      stats.gaps += 1;
+      stats.lastGapReason = event.reason;
+      enqueue(() => backfillCanonicalGap(event, eventGeneration));
     }
   }
 }
@@ -703,7 +772,7 @@ const source = new ReconnectingWebSocketSource({
   sourceFactory: () =>
     new CanonicalLogsWebSocketSource({
       url: wssUrl,
-      logFilters: logFiltersFor(specs),
+      logFilters: canonicalLogFilters,
     }),
   maximumReconnectAttempts: positiveInteger(
     "SHADOW_MAXIMUM_RECONNECT_ATTEMPTS",

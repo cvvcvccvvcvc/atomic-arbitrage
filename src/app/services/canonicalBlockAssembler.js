@@ -27,8 +27,9 @@ function orderedLogs(logs) {
 
 /**
  * Turns canonical head and filtered-log notifications into complete blocks.
- * A block is emitted only after its child head seals the boundary. Any late
- * log, parent mismatch, removed log, or missed head invalidates the anchor.
+ * A block is emitted only after its child head seals the boundary. A bounded
+ * missing-head range is retained for verified HTTP backfill; inconsistent or
+ * late data still invalidates the anchor.
  */
 export class CanonicalBlockAssembler {
   #anchor = null;
@@ -36,6 +37,7 @@ export class CanonicalBlockAssembler {
   #logs = new Map();
   #gapCount = 0;
   #committedBlocks = 0;
+  #pendingBackfill = null;
   #maximumBufferedBlocks;
 
   constructor({ maximumBufferedBlocks = 128 } = {}) {
@@ -47,6 +49,7 @@ export class CanonicalBlockAssembler {
 
   anchor(block) {
     this.#anchor = blockIdentity(block, "canonical anchor");
+    this.#pendingBackfill = null;
     for (const number of this.#heads.keys()) {
       if (number <= this.#anchor.number) this.#heads.delete(number);
     }
@@ -70,6 +73,7 @@ export class CanonicalBlockAssembler {
       bufferedLogBlocks: this.#logs.size,
       gapCount: this.#gapCount,
       committedBlocks: this.#committedBlocks,
+      pendingBackfill: this.#pendingBackfill,
     });
   }
 
@@ -100,7 +104,7 @@ export class CanonicalBlockAssembler {
       return this.#invalidate("canonical head changed before commit");
     }
     this.#heads.set(normalized.number, normalized);
-    if (!this.#anchor && this.#heads.size > this.#maximumBufferedBlocks) {
+    if (this.#heads.size > this.#maximumBufferedBlocks) {
       return this.#invalidate("canonical head buffer exceeded its bound");
     }
     return this.#drain();
@@ -128,7 +132,7 @@ export class CanonicalBlockAssembler {
     ) {
       return this.#invalidate("canonical log and head hashes do not match");
     }
-    if (!this.#anchor && this.#logs.size > this.#maximumBufferedBlocks) {
+    if (this.#logs.size > this.#maximumBufferedBlocks) {
       return this.#invalidate("canonical log buffer exceeded its bound");
     }
     return [];
@@ -141,11 +145,25 @@ export class CanonicalBlockAssembler {
       const nextNumber = this.#anchor.number + 1;
       const next = this.#heads.get(nextNumber);
       if (!next) {
-        if ([...this.#heads.keys()].some((number) => number > nextNumber)) {
-          return [...emitted, ...this.#invalidate("canonical head sequence has a gap")];
+        const firstFutureNumber = [...this.#heads.keys()]
+          .filter((number) => number > nextNumber)
+          .sort((left, right) => left - right)[0];
+        if (firstFutureNumber !== undefined && this.#pendingBackfill === null) {
+          const nextIdentity = this.#heads.get(firstFutureNumber);
+          this.#pendingBackfill = Object.freeze({
+            kind: "canonical-backfill",
+            reason: "canonical head sequence has a gap",
+            requestId: `${this.#anchor.number}:${this.#anchor.hash}:${nextIdentity.number}:${nextIdentity.hash}`,
+            previousIdentity: this.#anchor,
+            nextIdentity,
+            fromBlock: nextNumber,
+            toBlock: firstFutureNumber - 1,
+          });
+          return [...emitted, this.#pendingBackfill];
         }
         break;
       }
+      this.#pendingBackfill = null;
       const seal = this.#heads.get(nextNumber + 1);
       if (!seal) break;
       if (next.parentHash !== this.#anchor.hash || seal.parentHash !== next.hash) {
@@ -180,6 +198,7 @@ export class CanonicalBlockAssembler {
     this.#anchor = null;
     this.#heads.clear();
     this.#logs.clear();
+    this.#pendingBackfill = null;
     this.#gapCount += 1;
     return [Object.freeze({ kind: "gap", reason })];
   }

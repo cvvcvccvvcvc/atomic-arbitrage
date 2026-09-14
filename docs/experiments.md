@@ -432,6 +432,14 @@ Live screen был положительным, но слабее cbXRP: conserva
 Vault не beacon proxy, поэтому descriptor фиксирует и проверяет полный runtime
 code hash.
 
+Exact fork подтвердил реальный token1 `deposit → withdraw` и точное совпадение
+локального cbETH→WETH quote с Aerodrome router. Полный suite завершился с 160
+passing tests. Selectel smoke commit `3080486` обработал 49 блоков по шести
+рынкам с `0` gaps/reloads/RPC/route errors; bootstrap занял `8.23 s`. После smoke
+запущен 72-часовой read-only run
+`20260914T074649Z-base-profit-portfolio6-72h-3080486`, а предыдущий
+пятирынковый процесс остановлен.
+
 ## E5: безопасность
 
 До canary нужны:
@@ -497,6 +505,15 @@ connection epoch и `0` stderr. После bootstrap было всего 11 HTTP
 `20260913T184541Z-bsc-pnl-72h-b4ec64a`, плановое окончание — 16.09.2026 около
 `18:45 UTC`. Диапазон равен `0.05–5 WBNB`, funding cost — `5 bps`, gas bound —
 `1.4m × 0.05 gwei`. Этот run не содержит ключа, executor и submit path.
+
+Длительный run выявил дефект transport, который двухминутный smoke не мог
+показать: бесплатный PublicNode WSS закрывал соединение с code `1006` примерно
+каждые 20 минут и временами пропускал отдельные heads внутри живого соединения.
+Полная reload на каждый такой пропуск сохраняла корректность, но теряла блоки и
+создавала лишний HTTP расход. Канонический collector теперь оставляет будущие
+heads в bounded buffer и дочитывает разрыв до 16 блоков через настроенный HTTP
+RPC. Header chain, каждый log block hash и связь с будущим head проверяются до
+применения. При любой неоднозначности остаётся прежняя полная reload.
 
 ## Артефакты research
 

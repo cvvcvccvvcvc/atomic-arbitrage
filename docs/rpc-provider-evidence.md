@@ -124,6 +124,44 @@ Alchemy HTTP дважды не завершил Vault bootstrap за 10/30 се�
 стабилен. Наблюдение указывает на конкретный маршрут/egress RUVDS, а не на формат
 сообщений или размер payload.
 
+## BSC canonical transport 14.09.2026
+
+Первый длительный BSC shadow использовал PublicNode для `newHeads/logs` и
+публичный BlastAPI для HTTP. Последовательность наблюдений показала в основном
+единичные пропуски head, а соединение закрывалось с code `1006` почти ровно раз
+в 20 минут. Поэтому это свойство конкретного WSS, а не Aave/Vault/Pancake модели
+и не общая проблема Selectel.
+
+Минутная матрица с одинаковыми `newHeads` и узким Pancake log-фильтром на
+Selectel дала:
+
+| WSS | Heads | Gaps | Результат |
+|---|---:|---:|---|
+| Alchemy | 133 | 0 | Работает, но полный header stream тарифицируется по байтам |
+| Infura | 132 | 0 | Работает |
+| dRPC explicit WSS | 124 | 0 | close `1006` через `56.5 s` |
+| Ankr-derived WSS | 0 | 0 | Соединение не открылось |
+| PublicNode | 133 | 0 | Короткое окно чистое, длительный run нестабилен |
+
+Alchemy передал около `0.32 MB/min`. При BSC block rate это проецируется примерно
+в `0.46 GB/day`; официальные `0.04 CU/byte` дают около `18.3m CU/day`, поэтому
+Alchemy `newHeads` не подходит как основной экономичный signal одного Vault.
+
+Для редкого backfill одного блока двенадцать последовательных Selectel попыток
+читали один header и три log-фильтра параллельно:
+
+| HTTP | Success | p50 | p95/max | Вывод |
+|---|---:|---:|---:|---|
+| Alchemy | 12/12 | 62 ms | 199 ms | Быстро, но расходует платную quota |
+| Ankr | 12/12 | 167 ms | 305 ms | Текущий экономичный backfill RPC |
+| dRPC | 12/12 | 415 ms | 1973 ms | Медленный fallback |
+| public BlastAPI | 0/12 | — | — | Rate-limit во время пробы |
+
+Отдельный real-chain smoke через Ankr восстановил один искусственно пропущенный
+head, проверил три фильтра и продолжил два sealed блока за `391 ms`. Backfill
+остаётся provider-neutral: WSS и HTTP назначаются через descriptor environment,
+а имена провайдеров не попадают в assembler или planner.
+
 ## Остановленный filtered-run
 
 72-часовой read-only run из commit `858730b` был остановлен 13.09.2026 в

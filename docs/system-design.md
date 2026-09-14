@@ -506,10 +506,16 @@ read view не меняется, пока новая версия ещё соб�
 На сетях без preconfirmation feed канонический transport сначала подписывается
 на `newHeads` и узкие адресные `logs`, а затем загружает anchor snapshot. События,
 пришедшие во время bootstrap, буферизуются. Блок применяется только после head
-его ребёнка; поздний log, removed log, пропущенный head или parent mismatch
-инвалидирует anchor и вызывает полную reload. После bootstrap обычный блок не
-делает HTTP RPC: Vault и V3 replicas продвигаются по уже полученным header/logs,
-а sizing остаётся локальным.
+его ребёнка. Если stream пропустил до 16 последовательных heads, assembler
+сохраняет anchor и уже полученный будущий head, а HTTP adapter дочитывает каждый
+пропущенный header и все узкие log-фильтры. Вся восстановленная цепочка должна
+совпасть по `number/hash/parentHash`, а последний hash — с parent будущего head.
+Только после этой проверки блоки попадают в replicas. Блоки читаются
+последовательно, а фильтры одного блока — параллельно, чтобы не создавать RPC
+burst. Ошибка backfill, больший разрыв, reconnect, поздний/removed log или
+parent mismatch по-прежнему вызывают полную reload. Поэтому обычный блок не
+делает HTTP RPC, а редкая потеря WSS-события не требует дорогого snapshot всех
+Vault и pool replicas.
 
 Результат с разными block identities недействителен. Ошибка pool/quoter не
 становится частичным успехом: planner может оценить subset без этого venue только
