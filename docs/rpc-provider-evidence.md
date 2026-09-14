@@ -147,6 +147,21 @@ Alchemy передал около `0.32 MB/min`. При BSC block rate это п
 в `0.46 GB/day`; официальные `0.04 CU/byte` дают около `18.3m CU/day`, поэтому
 Alchemy `newHeads` не подходит как основной экономичный signal одного Vault.
 
+Infura также не является бесплатной заменой для постоянного BSC stream. По её
+[официальной таблице](https://docs.infura.io/get-started/pricing/credit-cost/)
+`newHeads` стоит `50 credits` за блок, а каждая `logs`
+подписка — `300 credits` за блок. Текущий BSC market использует один `newHeads`
+и три узких `logs` filter. При наблюдавшихся `~7,977 blocks/hour` это даёт
+проекцию около `182m credits/day`, тогда как free tier содержит `3m/day`.
+Пятиминутный контрольный collector на Infura был чистым (`669` блоков, одна
+connection, `0` gaps/errors), но остановлен, чтобы не расходовать quota.
+
+Отдельный трёхминутный collector commit `db7160b` подтвердил, что explicit dRPC
+WSS нестабилен и под реальной нагрузкой: `392` блока, `3` connections, `5` gaps,
+два успешных backfill на суммарно `21` блок. Data-path остался корректным
+(`0` backfill failures/errors/stale work, пустой stderr), однако такой WSS
+подходит только как fallback.
+
 Для редкого backfill одного блока двенадцать последовательных Selectel попыток
 читали один header и три log-фильтра параллельно:
 
@@ -161,6 +176,17 @@ Alchemy `newHeads` не подходит как основной экономи�
 head, проверил три фильтра и продолжил два sealed блока за `391 ms`. Backfill
 остаётся provider-neutral: WSS и HTTP назначаются через descriptor environment,
 а имена провайдеров не попадают в assembler или planner.
+
+Экономичная текущая роль для длительного BSC shadow: PublicNode как бесплатный
+WSS signal и Ankr как bootstrap/backfill HTTP. Числовые пропуски PublicNode
+восстанавливаются bounded backfill; reconnect примерно раз в 20 минут пока
+остаётся полной reload. Минутные snapshots предыдущего run приблизительно
+классифицируют `221` gaps как `151` поздний log, `47` числовых head gaps, `23`
+connection losses и один parent mismatch. Поэтому текущий patch убирает полную
+reload только для head gaps и сокращает ожидаемый HTTP объём примерно на
+`10–20%`, а не вдвое. Обычный блок по-прежнему не добавляет HTTP RPC. Поздние
+PublicNode logs остаются отдельной transport-задачей; безопасный текущий ответ на
+них — полная reload.
 
 ## Остановленный filtered-run
 
