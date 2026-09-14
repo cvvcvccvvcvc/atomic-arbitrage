@@ -188,6 +188,19 @@ reload только для head gaps и сокращает ожидаемый HT
 PublicNode logs остаются отдельной transport-задачей; безопасный текущий ответ на
 них — полная reload.
 
+Три дополнительные keyless WSS были проверены настоящим collector profile:
+BlockPI и Blast исчерпали восемь reconnect попыток с WebSocket error, OnFinality
+ответил rate-limit с требованием API key, Nariox восемь раз не подтвердил
+подписки за timeout. Они не являются рабочими бесплатными fallback в текущем
+окружении Selectel.
+
+72-часовой run `20260914T081504Z-bsc-backfill-72h-db7160b` запущен на Selectel с
+PublicNode WSS и Ankr HTTP. За первые 22 минуты он обработал `2,797` блоков:
+пять fail-closed reload и один успешный backfill одного пропущенного head
+(`1 × eth_getBlockByNumber + 3 × eth_getLogs`), `0` backfill failures/errors/
+stale work и пустой stderr. После этого предыдущий BSC run
+`20260913T184541Z-bsc-pnl-72h-b4ec64a` остановлен; его dataset сохранён.
+
 ## Остановленный filtered-run
 
 72-часовой read-only run из commit `858730b` был остановлен 13.09.2026 в
