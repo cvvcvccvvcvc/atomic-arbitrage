@@ -1006,6 +1006,22 @@ primary выполнил 268 HTTP attempts без ошибки и fallback. cbBT
 gas. Локальный двухшаговый поиск занял до `73.7 ms`; это приемлемо для
 canonical shadow, но является отдельной latency-границей до pending execution.
 
+Серверный 120-секундный smoke
+`20260915T1825Z-base34-multihop-smoke-92f457c` обработал 78 блоков × 34 рынка:
+2,652 observations, строго 34 на block, `0` gaps/errors/reloads/route failures,
+`0/321` failed HTTP attempts, без fallback и с валидным gzip. Новый маршрут был
+gross-positive 78/78 с тем же результатом `0.02879927 cbBTC`; server maximum
+evaluation latency составил `278.92 ms`. BNKR 78/78 выбрал dynamic Aerodrome.
+
+После smoke запущен 72-часовой read-only run
+`20260915T1830Z-base34-multihop-72h-92f457c`, плановое завершение — 18.09.2026
+около `18:30 UTC`. Первый periodic interval дал 43 блока × 34 рынка, `0`
+gaps/errors/stale work/route failures/RPC failures/fallback и 43/43 наблюдения
+cbBTC→KIBBLE. Две точечные reload WETH/USDC соответствовали одному реальному
+Hydrex `ExcessTokens`, обе ориентации восстановились и продолжили наблюдения.
+Предыдущий Base33 run `b28daae` штатно остановлен с `SIGTERM` и exit `0` после
+1,353 блоков; его dataset сохранён. Heartbeat monitoring переведён на Base34.
+
 ## E5: безопасность
 
 До canary нужны:
