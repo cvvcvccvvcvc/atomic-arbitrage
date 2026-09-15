@@ -22,6 +22,7 @@ const EXIT_POOLS = Object.freeze([
     protocol: "aerodrome-slipstream",
     feeMode: "dynamic",
     wordRadius: 3,
+    boundToLoadedLiquidity: true,
   }),
 ]);
 

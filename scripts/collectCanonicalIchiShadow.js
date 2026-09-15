@@ -410,6 +410,10 @@ const sharedConstantProductSnapshotLoader = createSharedSnapshotLoader({
     feeMode,
     feeSourceAddress,
     expectedFeeSourceCodeHash,
+    poolStyle,
+    fixedFeePips,
+    expectedFactoryAddress,
+    inputTransferFee,
     multicallAddress,
   }) =>
     [
@@ -422,6 +426,11 @@ const sharedConstantProductSnapshotLoader = createSharedSnapshotLoader({
       String(feeMode),
       String(feeSourceAddress ?? "").toLowerCase(),
       String(expectedFeeSourceCodeHash ?? "").toLowerCase(),
+      String(poolStyle ?? "solidly"),
+      String(fixedFeePips ?? ""),
+      String(expectedFactoryAddress ?? "").toLowerCase(),
+      String(inputTransferFee?.mode ?? ""),
+      String(inputTransferFee?.tokenAddress ?? "").toLowerCase(),
       multicallAddress ?? "",
     ].join(":"),
 });
