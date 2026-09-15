@@ -793,6 +793,13 @@ transaction cost и показывает, зачем shadow хранит сла�
 production fee gate. USDC→DAI, WETH→WOLF, WETH→BNKR и WETH→FACY в этом окне
 были gross-negative. Результат не исключает их будущие ценовые режимы.
 
+После smoke commit `fa7defa` запущен 72-часовой read-only run
+`20260915T035124Z-base17-chainstack-72h-fa7defa`; плановое завершение — около
+18.09.2026 03:51 UTC. Первые 32 блока × 17 рынков дали `0` errors и пустой
+stderr. Предыдущий 12-рыночный run остановлен штатно с exit `0`; второй случайно
+запущенный его дубликат также был остановлен, чтобы не удваивать provider usage.
+Heartbeat monitoring переведён на новый run.
+
 ## E5: безопасность
 
 До canary нужны:
