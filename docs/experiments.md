@@ -1127,6 +1127,19 @@ bitmap word за пределами загруженного `wordRadius=3`, е�
 искать внутри точной локальной области. Это сохраняет fail-closed семантику для
 неизвестных ошибок и не увеличивает bootstrap или block RPC.
 
+Финальный 180-секундный Selectel smoke release `e5c785a` обработал 98 блоков ×
+39 рынков: 3,822 observations, `0` gaps/errors/reloads/route failures и пустой
+errors file. Все 363 HTTP attempts завершились на Chainstack primary без
+fallback. Исправленный WETH→cbXRP дал 98/98 observations без capacity failure;
+VIRTUAL→CEO и FACY→WETH были gross-positive 98/98.
+
+72-часовой read-only run
+`20260915T211651Z-base39-taxed-72h-e5c785a` запущен на Selectel; плановое
+завершение — 18.09.2026 около `21:17 UTC`. Первая контрольная точка после 38
+блоков содержала ровно 38 observations для каждого нового рынка,
+`0` gaps/errors/reloads/route failures и `0/299` failed HTTP attempts. Процесс
+не содержит ключа, executor или submit path.
+
 ## E5: безопасность
 
 До canary нужны:
