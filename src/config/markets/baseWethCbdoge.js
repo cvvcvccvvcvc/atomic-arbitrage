@@ -3,7 +3,7 @@ const CBDOGE = "0xcbD06E5A2B0C65597161de254AA074E489dEb510";
 
 export const BASE_CBDOGE_WETH_MARKET = Object.freeze({
   id: "base-cbdoge-weth",
-  name: "Base cbDOGE/WETH ICHI to Aerodrome Slipstream exit",
+  name: "Base cbDOGE/WETH ICHI to concentrated-liquidity exits",
   chainId: 8453,
   providerEnvironment: Object.freeze({
     rpc: Object.freeze(["BASE_CANONICAL_RPC_URL", "BASE_RPC_URL"]),
@@ -24,6 +24,14 @@ export const BASE_CBDOGE_WETH_MARKET = Object.freeze({
     expectedAuxTwapPeriod: 60,
   }),
   exitPools: Object.freeze([
+    Object.freeze({
+      id: "pancake-25bp",
+      poolAddress: "0x28138bFEaDDC0f9Ab6Bb9303e67e2dA17fF2A7E1",
+      routerAddress: "0x1b81D678ffb9C0263b24A97847620C99d213eB14",
+      protocol: "pancake-v3",
+      wordRadius: 1,
+      boundToLoadedLiquidity: true,
+    }),
     Object.freeze({
       id: "aerodrome-100bp",
       poolAddress: "0xfb338cb462c9e44cae9f442feb09e8e904ffed47",

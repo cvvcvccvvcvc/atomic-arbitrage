@@ -3,7 +3,7 @@ const KTA = "0xc0634090F2Fe6c6d75e61Be2b949464aBB498973";
 
 export const BASE_KTA_WETH_MARKET = Object.freeze({
   id: "base-kta-weth",
-  name: "Base KTA/WETH ICHI to Aerodrome Classic exit",
+  name: "Base KTA/WETH ICHI to Aerodrome exits",
   chainId: 8453,
   providerEnvironment: Object.freeze({
     rpc: Object.freeze(["BASE_CANONICAL_RPC_URL", "BASE_RPC_URL"]),
@@ -24,6 +24,15 @@ export const BASE_KTA_WETH_MARKET = Object.freeze({
     expectedAuxTwapPeriod: 60,
   }),
   exitPools: Object.freeze([
+    Object.freeze({
+      id: "aerodrome-25bp",
+      poolAddress: "0x46D710c35BdfB800a18A820712310048Ef8B5256",
+      routerAddress: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
+      protocol: "aerodrome-slipstream",
+      feeMode: "dynamic",
+      wordRadius: 1,
+      boundToLoadedLiquidity: true,
+    }),
     Object.freeze({
       id: "aerodrome-classic-30bp",
       model: "volatile-constant-product",

@@ -16,6 +16,24 @@ const SOURCE = Object.freeze({
 
 const EXIT_POOLS = Object.freeze([
   Object.freeze({
+    id: "aerodrome-new-5bp",
+    poolAddress: "0x9520E1a3BFd86DA6c1E9e5Ee4B9c2F11c413358F",
+    routerAddress: "0x698Cb2b6dd822994581fEa6eA4Fc755d1363A92F",
+    protocol: "aerodrome-slipstream",
+    feeMode: "dynamic",
+    wordRadius: 1,
+    boundToLoadedLiquidity: true,
+  }),
+  Object.freeze({
+    id: "aerodrome-old-6bp",
+    poolAddress: "0xC200F21EfE67c7F41B81A854c26F9cdA80593065",
+    routerAddress: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
+    protocol: "aerodrome-slipstream",
+    feeMode: "dynamic",
+    wordRadius: 1,
+    boundToLoadedLiquidity: true,
+  }),
+  Object.freeze({
     id: "aerodrome-classic-dynamic",
     model: "volatile-constant-product",
     protocol: "aerodrome-classic",
@@ -43,7 +61,7 @@ const BASE = Object.freeze({
 export const BASE_WETH_VIRTUAL_MARKET = Object.freeze({
   ...BASE,
   id: "base-weth-virtual",
-  name: "Base WETH/VIRTUAL ICHI to Aerodrome Classic exit",
+  name: "Base WETH/VIRTUAL ICHI to Aerodrome exits",
   vaultSpec: Object.freeze({
     ...SOURCE,
     vaultAddress: "0xBC8F518DF711D98771076180014C2DE5d245B55C",
@@ -59,7 +77,7 @@ export const BASE_WETH_VIRTUAL_MARKET = Object.freeze({
 export const BASE_VIRTUAL_WETH_MARKET = Object.freeze({
   ...BASE,
   id: "base-virtual-weth",
-  name: "Base VIRTUAL/WETH ICHI to Aerodrome Classic exit",
+  name: "Base VIRTUAL/WETH ICHI to Aerodrome exits",
   vaultSpec: Object.freeze({
     ...SOURCE,
     vaultAddress: "0x64ED1Ed19A2c007f5c60C79c2C28694f3fD8d4E8",

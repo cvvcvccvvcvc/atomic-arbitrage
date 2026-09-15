@@ -89,12 +89,12 @@ Vault был около `$2,9k`, USDbC→WETH — около `$0,7k`, ICHI USDT 
 | Direction | Vault | TVL | Direct exit | Exit fee | Morpho principal |
 |---|---|---:|---|---:|---:|
 | VVV→USDC | `0x79314c…1D2d` | ~$17,9k | Uniswap V3 `0x67a110…6530` | 30 bps | 20 757,59 VVV |
-| VIRTUAL→WETH | `0x64ED1E…d4E8` | ~$14,0k | Aerodrome Classic `0x21594b…27c7` | 100 bps | 25 850,74 VIRTUAL |
+| VIRTUAL→WETH | `0x64ED1E…d4E8` | ~$14,0k | Aerodrome Slipstream `0x9520E1…358F`, `0xC200F2…3065`; Classic fallback `0x21594b…27c7` | ~5 / ~6 / 100 bps | 25 850,74 VIRTUAL |
 | WMTX→WETH | `0xAC309f…5DE1` | ~$8,2k | Aerodrome Classic `0x1dda8b…8722` | 30 bps | 183 074,39 WMTX |
 | EURC→WETH | `0xE72258…3B2d` | ~$5,6k | Aerodrome Slipstream V3 `0xaa5fe7…b50b` | 5 bps | 1,314 млн EURC |
-| KTA→WETH | `0x3D1ca7…1AE7` | ~$2,9k | Aerodrome Classic `0xd9edc7…edee` | 30 bps | 132 332,62 KTA |
+| KTA→WETH | `0x3D1ca7…1AE7` | ~$2,9k | Aerodrome Slipstream `0x46D710…5256`; Classic `0xd9edc7…edee` | ~25 / 30 bps | 132 332,62 KTA |
 | wstETH→WETH | `0x8eaE89…C278` | ~$1,5k | Aerodrome Slipstream `0x861a29…1b5f` | 0,9 bps | 5 100,46 wstETH |
-| cbDOGE→WETH | `0x187708…64Ee` | ~$2,4k | Aerodrome Slipstream `0xfb338c…ed47` | 100 bps | 77,5 млн cbDOGE |
+| cbDOGE→WETH | `0x187708…64Ee` | ~$2,4k | Pancake V3 `0x28138b…A7E1`; Aerodrome `0xfb338c…ed47` | 25 / 100 bps | 77,5 млн cbDOGE |
 | cbLTC→WETH | `0xC903a3…3cDe` | ~$1,2k | Aerodrome Slipstream `0x200681…c88a` | 25 bps | 40 217,16 cbLTC |
 
 EURC exit создан новым Aerodrome CLFactory
@@ -102,6 +102,30 @@ EURC exit создан новым Aerodrome CLFactory
 SwapRouter `0x698Cb2b6dd822994581fEa6eA4Fc755d1363A92F`. Старый Slipstream router
 с factory `0x5e7B…809A` не исполняет этот pool. Остальные перечисленные
 Slipstream exits относятся к прежнему factory/router поколению.
+
+## Аудит дополнительных прямых routes
+
+Три batched Base RPC-вызова проверили существование прямых WETH/USDC pools для
+всех paired tokens Base33 в Uniswap V3, Pancake V3, трёх поколениях Aerodrome
+Slipstream и Aerodrome Classic. В runtime добавлены только routes, которые
+прошли exact fork quote и способны изменить выбор: два VIRTUAL/WETH pool около
+5/6 bps, KTA/WETH около 25 bps, малый Pancake cbDOGE/WETH 25 bps и новый
+глубокий cbBTC/USDC Aerodrome pool около 3 bps.
+
+16-блочный shadow этих рынков завершился с `0` gaps/reloads/errors/route
+failures. WETH→VIRTUAL выбирал новый 5-bps pool во всех блоках и на размере
+100 WETH показывал gross `0.000129857 WETH`; прежний Classic route в том же
+состоянии не находил положительного размера. KTA→WETH и cbDOGE→WETH всегда
+выбирали новые routes. Новый cbBTC/USDC pool выиграл один из 16 USDC→cbBTC
+снимков, поэтому остаётся полезной альтернативой, а не отдельным market.
+
+BNKR/WETH pool `0xCDD442…9aa4` около 26–29 bps пока не включён. Последовательный
+fork выявил, что прочитанный перед swap fee `2600` pips дал результат,
+соответствующий примерно ещё 300 pips: побитовое совпадение нарушилось на
+`3 ppm`. Slipstream получает fee через изменяемый swap-fee module, поэтому для
+этого pool нужна локальная реплика его TWAP/параметров либо консервативная
+граница и обязательная full-transaction simulation. До этого использовать его
+как exact shadow route небезопасно.
 
 ## Funding через предварительный swap
 

@@ -340,7 +340,10 @@ E3 реализовал общий локальный tick cache и детерм
 строго по последовательным block identities. Gap, reorg или выход quote за
 загруженное bitmap-окно требуют полной перезагрузки. Aerodrome dynamic fee
 читается от имени EOA оператора, потому что fee module поддерживает скидку по
-`tx.origin`.
+`tx.origin`. Отдельные dynamic modules могут пересчитать fee непосредственно
+при swap по новому timestamp/TWAP; локальный pre-swap read для них остаётся
+candidate estimate, а разрешение на исполнение даёт только полная симуляция
+той же транзакции.
 
 Pancake и Aerodrome объединяются в один replica set. Новый block становится
 видим planner только после успешного чтения обоих пулов и повторной проверки
@@ -348,6 +351,14 @@ Pancake и Aerodrome объединяются в один replica set. Новы�
 обновления старый read view остаётся стабильным. Ошибка одного пула, reorg или
 смещение active tick к краю локального bitmap-окна вызывает общую точную
 перезагрузку на target block.
+
+Если один рынок имеет и V3-подобные, и volatile constant-product выходы,
+`MixedExitPoolReplicaSet` оставляет каждую кривую в её существующей точной
+реплике и публикует единый read view только после совпадения block number/hash
+обеих групп. Planner по-прежнему видит один список pool IDs и выбирает route
+через общий `quoteExactInput`; частичное обновление одной группы не становится
+видимым. Это позволяет сравнивать Slipstream и Aerodrome Classic без отдельного
+market loop, сетевого потока или нового RPC-вызова на каждом блоке.
 
 Vault и этот набор exit pools дополнительно публикуются через
 `IchiExitMarketReplicaSet`. Координатор параллельно обновляет обе реплики на
