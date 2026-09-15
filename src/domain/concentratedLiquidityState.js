@@ -18,7 +18,8 @@ function cloneSnapshot(snapshot) {
 }
 
 function updateBoundary(state, tickIndex, grossDelta, netDelta) {
-  const wordPosition = wordPositionForTick(tickIndex, state.tickSpacing);
+  const bitmapTickSpacing = state.bitmapTickSpacing ?? state.tickSpacing;
+  const wordPosition = wordPositionForTick(tickIndex, bitmapTickSpacing);
   if (!state.bitmaps.has(wordPosition)) return 1;
 
   const previous = state.ticks.get(tickIndex) ?? {
@@ -31,7 +32,7 @@ function updateBoundary(state, tickIndex, grossDelta, netDelta) {
     throw new Error(`negative liquidityGross at tick ${tickIndex}`);
   }
 
-  const bit = 1n << BigInt(bitPositionForTick(tickIndex, state.tickSpacing));
+  const bit = 1n << BigInt(bitPositionForTick(tickIndex, bitmapTickSpacing));
   const bitmap = state.bitmaps.get(wordPosition);
   if (liquidityGross === 0n) {
     if (liquidityNet !== 0n) {

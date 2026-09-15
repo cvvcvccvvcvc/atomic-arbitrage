@@ -122,8 +122,11 @@ export async function loadConcentratedLiquiditySnapshot({
   const token0 = getAddress(token0Address);
   const token1 = getAddress(token1Address);
   const tickSpacing = Number(tickSpacingRaw);
+  // Algebra Integral stores tickTable at raw tick resolution. tickSpacing
+  // only constrains newly-created positions and can change over time.
+  const bitmapTickSpacing = algebraStyle ? 1 : tickSpacing;
   const tick = Number(slot0[1]);
-  const centerWord = Math.floor(tick / tickSpacing) >> 8;
+  const centerWord = Math.floor(tick / bitmapTickSpacing) >> 8;
   const wordPositions = [];
   for (let word = centerWord - wordRadius; word <= centerWord + wordRadius; word += 1) {
     wordPositions.push(word);
@@ -153,7 +156,7 @@ export async function loadConcentratedLiquiditySnapshot({
   const tickIndexes = [];
   for (const [word, bitmap] of bitmaps) {
     for (const bit of populatedBits(bitmap)) {
-      const index = ((word << 8) + bit) * tickSpacing;
+      const index = ((word << 8) + bit) * bitmapTickSpacing;
       if (index >= -887272 && index <= 887272) tickIndexes.push(index);
     }
   }
@@ -189,6 +192,7 @@ export async function loadConcentratedLiquiditySnapshot({
     token0: { address: token0, decimals: Number(decimals0) },
     token1: { address: token1, decimals: Number(decimals1) },
     tickSpacing,
+    bitmapTickSpacing,
     feePips: Number(feeRaw),
     sqrtPriceX96: BigInt(slot0[0]),
     tick,

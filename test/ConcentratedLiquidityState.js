@@ -72,6 +72,41 @@ describe("concentrated-liquidity state", function () {
     expect(afterBurn.bitmaps.get(0)).to.equal(0n);
   });
 
+  it("uses raw tick bitmap resolution for Algebra Integral liquidity changes", function () {
+    const algebra = {
+      ...snapshot(),
+      tickSpacing: 60,
+      bitmapTickSpacing: 1,
+      tick: -224_874,
+      liquidity: 2_000n,
+      bitmaps: new Map([[-878, 1n << 128n]]),
+      ticks: new Map([
+        [-224_640, { liquidityGross: 1_000n, liquidityNet: -1_000n }],
+      ]),
+    };
+    const afterBurn = applyConcentratedLiquidityBlock(algebra, {
+      number: 11,
+      hash: "0x11",
+      parentHash: "0x10",
+      feePips: 100,
+      events: [
+        {
+          kind: "burn",
+          tickLower: -229_320,
+          tickUpper: -224_640,
+          liquidity: 1_000n,
+          transactionIndex: 0,
+          logIndex: 0,
+        },
+      ],
+    });
+
+    expect(afterBurn.ticks.has(-224_640)).to.equal(false);
+    expect(afterBurn.bitmaps.get(-878)).to.equal(0n);
+    expect(afterBurn.ignoredBoundaryChanges).to.equal(1);
+    expect(afterBurn.liquidity).to.equal(1_000n);
+  });
+
   it("rejects a block gap or reorg instead of quoting stale state", function () {
     expect(() =>
       applyConcentratedLiquidityBlock(snapshot(), {

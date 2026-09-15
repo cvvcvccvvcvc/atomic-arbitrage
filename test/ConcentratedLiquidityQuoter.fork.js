@@ -286,6 +286,51 @@ describe("local concentrated-liquidity quotes on the Base fork", function () {
     expect(advancedQuote).to.deep.equal(freshQuote);
   });
 
+  it("advances an Algebra Integral tick-table burn at raw tick resolution", async function () {
+    const poolAddress = "0xab5d32ff95b58bd5e77de08738a391973ee88c81";
+    const codeHash =
+      "0x9aae178e8cdf0408ef2b8ac0915fc1f72185f17a9103940b4d70f543ab1549b3";
+    const upstream = new JsonRpcProvider(process.env.BASE_RPC_URL, 8453, {
+      staticNetwork: true,
+      batchMaxCount: 1,
+    });
+    try {
+      const before = await loadConcentratedLiquiditySnapshot({
+        provider: upstream,
+        poolAddress,
+        protocol: "hydrex-algebra",
+        blockTag: 51_361_530,
+        wordRadius: 2,
+        expectedPoolCodeHash: codeHash,
+      });
+      const [advanced, fresh] = await Promise.all([
+        advanceConcentratedLiquiditySnapshot({
+          provider: upstream,
+          snapshot: before,
+        }),
+        loadConcentratedLiquiditySnapshot({
+          provider: upstream,
+          poolAddress,
+          protocol: "hydrex-algebra",
+          blockTag: 51_361_531,
+          wordRadius: 2,
+          expectedPoolCodeHash: codeHash,
+        }),
+      ]);
+
+      expect(before.bitmapTickSpacing).to.equal(1);
+      expect(before.ticks.get(-224_640)?.liquidityGross).to.equal(
+        2_431_149_522_750_115n,
+      );
+      expect(advanced.blockHash).to.equal(fresh.blockHash);
+      expect(advanced.bitmaps).to.deep.equal(fresh.bitmaps);
+      expect(advanced.ticks).to.deep.equal(fresh.ticks);
+      expect(advanced.liquidity).to.equal(fresh.liquidity);
+    } finally {
+      upstream.destroy();
+    }
+  });
+
   it("keeps Pancake and Aerodrome synchronized across one real block", async function () {
     const [trader] = await ethers.getSigners();
     const upstream = new JsonRpcProvider(process.env.BASE_RPC_URL, 8453, {

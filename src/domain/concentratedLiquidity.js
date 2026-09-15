@@ -220,7 +220,7 @@ function computeSwapStep(sqrtCurrent, sqrtTarget, liquidity, amountRemaining, fe
 
 class BoundedTickDataProvider {
   constructor(snapshot) {
-    this.tickSpacing = snapshot.tickSpacing;
+    this.tickSpacing = snapshot.bitmapTickSpacing ?? snapshot.tickSpacing;
     this.bitmaps = snapshot.bitmaps;
     this.ticks = snapshot.ticks;
     this.initializedTicksCrossed = 0;

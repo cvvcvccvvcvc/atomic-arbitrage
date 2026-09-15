@@ -12,7 +12,8 @@ function requireBlock(block, label) {
 }
 
 function currentWord(snapshot) {
-  return Math.floor(snapshot.tick / snapshot.tickSpacing) >> 8;
+  const bitmapTickSpacing = snapshot.bitmapTickSpacing ?? snapshot.tickSpacing;
+  return Math.floor(snapshot.tick / bitmapTickSpacing) >> 8;
 }
 
 function needsRecentering(snapshot) {

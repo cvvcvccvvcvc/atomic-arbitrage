@@ -210,7 +210,10 @@ Pancake WETH→DEGEN и AerodromeV2 USDC→wtCOIN. Последний выход
 Hydrex/Algebra CL pool. Общая exit adapter выбирает ABI по `protocol`:
 standard pools читают `slot0/tickBitmap/ticks`, Hydrex читает
 `globalState/tickTable/Algebra ticks`; дальше обе формы нормализуются в одну
-V3-кривую. Hydrex pool дополнительно требует runtime code hash. Его dynamic
+V3-кривую. У Algebra Integral `tickTable` индексируется по raw tick с шагом 1,
+отдельно от изменяемого `tickSpacing`, который ограничивает новые позиции;
+runtime сохраняет обе величины и применяет bitmap events в правильной системе
+координат. Hydrex pool дополнительно требует runtime code hash. Его dynamic
 `fee()` входит в существующий общий fee batch, а Swap/Mint/Burn уже входят в
 единый canonical log stream. Это расширение не добавляет RPC quote в block hot
 path: перебор размера остаётся локальным.
