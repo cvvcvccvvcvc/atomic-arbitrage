@@ -122,6 +122,19 @@ Aerodrome Slipstream по `25 bp`. Адрес SwapRouter хранится в des
 исполнения. Основной Aerodrome route побитово совпадает с реальным router на
 fixed fork.
 
+Третий Base batch добавляет WETH→DEXTF, WETH→cbADA и USDC→MRDN. DEXTF выбран
+из-за Vault около `$52.5k`, хотя единственный индексированный Aerodrome exit
+имеет лишь около `$48` ликвидности: bounded local quote должен измерить его
+реальную исполнимую capacity, а не считать весь Vault доступным. cbADA и MRDN
+имеют небольшие Vault около `$341/$325`, но более глубокие выходы около
+`$71k/$127k`. Все три используют прямой Morpho WETH/USDC, Hydrex source с
+`communityFee=1000` и Aerodrome Slipstream с динамической fee.
+
+Совместимые Vault с TVL порядка `$7–26` пока не включены: каждый потребовал бы
+новый активный exit stream и dynamic-fee reads, тогда как верхняя граница
+извлекаемого value уже мала. Они остаются кандидатами после измерения third
+batch, а не добавляются автоматически ради числа рынков.
+
 Base shadow больше не вычитает произвольный фиксированный cost `$0.05` или его
 эквивалент в другом deposit token. Он помечает opportunity только при gross
 surplus не меньше одной минимальной единицы deposit token и отдельно записывает

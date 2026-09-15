@@ -842,6 +842,35 @@ long-run; Base17 остаётся контрольным до чистого з�
 stderr, чтобы не оплачивать два одинаковых сетевых потока. Heartbeat monitoring
 переведён на Base22.
 
+## E4q: третий Base batch
+
+Третий пакет добавляет WETH→DEXTF, WETH→cbADA и USDC→MRDN. DEXTF сочетает Vault
+около `$52.5k` с единственным очень мелким Aerodrome exit около `$48`; его
+назначение в shadow — получить фактическую capacity-limited оценку. cbADA и
+MRDN имеют Vault около `$341/$325`, но выходы около `$71k/$127k`. Более мелкие
+совместимые Vault не включены, чтобы не добавлять оплачиваемые active-pool events
+до доказательства пользы.
+
+Fixed Base fork `51,130,466` подтвердил для всех трёх реальный `deposit →
+withdraw`, ошибку ICHI prediction ниже `1,000 ppm` и побитовое совпадение
+локального exact-input quote с соответствующим Aerodrome SwapRouter. Все source
+pool unlocked, принимают только ожидаемый USDC/WETH и имеют
+`communityFee=1000`; exit fee читается динамически (`30/25/100 bp`). Следующая
+граница — полный suite и один общий 25-рыночный Selectel smoke перед заменой
+текущего Base22 long-run.
+
+Полный suite завершился с `203` passing tests, включая `38` Base quote/fork
+checks. 120-секундный Selectel smoke обработал 65 блоков × 25 рынков: `0`
+gaps/reloads/errors/stale work/route failures, одна WSS connection и пустой
+stderr. Bootstrap занял `13.69 s`; run использовал 204 HTTP-вызова без failure
+или fallback и получил 421 KB по WSS.
+
+DEXTF на всех 65 блоках корректно помечался `quoteCapacityLimited`: мелкий exit
+не дал planner принять недоступную ликвидность Vault. На минимальных размерах
+все три новых рынка были gross-negative; это состояние цены, а не ошибка
+маршрута. Фактическая следующая граница — чистый старт Base25 long-run, после
+которого Base22 можно остановить без параллельного provider расхода.
+
 ## E5: безопасность
 
 До canary нужны:

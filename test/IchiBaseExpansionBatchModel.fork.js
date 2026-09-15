@@ -18,6 +18,9 @@ import { BASE_USDC_WTCOIN_MARKET } from "../src/config/markets/baseUsdcWtcoin.js
 import { BASE_WETH_CBLTC_MARKET } from "../src/config/markets/baseWethCbltc.js";
 import { BASE_WETH_TIBBIR_MARKET } from "../src/config/markets/baseWethTibbir.js";
 import { BASE_WETH_VIRTUAL_MARKET } from "../src/config/markets/baseWethVirtual.js";
+import { BASE_USDC_MRDN_MARKET } from "../src/config/markets/baseUsdcMrdn.js";
+import { BASE_WETH_CBADA_MARKET } from "../src/config/markets/baseWethCbada.js";
+import { BASE_WETH_DEXTF_MARKET } from "../src/config/markets/baseWethDextf.js";
 
 const { ethers } = await network.create();
 const MORPHO = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb";
@@ -235,6 +238,9 @@ describe("Base expansion markets on fork", function () {
     ["WETH/VIRTUAL", BASE_WETH_VIRTUAL_MARKET, parseEther("0.1")],
     ["WETH/TIBBIR", BASE_WETH_TIBBIR_MARKET, parseEther("0.1")],
     ["WETH/cbLTC", BASE_WETH_CBLTC_MARKET, parseEther("0.1")],
+    ["WETH/DEXTF", BASE_WETH_DEXTF_MARKET, parseEther("0.05")],
+    ["WETH/cbADA", BASE_WETH_CBADA_MARKET, parseEther("0.05")],
+    ["USDC/MRDN", BASE_USDC_MRDN_MARKET, 10_000_000n],
   ];
 
   for (const [label, spec, amount] of cases) {
