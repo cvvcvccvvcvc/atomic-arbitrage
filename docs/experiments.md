@@ -974,6 +974,38 @@ failures, валидный gzip и пустой stderr. Все 71 USDC/HYDX obse
 fallback; HYDX получил 43 ожидаемых deposit-limit skips. Heartbeat monitoring
 переведён на этот run.
 
+## E4t: Base34 и первый multihop exit
+
+Base34 добавляет cbBTC→KIBBLE Vault `0x11455f9F…B32`. Deposit token — cbBTC,
+доступный напрямую в Morpho без premium; paired KIBBLE не имеет подходящего
+прямого выхода в cbBTC. Generic route layer описывает один exact-input путь
+KIBBLE→WETH→cbBTC через Uniswap V3 `0x8c686cfA…78eB` (`30 bp`) и Aerodrome
+Slipstream `0x70aCDF2A…bAE1` (dynamic fee около `25 bp`). Прежняя оценка `32,5
+bps` была арифметической ошибкой; корректная номинальная сумма — около `55 bps`
+до price impact и gas.
+
+Route descriptor проверяет endpoints и token pair каждого hop против
+загруженного состояния. Quote последовательно передаёт полный integer output
+следующему pool и не делает дополнительных RPC-вызовов во время оптимизации.
+Все hops входят в одну immutable market generation; повтор pool внутри одного
+пути запрещён, потому что потребовал бы мутации состояния между swaps. Прямые
+routes сохраняют прежний одношаговый интерфейс.
+
+Узкая planner-проверка содержит `66` passing tests. Fixed Base fork выполнил
+реальный `cbBTC deposit → KIBBLE withdraw`, затем сравнил оба локальных hops с
+Uniswap Quoter и Aerodrome Router на одном состоянии; финальный cbBTC совпал до
+base unit. Полный expansion batch содержит `22` passing fork cases, весь suite
+— `223` passing tests.
+
+45-секундный Base34 smoke обработал 29 последовательных блоков × 34 рынка:
+986 observations, строго 34 на block и 29 на рынок, `0` gaps/errors/reloads/
+route failures/stale work, валидный gzip и пустой errors file. Chainstack
+primary выполнил 268 HTTP attempts без ошибки и fallback. cbBTC→KIBBLE выбрал
+маршрут с fee `[3000,2500]` pips во всех 29 блоках и во всех был gross-positive:
+оптимум достиг descriptor cap `0.5 cbBTC`, gross составил `0.02879927 cbBTC` до
+gas. Локальный двухшаговый поиск занял до `73.7 ms`; это приемлемо для
+canonical shadow, но является отдельной latency-границей до pending execution.
+
 ## E5: безопасность
 
 До canary нужны:

@@ -49,7 +49,7 @@ production обязан выполнить exact full-transaction simulation и 
 проверку возврата principal. Увеличение balance начинает использоваться не
 позже следующего refresh.
 
-Длительный Base33 run сохраняет полный набор наблюдений в потоковый gzip. Это
+Длительный Base portfolio run сохраняет полный набор наблюдений в потоковый gzip. Это
 меняет только представление файла (`shadow.jsonl.gz`): все строки и поля JSONL
 остаются доступными после `gzip -dc`, а расчёт и RPC hot path не меняются.
 
@@ -157,9 +157,11 @@ hop, gas, единый block state, allowlist routers/tokens, final balance inva
 и прибыль после возврата principal. Прямой flash deposit token предпочтительнее,
 когда доступен: он убирает оба entry-conversion legs и их fees.
 
-Первый крупный кандидат для такой поддержки — cbBTC→KIBBLE Vault около `$42,9k`.
-Прямого KIBBLE выхода нет: найден маршрут KIBBLE→WETH→cbBTC через Uniswap V3
-30 bps и Aerodrome 25 bps, то есть 32,5 bps до impact и gas. Trebleswap
+Первый такой рынок — cbBTC→KIBBLE Vault около `$42,9k`. Прямой Morpho cbBTC
+убирает необходимость entry-конверсии, а KIBBLE выходит через явный маршрут
+KIBBLE→WETH→cbBTC: Uniswap V3 `30 bps` и Aerodrome dynamic fee около `25 bps`,
+то есть около `55 bps` до impact и gas. Оба hops считаются на одной canonical
+generation; fixed fork подтвердил финальный результат до base unit. Trebleswap
 USDC→WETH около `$17,4k` требует другой доработки source model:
 `communityFee=100`, тогда как текущая точная Hydrex-модель принимает 1000.
 

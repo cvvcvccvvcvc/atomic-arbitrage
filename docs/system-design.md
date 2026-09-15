@@ -124,6 +124,21 @@ Aerodrome Slipstream по `25 bp`. Адрес SwapRouter хранится в des
 исполнения. Основной Aerodrome route побитово совпадает с реальным router на
 fixed fork.
 
+Маршрут выхода является явной последовательностью `poolIds` и `tokenPath`.
+Каждый hop проверяется против реальных token0/token1 загруженного pool, после
+чего exact-output предыдущего hop становится exact-input следующего. Все pools
+маршрута принадлежат одной неизменяемой market generation с одинаковыми block
+number/hash. Прямые exits автоматически представляются одним hop, поэтому им
+не нужна отдельная ветка. Повторное использование одного pool внутри маршрута
+пока запрещено: для него потребовалась бы последовательная мутация локального
+состояния. Даже точный локальный multihop остаётся поисковой моделью; полная
+атомарная transaction simulation обязана подтвердить финальный balance и gas.
+
+Первый двухшаговый рынок — cbBTC→KIBBLE: Vault принимает прямой Morpho cbBTC,
+а полученный KIBBLE продаётся через Uniswap V3 KIBBLE→WETH `30 bp` и Aerodrome
+Slipstream WETH→cbBTC с текущей dynamic fee около `25 bp`. Суммарная номинальная
+swap fee составляет около `55 bp` до impact и gas.
+
 Третий Base batch добавляет WETH→DEXTF, WETH→cbADA и USDC→MRDN. DEXTF выбран
 из-за Vault около `$52.5k`, хотя единственный индексированный Aerodrome exit
 имеет лишь около `$48` ликвидности: bounded local quote должен измерить его

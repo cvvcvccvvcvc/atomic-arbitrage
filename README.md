@@ -10,10 +10,11 @@ USDC → ICHI WETH/USDC Vault deposit → withdraw → DEX sale → USDC
 Проект находится на стадии приватного fork-прототипа. Два ограниченных executor
 реализуют один фиксированный маршрут через Pancake V3: контрольный вариант с
 USDC оператора и экспериментальный вариант с fee-free Morpho flash loan.
-Off-chain модель локально сопровождает V3 ticks Pancake/Aerodrome и резервы
-volatile classic pools Hydrex/Aerodrome без RPC на каждую точку. Все exits выбранного рынка
-публикуются planner одним canonical snapshot; gap, reorg и уход V3-цены из
-загруженного tick-окна приводят к точной перезагрузке.
+Off-chain модель локально сопровождает V3 ticks Pancake/Aerodrome/Uniswap и
+резервы volatile classic pools Hydrex/Aerodrome без RPC на каждую точку. Exit
+может быть прямым или явным exact-input маршрутом через несколько pools; все
+его hops публикуются planner одним canonical snapshot. Gap, reorg и уход
+V3-цены из загруженного tick-окна приводят к точной перезагрузке.
 E4d добавил точную integer-модель ICHI `deposit → withdraw` и логарифмический
 поиск размера; на трёх fork-состояниях результат совпал с Vault и полным
 executor до base unit. Read-only adapter загружает descriptor, balances,

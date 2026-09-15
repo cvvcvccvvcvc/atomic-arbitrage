@@ -88,6 +88,60 @@ function exitPools(spec) {
   return pools;
 }
 
+function exitRoutes(spec, pools) {
+  const depositTokenIndex = spec.vaultSpec.expectedDepositTokenIndex ?? 1;
+  const tokens = [spec.vaultSpec.token0Address, spec.vaultSpec.token1Address];
+  const pairedToken = tokens[1 - depositTokenIndex];
+  const depositToken = tokens[depositTokenIndex];
+  const configured =
+    spec.exitRoutes ??
+    pools.map((pool) => ({
+      id: pool.id,
+      poolIds: [pool.id],
+      tokenPath: [pairedToken, depositToken],
+    }));
+  if (!Array.isArray(configured) || configured.length === 0) {
+    throw new Error(`market ${spec.id} must define at least one exit route`);
+  }
+  const poolIds = new Set(pools.map(({ id }) => id));
+  const routeIds = new Set();
+  return Object.freeze(
+    configured.map((route) => {
+      if (!route || typeof route.id !== "string" || route.id.length === 0) {
+        throw new Error(`market ${spec.id} has an invalid exit route id`);
+      }
+      if (routeIds.has(route.id)) {
+        throw new Error(`market ${spec.id} has duplicate exit route ${route.id}`);
+      }
+      routeIds.add(route.id);
+      if (
+        !Array.isArray(route.poolIds) ||
+        route.poolIds.length === 0 ||
+        route.poolIds.some((poolId) => !poolIds.has(poolId))
+      ) {
+        throw new Error(`market ${spec.id} route ${route.id} references unknown pools`);
+      }
+      if (
+        !Array.isArray(route.tokenPath) ||
+        route.tokenPath.length !== route.poolIds.length + 1
+      ) {
+        throw new Error(`market ${spec.id} route ${route.id} has an invalid token path`);
+      }
+      const directPool =
+        route.poolIds.length === 1
+          ? pools.find(({ id }) => id === route.poolIds[0])
+          : null;
+      return Object.freeze({
+        ...route,
+        poolIds: Object.freeze([...route.poolIds]),
+        tokenPath: Object.freeze([...route.tokenPath]),
+        boundToLoadedLiquidity:
+          directPool?.boundToLoadedLiquidity === true,
+      });
+    }),
+  );
+}
+
 function json(value) {
   return JSON.stringify(value, (_, item) =>
     typeof item === "bigint" ? item.toString() : item,
@@ -186,6 +240,7 @@ function marketRuntime(
   const pools = exitPools(spec).map((pool) =>
     Object.freeze({ ...pool, ...(quoteOrigin ? { quoteOrigin } : {}) }),
   );
+  const routes = exitRoutes(spec, pools);
   const vaultReplica = new IchiVaultReplica({
     provider,
     vaultSpec: Object.freeze({
@@ -202,6 +257,8 @@ function marketRuntime(
     provider,
     vaultReplica,
     exitPoolsReplica,
+    exitRoutes: routes,
+    depositTokenIndex: spec.vaultSpec.expectedDepositTokenIndex ?? 1,
   });
   const matchesLog = createIchiMarketLogMatcher({
     vaultAddress: spec.vaultSpec.vaultAddress,
@@ -214,6 +271,7 @@ function marketRuntime(
   return {
     spec,
     pools,
+    routes,
     market,
     matchesLog,
     premiumBps,
@@ -607,8 +665,9 @@ async function evaluate(runtime, block, logCount) {
     return;
   }
   const routeResults = await Promise.allSettled(
-    runtime.pools.map(async (pool) => ({
-      poolId: pool.id,
+    runtime.routes.map(async (route) => ({
+      poolId: route.id,
+      route,
       plan: await planLocalIchiExitCandidate({
         marketView,
         depositTokenIndex,
@@ -618,9 +677,9 @@ async function evaluate(runtime, block, logCount) {
         minimumNetProfit: 1n,
         fixedCostDepositToken: runtime.fixedCost,
         proportionalCostBps: runtime.premiumBps,
-        poolId: pool.id,
+        poolId: route.id,
         quoteCapacityFromError:
-          pool.boundToLoadedLiquidity === true
+          route.boundToLoadedLiquidity === true
             ? (error) =>
                 error?.name === "IncompleteTickSnapshot"
                   ? error.maximumAmountIn
@@ -632,16 +691,16 @@ async function evaluate(runtime, block, logCount) {
   const routePlans = [];
   const routeErrors = [];
   for (let index = 0; index < routeResults.length; index += 1) {
-    const pool = runtime.pools[index];
+    const route = runtime.routes[index];
     const result = routeResults[index];
     if (result.status === "fulfilled") {
       routePlans.push(result.value);
-      if (runtime.routeErrors.delete(pool.id)) {
+      if (runtime.routeErrors.delete(route.id)) {
         await writeLine(errors, {
           observedAt: new Date().toISOString(),
           kind: "route-quote-recovered",
           marketId: runtime.spec.id,
-          poolId: pool.id,
+          poolId: route.id,
           blockNumber: block.number,
         });
       }
@@ -650,14 +709,14 @@ async function evaluate(runtime, block, logCount) {
     const message = safeErrorMessage(result.reason);
     runtime.stats.routeQuoteFailures += 1;
     runtime.stats.lastRouteError = message;
-    routeErrors.push({ poolId: pool.id, error: message });
-    if (runtime.routeErrors.get(pool.id) !== message) {
-      runtime.routeErrors.set(pool.id, message);
+    routeErrors.push({ poolId: route.id, error: message });
+    if (runtime.routeErrors.get(route.id) !== message) {
+      runtime.routeErrors.set(route.id, message);
       await writeLine(errors, {
         observedAt: new Date().toISOString(),
         kind: "route-quote-failed",
         marketId: runtime.spec.id,
-        poolId: pool.id,
+        poolId: route.id,
         blockNumber: block.number,
         error: message,
       });
@@ -689,6 +748,8 @@ async function evaluate(runtime, block, logCount) {
     fundingCapacityLimited: maximumDeposit < configuredMaximumDeposit,
     exitPoolId: selected.poolId,
     exitFeePips: selected.plan.marketFingerprint.exitFeePips,
+    exitRoutePoolIds: selected.route.poolIds,
+    exitRouteFeePips: selected.plan.marketFingerprint.exitRouteFeePips,
     candidateDepositBaseUnits: selected.plan.candidate.amount,
     candidateDeposit: selected.plan.candidate.display,
     depositTokenIndex: selected.plan.depositTokenIndex,
@@ -709,9 +770,11 @@ async function evaluate(runtime, block, logCount) {
       0,
     ),
     evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
-    routeCandidates: routePlans.map(({ poolId, plan }) => ({
+    routeCandidates: routePlans.map(({ poolId, route, plan }) => ({
       poolId,
       exitFeePips: plan.marketFingerprint.exitFeePips,
+      exitRoutePoolIds: route.poolIds,
+      exitRouteFeePips: plan.marketFingerprint.exitRouteFeePips,
       candidateDepositBaseUnits: plan.candidate.amount,
       grossProfitBaseUnits: plan.localGrossProfitBaseUnits,
       estimatedNetProfitBaseUnits: plan.localNetProfitBaseUnits,

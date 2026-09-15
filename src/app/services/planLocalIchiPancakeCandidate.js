@@ -69,24 +69,31 @@ export function localIchiPancakeFingerprint(marketView, poolId = "pancake") {
 
 export function localIchiExitFingerprint(marketView, poolId) {
   const view = requireMarketView(marketView);
-  const exitPool = pool(view, poolId);
+  const route = view.exitRoutes?.find(({ id }) => id === poolId) ?? {
+    id: poolId,
+    poolIds: [poolId],
+  };
+  if (!Array.isArray(route.poolIds) || route.poolIds.length === 0) {
+    throw new Error(`market view has no route ${poolId}`);
+  }
+  const exitPools = route.poolIds.map((id) => pool(view, id));
   const vault = view.vaultSnapshot;
   const base = positionAmounts(vault.basePosition, vault.sqrtPriceX96);
   const limit = positionAmounts(vault.limitPosition, vault.sqrtPriceX96);
-  const exitState =
+  const poolState = (exitPool) =>
     exitPool.model === "volatile-constant-product"
       ? {
-          exitModel: exitPool.model,
-          exitReserve0: exitPool.reserve0,
-          exitReserve1: exitPool.reserve1,
+          model: exitPool.model,
+          reserve0: exitPool.reserve0,
+          reserve1: exitPool.reserve1,
         }
       : {
-          exitModel: exitPool.model ?? "concentrated-liquidity",
-          exitSqrtPriceX96: exitPool.sqrtPriceX96,
-          exitTick: exitPool.tick,
-          exitLiquidity: exitPool.liquidity,
+          model: exitPool.model ?? "concentrated-liquidity",
+          sqrtPriceX96: exitPool.sqrtPriceX96,
+          tick: exitPool.tick,
+          liquidity: exitPool.liquidity,
         };
-  return Object.freeze({
+  const common = {
     vaultTotal0: vault.total0,
     vaultTotal1: vault.total1,
     vaultDeposit0Max: vault.deposit0Max,
@@ -103,9 +110,41 @@ export function localIchiExitFingerprint(marketView, poolId) {
     sourceTick: vault.spotTick,
     vaultFree0: vault.free0,
     vaultFree1: vault.free1,
-    exitPoolId: exitPool.id,
-    exitFeePips: exitPool.feePips,
-    ...exitState,
+    exitRouteId: route.id,
+    exitRouteFeePips: Object.freeze(exitPools.map(({ feePips }) => feePips)),
+  };
+  if (exitPools.length === 1) {
+    const [exitPool] = exitPools;
+    const state = poolState(exitPool);
+    return Object.freeze({
+      ...common,
+      exitPoolId: exitPool.id,
+      exitFeePips: exitPool.feePips,
+      exitModel: state.model,
+      ...(state.model === "volatile-constant-product"
+        ? {
+            exitReserve0: state.reserve0,
+            exitReserve1: state.reserve1,
+          }
+        : {
+            exitSqrtPriceX96: state.sqrtPriceX96,
+            exitTick: state.tick,
+            exitLiquidity: state.liquidity,
+          }),
+    });
+  }
+  return Object.freeze({
+    ...common,
+    exitFeePips: null,
+    exitRoutePools: Object.freeze(
+      exitPools.map((exitPool) =>
+        Object.freeze({
+          id: exitPool.id,
+          feePips: exitPool.feePips,
+          ...poolState(exitPool),
+        }),
+      ),
+    ),
   });
 }
 

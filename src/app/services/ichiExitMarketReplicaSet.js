@@ -1,3 +1,8 @@
+import {
+  exactInputRoutes,
+  quoteExactInputRoute,
+} from "../../domain/exactInputRoute.js";
+
 function requireReplica(replica, label) {
   if (
     !replica ||
@@ -35,42 +40,35 @@ function sameBlock(view, block) {
   );
 }
 
-function address(value, label) {
-  if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) {
-    throw new Error(`${label} is not a valid address`);
-  }
-  return value.toLowerCase();
-}
-
-function assertCompatiblePair(vaultView, exitPoolsView) {
-  const expected = new Set([
-    address(vaultView.snapshot.token0, "vault token0"),
-    address(vaultView.snapshot.token1, "vault token1"),
-  ]);
-  if (expected.size !== 2) throw new Error("vault tokens must be distinct");
-
-  for (const pool of exitPoolsView.pools) {
-    const actual = new Set([
-      address(pool.token0?.address, `pool ${pool.id} token0`),
-      address(pool.token1?.address, `pool ${pool.id} token1`),
-    ]);
-    if (actual.size !== 2 || [...expected].some((token) => !actual.has(token))) {
-      throw new Error(`pool ${pool.id} does not match the Vault token pair`);
-    }
-  }
-}
-
-function publicReadView(generation) {
+function publicReadView(generation, configuredRoutes, depositTokenIndex) {
+  const snapshot = generation.vaultView.snapshot;
+  const depositToken = depositTokenIndex === 0 ? snapshot.token0 : snapshot.token1;
+  const pairedToken = depositTokenIndex === 0 ? snapshot.token1 : snapshot.token0;
+  const routes = exactInputRoutes({
+    routes: configuredRoutes,
+    pools: generation.exitPoolsView.pools,
+    tokenInAddress: pairedToken,
+    tokenOutAddress: depositToken,
+  });
+  const routesById = new Map(routes.map((route) => [route.id, route]));
   return Object.freeze({
     blockNumber: generation.blockNumber,
     blockHash: generation.blockHash,
-    vaultSnapshot: generation.vaultView.snapshot,
+    vaultSnapshot: snapshot,
     pools: generation.exitPoolsView.pools,
+    exitRoutes: routes,
     quoteImmediateExit(deposit1) {
       return generation.vaultView.quoteImmediateExit(deposit1);
     },
-    quoteExactInput(poolId, tokenIn, amountIn) {
-      return generation.exitPoolsView.quoteExactInput(poolId, tokenIn, amountIn);
+    quoteExactInput(routeId, tokenIn, amountIn) {
+      const route = routesById.get(routeId);
+      if (!route) throw new Error(`unknown exit route ${routeId}`);
+      return quoteExactInputRoute({
+        route,
+        tokenInAddress: tokenIn,
+        amountIn,
+        quotePoolExactInput: generation.exitPoolsView.quoteExactInput,
+      });
     },
   });
 }
@@ -95,16 +93,32 @@ export class IchiExitMarketReplicaSet {
   #provider;
   #vaultReplica;
   #exitPoolsReplica;
+  #exitRoutes;
+  #depositTokenIndex;
   #generation = null;
   #operationQueue = Promise.resolve();
 
-  constructor({ provider, vaultReplica, exitPoolsReplica }) {
+  constructor({
+    provider,
+    vaultReplica,
+    exitPoolsReplica,
+    exitRoutes = null,
+    depositTokenIndex = 1,
+  }) {
     if (!provider || typeof provider.getBlock !== "function") {
       throw new TypeError("provider must implement getBlock");
     }
     this.#provider = provider;
     this.#vaultReplica = requireReplica(vaultReplica, "vaultReplica");
     this.#exitPoolsReplica = requireReplica(exitPoolsReplica, "exitPoolsReplica");
+    if (exitRoutes !== null && !Array.isArray(exitRoutes)) {
+      throw new TypeError("exitRoutes must be an array or null");
+    }
+    if (depositTokenIndex !== 0 && depositTokenIndex !== 1) {
+      throw new TypeError("depositTokenIndex must be 0 or 1");
+    }
+    this.#exitRoutes = exitRoutes;
+    this.#depositTokenIndex = depositTokenIndex;
   }
 
   bootstrap(blockTag = "latest") {
@@ -135,7 +149,11 @@ export class IchiExitMarketReplicaSet {
     if (!this.#generation) {
       throw new Error("ICHI exit-market replicas are not initialized");
     }
-    return publicReadView(this.#generation);
+    return publicReadView(
+      this.#generation,
+      this.#exitRoutes,
+      this.#depositTokenIndex,
+    );
   }
 
   projectBlock({ block, logs, feePipsByPool = null }) {
@@ -159,7 +177,6 @@ export class IchiExitMarketReplicaSet {
     if (!sameBlock(vaultView, target) || !sameBlock(exitPoolsView, target)) {
       throw new Error("pending market projection has mismatched child identities");
     }
-    assertCompatiblePair(vaultView, exitPoolsView);
     return publicReadView(
       Object.freeze({
         blockNumber: target.number,
@@ -167,6 +184,8 @@ export class IchiExitMarketReplicaSet {
         vaultView,
         exitPoolsView,
       }),
+      this.#exitRoutes,
+      this.#depositTokenIndex,
     );
   }
 
@@ -204,14 +223,14 @@ export class IchiExitMarketReplicaSet {
     if (!sameBlock(exitPoolsView, target)) {
       throw new Error("exit-pool replicas are not at the confirmed market block identity");
     }
-    assertCompatiblePair(vaultView, exitPoolsView);
-
-    this.#generation = Object.freeze({
+    const generation = Object.freeze({
       blockNumber: target.number,
       blockHash: target.hash,
       vaultView,
       exitPoolsView,
     });
+    publicReadView(generation, this.#exitRoutes, this.#depositTokenIndex);
+    this.#generation = generation;
     return Object.freeze({
       mode: operation,
       blockNumber: target.number,
@@ -250,13 +269,14 @@ export class IchiExitMarketReplicaSet {
     if (!sameBlock(vaultView, target) || !sameBlock(exitPoolsView, target)) {
       throw new Error("committed market replicas have mismatched block identities");
     }
-    assertCompatiblePair(vaultView, exitPoolsView);
-    this.#generation = Object.freeze({
+    const generation = Object.freeze({
       blockNumber: target.number,
       blockHash: target.hash,
       vaultView,
       exitPoolsView,
     });
+    publicReadView(generation, this.#exitRoutes, this.#depositTokenIndex);
+    this.#generation = generation;
     return Object.freeze({
       mode: "commitBlock",
       blockNumber: target.number,

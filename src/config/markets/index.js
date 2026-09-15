@@ -27,6 +27,7 @@ import { BASE_WETH_FACY_MARKET } from "./baseWethFacy.js";
 import { BASE_WETH_WEETH_MARKET } from "./baseWethWeeth.js";
 import { BASE_WETH_WOLF_MARKET } from "./baseWethWolf.js";
 import { BASE_USDC_KIBBLE_MARKET } from "./baseUsdcKibble.js";
+import { BASE_CBBTC_KIBBLE_MARKET } from "./baseCbbtcKibble.js";
 import { BASE_USDC_WTCOIN_MARKET } from "./baseUsdcWtcoin.js";
 import {
   BASE_CBLTC_WETH_MARKET,
@@ -68,6 +69,7 @@ export const CANONICAL_SHADOW_MARKETS = Object.freeze(
       BASE_WETH_WEETH_MARKET,
       BASE_WETH_WOLF_MARKET,
       BASE_USDC_KIBBLE_MARKET,
+      BASE_CBBTC_KIBBLE_MARKET,
       BASE_USDC_WTCOIN_MARKET,
       BASE_WETH_VIRTUAL_MARKET,
       BASE_WETH_TIBBIR_MARKET,
