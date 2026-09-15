@@ -1,11 +1,16 @@
-import { Interface, getAddress } from "ethers";
+import {
+  Interface,
+  getAddress,
+  isHexString,
+  keccak256,
+} from "ethers";
 
 import {
   MULTICALL3_ADDRESS,
   readMulticall3,
 } from "./readMulticall3.js";
 
-const POOL_ABI = [
+const STANDARD_POOL_ABI = [
   "function token0() view returns (address)",
   "function token1() view returns (address)",
   "function tickSpacing() view returns (int24)",
@@ -15,8 +20,19 @@ const POOL_ABI = [
   "function tickBitmap(int16 wordPosition) view returns (uint256)",
   "function ticks(int24 tick) view returns (uint128 liquidityGross, int128 liquidityNet)",
 ];
+const ALGEBRA_POOL_ABI = [
+  "function token0() view returns (address)",
+  "function token1() view returns (address)",
+  "function tickSpacing() view returns (int24)",
+  "function fee() view returns (uint24)",
+  "function liquidity() view returns (uint128)",
+  "function globalState() view returns (uint160 price, int24 tick, uint16 lastFee, uint8 pluginConfig, uint16 communityFee, bool unlocked)",
+  "function tickTable(int16 wordPosition) view returns (uint256)",
+  "function ticks(int24 tick) view returns (uint256 liquidityTotal, int128 liquidityDelta, int24 prevTick, int24 nextTick, uint256 outerFeeGrowth0Token, uint256 outerFeeGrowth1Token)",
+];
 const TOKEN_ABI = ["function decimals() view returns (uint8)"];
-const poolInterface = new Interface(POOL_ABI);
+const standardPoolInterface = new Interface(STANDARD_POOL_ABI);
+const algebraPoolInterface = new Interface(ALGEBRA_POOL_ABI);
 const tokenInterface = new Interface(TOKEN_ABI);
 
 function populatedBits(bitmap) {
@@ -38,6 +54,7 @@ export async function loadConcentratedLiquiditySnapshot({
   blockTag = "latest",
   quoteOrigin,
   wordRadius = 1,
+  expectedPoolCodeHash = null,
   multicallAddress = MULTICALL3_ADDRESS,
 }) {
   if (!Number.isInteger(wordRadius) || wordRadius < 0) {
@@ -49,14 +66,32 @@ export async function loadConcentratedLiquiditySnapshot({
   const resolvedTag = block.number;
   const checkedPoolAddress = getAddress(poolAddress);
   const checkedOrigin = quoteOrigin ? getAddress(quoteOrigin) : null;
+  const algebraStyle = protocol === "hydrex-algebra";
+  const poolInterface = algebraStyle
+    ? algebraPoolInterface
+    : standardPoolInterface;
+  const stateFunction = algebraStyle ? "globalState" : "slot0";
+  const bitmapFunction = algebraStyle ? "tickTable" : "tickBitmap";
+  const normalizedCodeHash =
+    expectedPoolCodeHash === null
+      ? null
+      : String(expectedPoolCodeHash).toLowerCase();
+  if (algebraStyle && !isHexString(normalizedCodeHash ?? "", 32)) {
+    throw new TypeError(
+      "hydrex-algebra pools require expectedPoolCodeHash as a 32-byte hash",
+    );
+  }
   const poolRequest = (functionName, args = []) => ({
     target: checkedPoolAddress,
     interface: poolInterface,
     functionName,
     args,
   });
-  const [network, poolReads] = await Promise.all([
+  const [network, code, poolReads] = await Promise.all([
     provider.getNetwork(),
+    normalizedCodeHash === null
+      ? Promise.resolve(null)
+      : provider.getCode(checkedPoolAddress, resolvedTag),
     readMulticall3({
       provider,
       requests: [
@@ -65,13 +100,19 @@ export async function loadConcentratedLiquiditySnapshot({
         poolRequest("tickSpacing"),
         poolRequest("fee"),
         poolRequest("liquidity"),
-        poolRequest("slot0"),
+        poolRequest(stateFunction),
       ],
       blockTag: resolvedTag,
       from: checkedOrigin,
       multicallAddress,
     }),
   ]);
+  if (
+    normalizedCodeHash !== null &&
+    keccak256(code).toLowerCase() !== normalizedCodeHash
+  ) {
+    throw new Error("concentrated-liquidity pool code hash mismatch");
+  }
   const token0Address = poolReads[0][0];
   const token1Address = poolReads[1][0];
   const tickSpacingRaw = poolReads[2][0];
@@ -97,7 +138,7 @@ export async function loadConcentratedLiquiditySnapshot({
     requests: [
       tokenRequest(token0),
       tokenRequest(token1),
-      ...wordPositions.map((word) => poolRequest("tickBitmap", [word])),
+      ...wordPositions.map((word) => poolRequest(bitmapFunction, [word])),
     ],
     blockTag: resolvedTag,
     from: checkedOrigin,

@@ -312,6 +312,10 @@ describe("ICHI Vault state log decoder", function () {
     "event Fee(uint16 fee)",
     "event CommunityFee(uint16 communityFeeNew)",
   ]);
+  const standardPool = new Interface([
+    "event Flash(address indexed sender, address indexed recipient, uint256 amount0, uint256 amount1, uint256 paid0, uint256 paid1)",
+    "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick)",
+  ]);
   const beacon = new Interface([
     "event Upgraded(address indexed implementation)",
   ]);
@@ -423,6 +427,38 @@ describe("ICHI Vault state log decoder", function () {
     expect(fee).to.equal(null);
     expect(communityFee).to.include({ kind: "invalidate" });
     expect(communityFee.reason).to.contain("CommunityFee");
+  });
+
+  it("marks standard V3 LP fees dirty after Flash", function () {
+    const standardSnapshot = {
+      ...snapshot,
+      sourcePoolModel: "standard-v3",
+      sourcePluginAddress: null,
+      sourcePluginBeaconAddress: null,
+      feeAccrual: {
+        type: "standard-v3-address",
+        vaultFactoryAddress: ADDRESSES.user,
+        rawFree0: snapshot.free0,
+        rawFree1: snapshot.free1,
+        positions: [],
+      },
+    };
+    const flash = decodeIchiVaultStateLog(
+      encodedLog(
+        standardPool,
+        "Flash",
+        [ADDRESSES.user, ADDRESSES.user, 1n, 2n, 3n, 4n],
+        ADDRESSES.sourcePool,
+      ),
+      standardSnapshot,
+    );
+    const next = applyIchiVaultBlock(
+      standardSnapshot,
+      block([flash]),
+    );
+
+    expect(flash).to.include({ kind: "sourceFeeAccrual" });
+    expect(next.feeAccrualDirty).to.equal(true);
   });
 
   it("invalidates fee-model deposits and factory fee changes", function () {

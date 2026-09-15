@@ -58,6 +58,10 @@ import {
   BASE_TREBLE_USDC_WETH_MARKET,
   BASE_TREBLE_WETH_USDC_MARKET,
 } from "./baseTrebleWethUsdc.js";
+import { BASE_WETH_AIXBT_MARKET } from "./baseWethAixbt.js";
+import { BASE_WETH_USDC_QUICKSWAP_MARKET } from "./baseWethUsdcQuickswap.js";
+import { BASE_WETH_DEGEN_MARKET } from "./baseWethDegen.js";
+import { BASE_USDC_WTCOIN_AERODROME_V2_MARKET } from "./baseUsdcWtcoinAerodromeV2.js";
 
 export const CANONICAL_SHADOW_MARKETS = Object.freeze(
   Object.fromEntries(
@@ -101,6 +105,10 @@ export const CANONICAL_SHADOW_MARKETS = Object.freeze(
       BASE_CBLTC_WETH_MARKET,
       BASE_TREBLE_USDC_WETH_MARKET,
       BASE_TREBLE_WETH_USDC_MARKET,
+      BASE_WETH_AIXBT_MARKET,
+      BASE_WETH_USDC_QUICKSWAP_MARKET,
+      BASE_WETH_DEGEN_MARKET,
+      BASE_USDC_WTCOIN_AERODROME_V2_MARKET,
       BSC_WBNB_BTCB_MARKET,
     ].map((market) => [market.id, market]),
   ),

@@ -287,6 +287,13 @@ export function applyIchiVaultBlock(snapshot, block) {
         }
         state.feeAccrualDirty = true;
       }
+    } else if (event.kind === "sourceFeeAccrual") {
+      if (!state.feeAccrual) {
+        throw new InvalidIchiVaultSnapshot(
+          "source fee event requires a Vault LP fee-accrual model",
+        );
+      }
+      state.feeAccrualDirty = true;
     } else if (event.kind === "tokenTransfer") {
       applyTokenTransfer(state, event);
     } else if (event.kind === "vaultDeposit") {

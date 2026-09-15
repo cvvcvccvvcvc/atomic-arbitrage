@@ -6,6 +6,28 @@
 production-транзакцией доступные суммы, fee и весь calldata проверяются на том
 же state, на котором принимается решение.
 
+## Правила отбора Base-рынков
+
+Структурный приоритет задают address-valued TVL Vault и source fee. Новый Vault
+с TVL меньше `$1k` пока остаётся в реестре, но не получает отдельную runtime
+replica. При прочих равных больший source fee полезен: обычный DEX–DEX
+арбитражёр платит fee обоих swap-pools, а путь через ICHI не делает source swap
+и платит только внешние entry/exit legs. Более широкая source no-trade область
+поэтому создаёт больше потенциального расхождения, а не является нашим
+дополнительным расходом.
+
+Текущий PnL, deposit ratio и paired inventory не являются фильтрами. Они
+описывают один изменчивый block state. Текущая положительная сделка подтверждает
+работоспособность модели, но отрицательная котировка не доказывает, что рынок
+структурно неприбылен. После TVL/source fee проверяются доступный flash
+principal, независимый исполнимый выход, его capacity и поддерживаемая локальная
+модель. Full-transaction simulation остаётся последним gate каждой сделки.
+
+Текущий direct batch ограничен Vault с прямым Morpho principal. Vault, для
+которых deposit token сначала нужно купить за WETH/USDC/cbBTC, сохраняются как
+entry-multihop backlog и будут подключаться через общий optimizer, а не через
+разовые ветки для каждого токена.
+
 ## Morpho Blue
 
 Base Morpho singleton
@@ -159,6 +181,38 @@ limit не означает, что весь объём выгоден: Uniswap 
 снова узнать нулевой limit. Поэтому эти четыре направления не входят в active
 shadow. Правильная граница — одно редкое batched чтение лимитов, например раз в
 сутки; только ненулевой переход запускает повторный structural probe.
+
+Эта граница реализована командой `npm run check:base-vault-limits`. Один запуск
+читает `allowToken0/1` и оба deposit limits семи кандидатов одним Multicall3.
+Реестр включает WETH→TREB, USDC→GURU, WETH→UP, USDC→TREB, PEPE→WETH,
+WETH→BETR и малый USDC→ZRO. Результат `open-review-required` означает только
+сигнал оператору: discovered Vault нельзя автоматически перенести в active
+shadow до проверки source model, route, funding и exact fork. Проверенный
+active market при временном нулевом limit остаётся в portfolio и безопасно
+возвращается из обычного `vault-deposit-limit-below-minimum` skip.
+
+## Завершающий direct Base batch
+
+Последний прямой Morpho batch добавляет четыре Vault с TVL не меньше `$1k`:
+
+| Direction | Vault | TVL snapshot | Source fee | Exit |
+|---|---|---:|---:|---|
+| WETH→AIXBT | `0x0313…E126` | ~$1.35k | 30 bps | Aerodrome dynamic, около 26 bps |
+| WETH→USDC (QuickSwap source) | `0x1367…4EfB` | ~$1.67k | dynamic, около 5–7.5 bps | общие WETH/USDC Pancake/Aerodrome exits |
+| WETH→DEGEN | `0x5308…25BF` | ~$1.91k | 5 bps | Uniswap V3, 100 bps |
+| USDC→wtCOIN (AerodromeV2 source) | `0x7e90…FB2C` | ~$3.1k | 30 bps | Hydrex Algebra dynamic, около 30 bps |
+
+Pancake и AerodromeV2 ICHI Vault потребовали общий standard-V3 source adapter:
+Pancake хранит позиции по packed owner/tick key, а Aerodrome — в NFT manager и
+очищает fees перед deposit. Hydrex wtCOIN exit моделируется через `globalState`,
+`tickTable` и Algebra ticks; официальный router и локальная модель совпали до
+base unit. Прежний Uniswap wtCOIN pool исключён из active route из-за
+практического terminal output около `0.4 USDC`, а не из-за его fee.
+
+После этого direct Base-каталог с Morpho principal, TVL от `$1k` и найденным
+выходом покрыт. Остаток Base состоит из закрытых Vault, entry-multihop рынков,
+Vault без найденного выхода и TVL ниже текущего порога. Это зафиксированная
+очередь развития, а не вывод об их вечной неприбыльности.
 
 Рынки без прямого flash principal не являются технически невозможными. MCADE,
 LFI, KIBBLE и BRZ можно финансировать через предварительную покупку deposit

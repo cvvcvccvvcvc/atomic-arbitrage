@@ -267,6 +267,7 @@ export class ConcentratedLiquidityReplicaSet {
               blockTag: Number(block.number),
               quoteOrigin: spec.quoteOrigin,
               wordRadius: spec.wordRadius,
+              expectedPoolCodeHash: spec.expectedPoolCodeHash ?? null,
             }),
           ]),
         );

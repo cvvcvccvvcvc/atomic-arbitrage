@@ -7,6 +7,7 @@ import { quoteConcentratedLiquidityExactInput } from "../src/domain/concentrated
 import { loadConstantProductSnapshot } from "../src/adapters/evm/loadConstantProductSnapshot.js";
 import { quoteConstantProductExactInput } from "../src/domain/constantProduct.js";
 import { loadIchiVaultSnapshot } from "../src/adapters/evm/loadIchiVaultSnapshot.js";
+import { loadStandardV3IchiVaultSnapshot } from "../src/adapters/evm/loadStandardV3IchiVaultSnapshot.js";
 import { quoteIchiImmediateExit } from "../src/domain/ichiImmediateExit.js";
 import {
   exactInputRoutes,
@@ -49,8 +50,12 @@ import {
   BASE_TREBLE_USDC_WETH_MARKET,
   BASE_TREBLE_WETH_USDC_MARKET,
 } from "../src/config/markets/baseTrebleWethUsdc.js";
+import { BASE_WETH_AIXBT_MARKET } from "../src/config/markets/baseWethAixbt.js";
+import { BASE_WETH_USDC_QUICKSWAP_MARKET } from "../src/config/markets/baseWethUsdcQuickswap.js";
+import { BASE_WETH_DEGEN_MARKET } from "../src/config/markets/baseWethDegen.js";
+import { BASE_USDC_WTCOIN_AERODROME_V2_MARKET } from "../src/config/markets/baseUsdcWtcoinAerodromeV2.js";
 
-const { ethers } = await network.create();
+const { ethers, networkHelpers } = await network.create();
 const MORPHO = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb";
 const WETH = "0x4200000000000000000000000000000000000006";
 const PANCAKE_QUOTER = "0xb048bbc1ee6b733fffcfb9e9cef7375518e25997";
@@ -73,6 +78,9 @@ const QUOTER_ABI = [
 ];
 const AERODROME_ROUTER_ABI = [
   "function exactInputSingle((address tokenIn, address tokenOut, int24 tickSpacing, address recipient, uint256 deadline, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96)) payable returns(uint256 amountOut)",
+];
+const HYDREX_ROUTER_ABI = [
+  "function exactInputSingle((address tokenIn, address tokenOut, address deployer, address recipient, uint256 deadline, uint256 amountIn, uint256 amountOutMinimum, uint160 limitSqrtPrice)) payable returns(uint256 amountOut)",
 ];
 const CONSTANT_PRODUCT_POOL_ABI = [
   "function getAmountOut(uint256 amountIn, address tokenIn) view returns(uint256)",
@@ -178,6 +186,24 @@ async function exactExitQuote({
       sqrtPriceLimitX96: 0,
     });
   }
+  if (pool.protocol === "hydrex-algebra") {
+    const router = new Contract(
+      pool.routerAddress,
+      HYDREX_ROUTER_ABI,
+      trader,
+    );
+    const latest = await ethers.provider.getBlock("latest");
+    return router.exactInputSingle.staticCall({
+      tokenIn,
+      tokenOut,
+      deployer: ethers.ZeroAddress,
+      recipient: trader.address,
+      deadline: latest.timestamp + 600,
+      amountIn,
+      amountOutMinimum: 0,
+      limitSqrtPrice: 0,
+    });
+  }
   const quoterAddress =
     pool.protocol === "pancake-v3" ? PANCAKE_QUOTER : UNISWAP_QUOTER;
   const quoter = new Contract(quoterAddress, QUOTER_ABI, ethers.provider);
@@ -208,7 +234,10 @@ async function assertVaultCycleAndExit(spec, depositAmount) {
   );
   await fundDepositToken({ trader, token: depositToken, amount: depositAmount });
 
-  const vaultSnapshot = await loadIchiVaultSnapshot({
+  const loadVaultSnapshot = spec.vaultSpec.sourceModel
+    ? loadStandardV3IchiVaultSnapshot
+    : loadIchiVaultSnapshot;
+  const vaultSnapshot = await loadVaultSnapshot({
     provider: ethers.provider,
     ...spec.vaultSpec,
     blockTag: "latest",
@@ -255,7 +284,12 @@ async function assertVaultCycleAndExit(spec, depositAmount) {
   for (const route of configuredRoutes) {
     for (let index = 0; index < route.poolIds.length; index += 1) {
       const exitSpec = specsById.get(route.poolIds[index]);
-      if (exitSpec.protocol !== "aerodrome-slipstream") continue;
+      if (
+        exitSpec.protocol !== "aerodrome-slipstream" &&
+        exitSpec.protocol !== "hydrex-algebra"
+      ) {
+        continue;
+      }
       const tokenIn = await ethers.getContractAt(
         ERC20_ABI,
         route.tokenPath[index],
@@ -331,6 +365,10 @@ async function assertVaultCycleAndExit(spec, depositAmount) {
 describe("Base expansion markets on fork", function () {
   this.timeout(300_000);
 
+  async function cleanForkFixture() {
+    return {};
+  }
+
   const cases = [
     ["USDC/DAI", BASE_USDC_DAI_MARKET, 1_000_000_000n],
     ["WETH/weETH", BASE_WETH_WEETH_MARKET, parseEther("0.5")],
@@ -359,10 +397,23 @@ describe("Base expansion markets on fork", function () {
     ["cbLTC/WETH", BASE_CBLTC_WETH_MARKET, 100_000_000n],
     ["Treble USDC/WETH", BASE_TREBLE_USDC_WETH_MARKET, 1_000_000_000n],
     ["Treble WETH/USDC", BASE_TREBLE_WETH_USDC_MARKET, parseEther("0.1")],
+    ["WETH/AIXBT", BASE_WETH_AIXBT_MARKET, parseEther("0.1")],
+    [
+      "QuickSwap WETH/USDC",
+      BASE_WETH_USDC_QUICKSWAP_MARKET,
+      parseEther("0.1"),
+    ],
+    ["Pancake WETH/DEGEN", BASE_WETH_DEGEN_MARKET, parseEther("0.1")],
+    [
+      "AerodromeV2 USDC/wtCOIN",
+      BASE_USDC_WTCOIN_AERODROME_V2_MARKET,
+      100_000_000n,
+    ],
   ];
 
   for (const [label, spec, amount] of cases) {
     it(`matches the real ${label} Vault cycle and selected exit`, async function () {
+      await networkHelpers.loadFixture(cleanForkFixture);
       await assertVaultCycleAndExit(spec, amount);
     });
   }

@@ -122,6 +122,17 @@ Pending-проекция source swap пока не публикует локал
 доступного pending fee-growth state; full-transaction simulation остаётся
 обязательной границей исполнения.
 
+Pancake V3 и AerodromeV2 ICHI sources используют тот же внешний контракт Vault,
+но другое хранение LP state. Общий `sourceModel` выбирает standard-V3 snapshot:
+Pancake positions адресуются packed ключом `(vault,tickLower,tickUpper)`, а
+Aerodrome positions принадлежат NFT manager. Fee adapter воспроизводит поведение
+конкретного Vault: Pancake crystallizes fee growth, но оставляет gross owed fees
+в denominator; Aerodrome очищает NFT positions и применяет ICHI factory cuts.
+Swap обновляет цену/TWAP и помечает fee evidence dirty, Flash делает то же без
+изменения цены. Deposit, withdraw и изменение принадлежащих Vault positions
+остаются fail-closed reload. Protocol-specific чтения заканчиваются на границе
+adapter; planner и `IchiVaultReplica` работают с прежним общим snapshot.
+
 Второй Base batch добавляет USDC→KIBBLE, USDC→wtCOIN, WETH→VIRTUAL,
 WETH→TIBBIR и WETH→cbLTC. Все пять Vault принимают прямой Morpho asset без
 premium, разрешают только ожидаемую сторону депозита и имеют
@@ -193,6 +204,16 @@ canonical logs; изменения sell tax и списка liquidity pools об
 новый активный exit stream и dynamic-fee reads, тогда как верхняя граница
 извлекаемого value уже мала. Они остаются кандидатами после измерения third
 batch, а не добавляются автоматически ради числа рынков.
+
+Завершающий direct Base batch добавляет WETH→AIXBT, QuickSwap WETH→USDC,
+Pancake WETH→DEGEN и AerodromeV2 USDC→wtCOIN. Последний выходит через
+Hydrex/Algebra CL pool. Общая exit adapter выбирает ABI по `protocol`:
+standard pools читают `slot0/tickBitmap/ticks`, Hydrex читает
+`globalState/tickTable/Algebra ticks`; дальше обе формы нормализуются в одну
+V3-кривую. Hydrex pool дополнительно требует runtime code hash. Его dynamic
+`fee()` входит в существующий общий fee batch, а Swap/Mint/Burn уже входят в
+единый canonical log stream. Это расширение не добавляет RPC quote в block hot
+path: перебор размера остаётся локальным.
 
 Base shadow больше не вычитает произвольный фиксированный cost `$0.05` или его
 эквивалент в другом deposit token. Он помечает opportunity только при gross
@@ -554,6 +575,14 @@ market descriptor останавливает shadow вместо молчали�
 `vault-deposit-limit-below-minimum`, пока остальные рынки продолжают тот же
 block. Отрицательный/нецелый limit и любой нераспознанный сбой quote остаются
 fatal, чтобы wiring failure не маскировался под отсутствие возможности.
+
+Discovered Vault с нулевым limit не получает полноценные source/exit replicas.
+Отдельная one-shot проверка раз в сутки читает `allowToken0/1` и оба limits всех
+кандидатов одним Multicall3. Переход в `open-review-required` только создаёт
+операторский сигнал; автоматическая активация запрещена, пока descriptor, route,
+funding и fixed-fork цикл не проверены. Уже проверенный active market при
+временном закрытии остаётся настроенным и возвращает дешёвый skip, поэтому его
+можно безопасно возобновить без новой ветки runtime.
 
 Flash loan не создаёт конкурентного преимущества: тот же бесплатный капитал
 доступен другим searchers. Напротив, он снижает барьер копирования стратегии.

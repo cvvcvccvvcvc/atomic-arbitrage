@@ -1,6 +1,7 @@
 import { readIchiVaultBlockUpdate } from "../../adapters/evm/advanceIchiVaultSnapshot.js";
-import { refreshAlgebraFeeAccrual } from "../../adapters/evm/algebraFeeAccrual.js";
+import { refreshIchiVaultFeeAccrual } from "../../adapters/evm/ichiVaultFeeAccrual.js";
 import { loadIchiVaultSnapshot } from "../../adapters/evm/loadIchiVaultSnapshot.js";
+import { loadStandardV3IchiVaultSnapshot } from "../../adapters/evm/loadStandardV3IchiVaultSnapshot.js";
 import { decodeIchiVaultStateLog } from "../../adapters/evm/ichiVaultLogDecoder.js";
 import { quoteIchiImmediateExit } from "../../domain/ichiImmediateExit.js";
 import { applyIchiVaultBlock } from "../../domain/ichiVaultState.js";
@@ -8,7 +9,6 @@ import { applyIchiVaultBlock } from "../../domain/ichiVaultState.js";
 const REQUIRED_SPEC_FIELDS = [
   "vaultAddress",
   "sourcePoolAddress",
-  "sourcePluginAddress",
   "token0Address",
   "token1Address",
   "expectedTwapPeriod",
@@ -31,13 +31,22 @@ function normalizeSpec(spec) {
       throw new TypeError(`vaultSpec.${field} is required`);
     }
   }
-  const hasBeacon = spec.sourcePluginBeaconAddress != null;
-  const hasImplementation = spec.expectedSourcePluginImplementationAddress != null;
-  const hasDirectCodeHash = spec.expectedSourcePluginCodeHash != null;
-  if (hasBeacon !== hasImplementation || hasBeacon === hasDirectCodeHash) {
-    throw new TypeError(
-      "vaultSpec must define exactly one complete plugin identity",
-    );
+  const sourceModel = spec.sourceModel?.type ?? "algebra-integral";
+  if (sourceModel === "algebra-integral") {
+    if (spec.sourcePluginAddress == null) {
+      throw new TypeError("vaultSpec.sourcePluginAddress is required");
+    }
+    const hasBeacon = spec.sourcePluginBeaconAddress != null;
+    const hasImplementation =
+      spec.expectedSourcePluginImplementationAddress != null;
+    const hasDirectCodeHash = spec.expectedSourcePluginCodeHash != null;
+    if (hasBeacon !== hasImplementation || hasBeacon === hasDirectCodeHash) {
+      throw new TypeError(
+        "vaultSpec must define exactly one complete plugin identity",
+      );
+    }
+  } else if (sourceModel !== "standard-v3") {
+    throw new TypeError(`unsupported ICHI source model ${sourceModel}`);
   }
   if (spec.includeOracleHistory === false) {
     throw new TypeError("IchiVaultReplica requires raw oracle history");
@@ -109,11 +118,11 @@ export class IchiVaultReplica {
     provider,
     vaultSpec,
     maximumReloadAttempts = 2,
-    loadSnapshot = loadIchiVaultSnapshot,
+    loadSnapshot,
     readBlockUpdate = readIchiVaultBlockUpdate,
     applyBlock = applyIchiVaultBlock,
     quote = quoteIchiImmediateExit,
-    refreshFeeAccrual = refreshAlgebraFeeAccrual,
+    refreshFeeAccrual = refreshIchiVaultFeeAccrual,
   }) {
     if (!provider || typeof provider.getBlock !== "function") {
       throw new TypeError("provider must implement getBlock");
@@ -127,7 +136,11 @@ export class IchiVaultReplica {
     this.#provider = provider;
     this.#vaultSpec = normalizeSpec(vaultSpec);
     this.#maximumReloadAttempts = maximumReloadAttempts;
-    this.#loadSnapshot = loadSnapshot;
+    this.#loadSnapshot =
+      loadSnapshot ??
+      (this.#vaultSpec.sourceModel?.type === "standard-v3"
+        ? loadStandardV3IchiVaultSnapshot
+        : loadIchiVaultSnapshot);
     this.#readBlockUpdate = readBlockUpdate;
     this.#applyBlock = applyBlock;
     this.#quote = quote;
