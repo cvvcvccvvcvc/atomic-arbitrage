@@ -49,6 +49,10 @@ production обязан выполнить exact full-transaction simulation и 
 проверку возврата principal. Увеличение balance начинает использоваться не
 позже следующего refresh.
 
+Длительный Base33 run сохраняет полный набор наблюдений в потоковый gzip. Это
+меняет только представление файла (`shadow.jsonl.gz`): все строки и поля JSONL
+остаются доступными после `gzip -dc`, а расчёт и RPC hot path не меняются.
+
 ## Другие Base lenders
 
 Эти источники нужны как fallback и для токенов без Morpho balance. Они не

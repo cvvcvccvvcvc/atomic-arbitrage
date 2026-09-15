@@ -101,7 +101,9 @@ watchdog canonical heads (по умолчанию 15 секунд). Morpho princ
 рынков читается одним Multicall3 при bootstrap и затем через
 `SHADOW_FUNDING_CAPACITY_REFRESH_BLOCKS` (по умолчанию 60 блоков); это
 ограничивает shadow sizing текущим balance без отдельного hot-path вызова на
-рынок.
+рынок. Для длительного portfolio run `SHADOW_COMPRESS_OBSERVATIONS=1` пишет
+lossless `shadow.jsonl.gz`; небольшие `status.jsonl` и `errors.jsonl` остаются
+текстовыми для оперативного мониторинга.
 
 ## Границы проектов
 

@@ -364,7 +364,9 @@ describe("local ICHI immediate-exit model on the Base fork", function () {
     const { trader, vault, modelSnapshot } =
       await networkHelpers.loadFixture(fixture);
     const depositReceipt = await (
-      await vault.deposit(0, USDC("100"), trader.address)
+      await vault.deposit(0, USDC("100"), trader.address, {
+        gasLimit: 1_000_000,
+      })
     ).wait();
     expect(depositReceipt.blockNumber).to.equal(modelSnapshot.blockNumber + 1);
 

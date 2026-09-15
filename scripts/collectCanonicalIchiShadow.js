@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { createWriteStream, mkdirSync } from "node:fs";
 import path from "node:path";
+import { createGzip } from "node:zlib";
 
 import {
   Contract,
@@ -111,10 +112,10 @@ function writeLine(stream, value) {
   return next;
 }
 
-async function closeStream(stream) {
+async function closeStream(stream, completionStream = stream) {
   await streamWriteTails.get(stream);
   stream.end();
-  await once(stream, "finish");
+  await once(completionStream, "finish");
 }
 
 async function fundingCostBps(spec, provider) {
@@ -269,9 +270,19 @@ const outputDirectory = path.resolve(
     `runs/${specs.map(({ id }) => id).join("+")}`,
 );
 mkdirSync(outputDirectory, { recursive: true });
-const observations = createWriteStream(path.join(outputDirectory, "shadow.jsonl"), {
+const compressObservationsRaw = process.env.SHADOW_COMPRESS_OBSERVATIONS ?? "0";
+if (compressObservationsRaw !== "0" && compressObservationsRaw !== "1") {
+  throw new TypeError("SHADOW_COMPRESS_OBSERVATIONS must be 0 or 1");
+}
+const compressObservations = compressObservationsRaw === "1";
+const observationFile = createWriteStream(path.join(
+  outputDirectory,
+  compressObservations ? "shadow.jsonl.gz" : "shadow.jsonl",
+), {
   flags: "a",
 });
+const observations = compressObservations ? createGzip() : observationFile;
+if (compressObservations) observations.pipe(observationFile);
 const statuses = createWriteStream(path.join(outputDirectory, "status.jsonl"), {
   flags: "a",
 });
@@ -463,6 +474,7 @@ const stop = new Promise((resolve) => {
 const stats = {
   startedAt: new Date().toISOString(),
   sendsTransactions: false,
+  compressedObservations: compressObservations,
   chainId,
   marketIds: specs.map(({ id }) => id),
   blocks: 0,
@@ -1002,7 +1014,7 @@ await writeLine(statuses, {
   signal: outcome.signal ?? null,
 });
 await Promise.all([
-  closeStream(observations),
+  closeStream(observations, observationFile),
   closeStream(statuses),
   closeStream(errors),
 ]);

@@ -219,7 +219,9 @@ describe("AtomicIchiPancakeExecutor on the Base fork", function () {
       .connect(operator)
       .execute.staticCall(amount, 0, firstDeadline);
 
-    await executor.connect(operator).execute(amount, firstSurplus, firstDeadline);
+    await (
+      await executor.connect(operator).execute(amount, firstSurplus, firstDeadline)
+    ).wait();
     await expect(
       executor
         .connect(operator)
