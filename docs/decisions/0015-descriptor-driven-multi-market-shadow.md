@@ -61,4 +61,7 @@ mismatch, неизвестный event, gap или reorg закрывает со
 - совместимые descriptor выпускаются пакетами: точный fork проверяется для
   каждого нового Vault, затем выполняются один полный suite и один portfolio
   smoke вместо повторного deployment после каждого рынка;
+- запасной exit не включается только ради полноты: если он одновременно дороже,
+  мельче и требует больше snapshot state, его отсутствие уменьшает provider
+  usage без потери лучшей доступной котировки;
 - read-only multi-market shadow не расширяет production executor allowlist.

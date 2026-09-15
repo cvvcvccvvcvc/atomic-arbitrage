@@ -4,6 +4,8 @@ import { network } from "hardhat";
 
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
 import { quoteConcentratedLiquidityExactInput } from "../src/domain/concentratedLiquidity.js";
+import { loadConstantProductSnapshot } from "../src/adapters/evm/loadConstantProductSnapshot.js";
+import { quoteConstantProductExactInput } from "../src/domain/constantProduct.js";
 import { loadIchiVaultSnapshot } from "../src/adapters/evm/loadIchiVaultSnapshot.js";
 import { quoteIchiImmediateExit } from "../src/domain/ichiImmediateExit.js";
 import { BASE_USDC_DAI_MARKET } from "../src/config/markets/baseUsdcDai.js";
@@ -11,6 +13,11 @@ import { BASE_WETH_BNKR_MARKET } from "../src/config/markets/baseWethBnkr.js";
 import { BASE_WETH_FACY_MARKET } from "../src/config/markets/baseWethFacy.js";
 import { BASE_WETH_WEETH_MARKET } from "../src/config/markets/baseWethWeeth.js";
 import { BASE_WETH_WOLF_MARKET } from "../src/config/markets/baseWethWolf.js";
+import { BASE_USDC_KIBBLE_MARKET } from "../src/config/markets/baseUsdcKibble.js";
+import { BASE_USDC_WTCOIN_MARKET } from "../src/config/markets/baseUsdcWtcoin.js";
+import { BASE_WETH_CBLTC_MARKET } from "../src/config/markets/baseWethCbltc.js";
+import { BASE_WETH_TIBBIR_MARKET } from "../src/config/markets/baseWethTibbir.js";
+import { BASE_WETH_VIRTUAL_MARKET } from "../src/config/markets/baseWethVirtual.js";
 
 const { ethers } = await network.create();
 const MORPHO = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb";
@@ -35,6 +42,9 @@ const QUOTER_ABI = [
 ];
 const AERODROME_ROUTER_ABI = [
   "function exactInputSingle((address tokenIn, address tokenOut, int24 tickSpacing, address recipient, uint256 deadline, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96)) payable returns(uint256 amountOut)",
+];
+const CONSTANT_PRODUCT_POOL_ABI = [
+  "function getAmountOut(uint256 amountIn, address tokenIn) view returns(uint256)",
 ];
 
 function parsedEvent(contract, receipt, eventName) {
@@ -78,11 +88,20 @@ async function exactExitQuote({
   tokenOut,
   amountIn,
 }) {
+  if (pool.model === "volatile-constant-product") {
+    const contract = new Contract(
+      pool.poolAddress,
+      CONSTANT_PRODUCT_POOL_ABI,
+      ethers.provider,
+    );
+    return contract.getAmountOut(amountIn, tokenIn);
+  }
   if (pool.protocol === "aerodrome-slipstream") {
     const token = await ethers.getContractAt(ERC20_ABI, tokenIn, trader);
-    await (await token.approve(AERODROME_ROUTER, amountIn)).wait();
+    const routerAddress = pool.routerAddress ?? AERODROME_ROUTER;
+    await (await token.approve(routerAddress, amountIn)).wait();
     const router = new Contract(
-      AERODROME_ROUTER,
+      routerAddress,
       AERODROME_ROUTER_ABI,
       trader,
     );
@@ -154,30 +173,55 @@ async function assertVaultCycleAndExit(spec, depositAmount) {
   expect(errorPpm(prediction.amount1, withdrawn.args.amount1)).to.be.lessThan(1_000n);
 
   const withdrawnAmounts = [withdrawn.args.amount0, withdrawn.args.amount1];
-  const pool = await loadConcentratedLiquiditySnapshot({
-    provider: ethers.provider,
-    ...spec.exitPools[0],
-    blockTag: "latest",
-    quoteOrigin: trader.address,
-  });
   const amountIn = withdrawnAmounts[pairedTokenIndex];
   expect(amountIn).to.be.greaterThan(0n);
-  const local = await quoteConcentratedLiquidityExactInput(
-    pool,
-    tokens[pairedTokenIndex],
-    amountIn,
-  );
-  const chain = await exactExitQuote({
-    trader,
-    pool,
-    tokenIn: tokens[pairedTokenIndex],
-    tokenOut: tokens[depositTokenIndex],
-    amountIn,
-  });
-  expect(local.amountOut).to.equal(chain);
+  for (const exitSpec of spec.exitPools) {
+    let pool;
+    let local;
+    let chain;
+    try {
+      pool =
+        exitSpec.model === "volatile-constant-product"
+          ? await loadConstantProductSnapshot({
+              provider: ethers.provider,
+              ...exitSpec,
+              blockTag: "latest",
+              quoteOrigin: trader.address,
+            })
+          : await loadConcentratedLiquiditySnapshot({
+              provider: ethers.provider,
+              ...exitSpec,
+              blockTag: "latest",
+              quoteOrigin: trader.address,
+            });
+      local =
+        pool.model === "volatile-constant-product"
+          ? quoteConstantProductExactInput(
+              pool,
+              tokens[pairedTokenIndex],
+              amountIn,
+            )
+          : await quoteConcentratedLiquidityExactInput(
+              pool,
+              tokens[pairedTokenIndex],
+              amountIn,
+            );
+      chain = await exactExitQuote({
+        trader,
+        pool: { ...exitSpec, ...pool },
+        tokenIn: tokens[pairedTokenIndex],
+        tokenOut: tokens[depositTokenIndex],
+        amountIn,
+      });
+    } catch (error) {
+      error.message = `${exitSpec.id}: ${error.message}`;
+      throw error;
+    }
+    expect(local.amountOut, exitSpec.id).to.equal(chain);
+  }
 }
 
-describe("Base five-market expansion batch on fork", function () {
+describe("Base expansion markets on fork", function () {
   this.timeout(300_000);
 
   const cases = [
@@ -186,6 +230,11 @@ describe("Base five-market expansion batch on fork", function () {
     ["WETH/WOLF", BASE_WETH_WOLF_MARKET, parseEther("0.5")],
     ["WETH/BNKR", BASE_WETH_BNKR_MARKET, parseEther("0.5")],
     ["WETH/FACY", BASE_WETH_FACY_MARKET, parseEther("0.5")],
+    ["USDC/KIBBLE", BASE_USDC_KIBBLE_MARKET, 100_000_000n],
+    ["USDC/wtCOIN", BASE_USDC_WTCOIN_MARKET, 100_000_000n],
+    ["WETH/VIRTUAL", BASE_WETH_VIRTUAL_MARKET, parseEther("0.1")],
+    ["WETH/TIBBIR", BASE_WETH_TIBBIR_MARKET, parseEther("0.1")],
+    ["WETH/cbLTC", BASE_WETH_CBLTC_MARKET, parseEther("0.1")],
   ];
 
   for (const [label, spec, amount] of cases) {

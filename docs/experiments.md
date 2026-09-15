@@ -800,6 +800,41 @@ stderr. Предыдущий 12-рыночный run остановлен шта
 запущенный его дубликат также был остановлен, чтобы не удваивать provider usage.
 Heartbeat monitoring переведён на новый run.
 
+## E4p: второй пакет из пяти Base Vault
+
+Следующий пакет расширяет один Base collector с 17 до 22 рынков:
+USDC→KIBBLE, USDC→wtCOIN, WETH→VIRTUAL, WETH→TIBBIR и WETH→cbLTC. Выбор
+ограничен Vault с активным deposit limit, прямым USDC/WETH principal в Morpho,
+unlocked Hydrex source и `communityFee=1000`. Поэтому batch не требует нового
+funding adapter, сети или ветки в planner.
+
+Fixed Base fork `51,130,466` выполнил реальный `deposit → withdraw` для всех
+пяти Vault. Ошибка ICHI prediction осталась ниже `1,000 ppm`; exact-input local
+quote побитово совпал с Uniswap QuoterV2, тремя вариантами Aerodrome SwapRouter
+и `getAmountOut` Aerodrome Classic. Один общий fork test теперь проверяет все
+десять рынков двух expansion batches и каждый объявленный exit descriptor.
+
+У wtCOIN проверены два возможных выхода. Aerodrome CL `30 bp` с индексированной
+ликвидностью около `$129k` прошёл exact parity. Uniswap `100 bp` имел около
+`$27k`, требовал непропорционально широкого bitmap window и не мог улучшить
+результат относительно более дешёвого глубокого пула; он удалён до runtime
+smoke, чтобы не оплачивать лишние state и events.
+
+120-секундный Selectel smoke обработал 66 последовательных блоков × 22 рынка:
+`0` gaps/reloads/errors/stale work/route failures, одна WSS connection и пустой
+stderr. Bootstrap занял `12.84 s`; run использовал 182 HTTP-вызова без failure
+или fallback и получил 379 KB по WSS. Контрольный Base17 на 65 блоках использовал
+152 HTTP-вызова, 307 KB и `11.78 s` bootstrap. Пять новых рынков добавили около
+20% HTTP и 23% wire traffic вместо отдельного сетевого потока или пяти polling
+loops.
+
+WETH→cbLTC показал положительный gross во всех 66 блоках: на верхней границе
+поиска `100 WETH` он составил `0.000258318120579394 WETH` до gas. Это только
+shadow-сигнал, а не разрешение execution: результат упирается в границу и
+требует long-run плюс точный gas полной транзакции. KIBBLE, wtCOIN, VIRTUAL и
+TIBBIR в этом окне были gross-negative. Следующая граница evidence — Base22
+long-run; Base17 остаётся контрольным до чистого запуска нового процесса.
+
 ## E5: безопасность
 
 До canary нужны:

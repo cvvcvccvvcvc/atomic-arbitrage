@@ -106,6 +106,22 @@ replica не обновляет fee growth по каждому source swap. По
 в batch source pools имеют `communityFee=1000`, сохраняющий уже проверенную
 границу модели.
 
+Второй Base batch добавляет USDC→KIBBLE, USDC→wtCOIN, WETH→VIRTUAL,
+WETH→TIBBIR и WETH→cbLTC. Все пять Vault принимают прямой Morpho asset без
+premium, разрешают только ожидаемую сторону депозита и имеют
+`communityFee=1000`. KIBBLE выходит через Uniswap V3 `100 bp`; wtCOIN — через
+более глубокий Aerodrome CL `30 bp`; VIRTUAL — через Aerodrome Classic с fee,
+прочитанной из factory; TIBBIR и cbLTC — через две поддерживаемые версии
+Aerodrome Slipstream по `25 bp`. Адрес SwapRouter хранится в descriptor только
+как evidence для exact fork и будущего executor; локальная replica зависит от
+состояния пула, а не от router deployment.
+
+Запасной Uniswap wtCOIN `100 bp` исключён. Он мельче и дороже основного выхода,
+а его разреженная ликвидность требует большой bitmap window. Подписка на него
+увеличила бы bootstrap и оплачиваемый поток событий, не улучшая текущую границу
+исполнения. Основной Aerodrome route побитово совпадает с реальным router на
+fixed fork.
+
 Base shadow больше не вычитает произвольный фиксированный cost `$0.05` или его
 эквивалент в другом deposit token. Он помечает opportunity только при gross
 surplus не меньше одной минимальной единицы deposit token и отдельно записывает
