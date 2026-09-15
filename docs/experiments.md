@@ -1202,6 +1202,22 @@ snapshot не содержал реальные границы и первый `
 исторический regression обязан продвинуть snapshot через блок `51,361,531` и
 побитово совпасть со свежим снимком следующего блока.
 
+Исправление release `ffee0c6` прошло общий planner/shadow suite (`166` passing),
+полный Base quote/fork suite (`58` passing), contract fork suite (`24` passing)
+и отдельный historical regression проблемного Burn. Финальный Selectel smoke
+`20260915T2336Z-base43-algebra-smoke-ffee0c6` обработал 99 блоков × 43 рынка:
+4,257 observations, `0` gaps/errors/reloads/route failures. Проблемный
+`base-usdc-wtcoin-aerodrome-v2` дал все 99 наблюдений без reload.
+
+После чистого smoke прежний run остановлен с сохранением dataset. Новый
+read-only run `20260915T234418Z-base43-72h-ffee0c6` запущен на Selectel до
+18.09.2026 около `23:44 UTC`. Контрольная точка после 129 блоков содержала
+5,547 ожидаемых market observations, `0` gaps, вычислительных ошибок,
+route failures, failed RPC и fallback. Один `canonical-reload` у
+`base-weth-tibbir` вызван реальным Hydrex Burn, изменившим позицию Vault, и
+штатно восстановил coherent snapshot. `base-usdc-wtcoin-aerodrome-v2` прошёл
+эту точку без повторения ошибки bitmap.
+
 ## E5: безопасность
 
 До canary нужны:
