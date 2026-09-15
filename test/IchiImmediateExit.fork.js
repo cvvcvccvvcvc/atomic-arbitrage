@@ -127,7 +127,7 @@ async function executeAndMeasure({ trader, vault, modelSnapshot, size }) {
   const deposit = USDC(size);
   const predicted = quoteIchiToken1ImmediateExit(modelSnapshot, deposit);
   const depositReceipt = await (
-    await vault.deposit(0, deposit, trader.address)
+    await vault.deposit(0, deposit, trader.address, { gasLimit: 1_000_000 })
   ).wait();
   const deposited = parsedEvent(vault, depositReceipt, "Deposit");
   expect(deposited).not.to.equal(undefined);

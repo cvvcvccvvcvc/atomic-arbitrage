@@ -237,6 +237,8 @@ function marketRuntime(
       fundingCapacityBaseUnits: null,
       fundingCapacityLimited: false,
       fundingCapacitySkips: 0,
+      vaultDepositLimitBaseUnits: null,
+      vaultDepositLimitSkips: 0,
     },
   };
 }
@@ -571,13 +573,45 @@ async function evaluate(runtime, block, logCount) {
     });
     return;
   }
+  const marketView = runtime.market.readView();
+  const depositTokenIndex = runtime.spec.vaultSpec.expectedDepositTokenIndex ?? 1;
+  const vaultDepositLimit =
+    depositTokenIndex === 0
+      ? marketView.vaultSnapshot.deposit0Max
+      : marketView.vaultSnapshot.deposit1Max;
+  if (typeof vaultDepositLimit !== "bigint" || vaultDepositLimit < 0n) {
+    throw new Error(`invalid Vault deposit limit for ${runtime.spec.id}`);
+  }
+  runtime.stats.vaultDepositLimitBaseUnits = vaultDepositLimit;
+  if (vaultDepositLimit <= runtime.spec.sizing.minimumDeposit) {
+    runtime.stats.observations += 1;
+    runtime.stats.vaultDepositLimitSkips += 1;
+    await writeLine(observations, {
+      observedAt: new Date().toISOString(),
+      sendsTransactions: false,
+      marketId: runtime.spec.id,
+      blockNumber: block.number,
+      blockHash: block.hash,
+      blockTimestamp: block.timestamp,
+      marketLogCount: logCount,
+      fundingCapacityBaseUnits: fundingCapacity,
+      configuredMaximumDepositBaseUnits: configuredMaximumDeposit,
+      fundingCapacityLimited: maximumDeposit < configuredMaximumDeposit,
+      vaultDepositLimitBaseUnits: vaultDepositLimit,
+      locallyProfitable: false,
+      skippedReason: "vault-deposit-limit-below-minimum",
+      evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
+      routeCandidates: [],
+      routeErrors: [],
+    });
+    return;
+  }
   const routeResults = await Promise.allSettled(
     runtime.pools.map(async (pool) => ({
       poolId: pool.id,
       plan: await planLocalIchiExitCandidate({
-        marketView: runtime.market.readView(),
-        depositTokenIndex:
-          runtime.spec.vaultSpec.expectedDepositTokenIndex ?? 1,
+        marketView,
+        depositTokenIndex,
         minimumDeposit: runtime.spec.sizing.minimumDeposit,
         maximumDeposit,
         depositResolution: runtime.spec.sizing.depositResolution,

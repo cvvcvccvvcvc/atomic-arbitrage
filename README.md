@@ -105,6 +105,11 @@ watchdog canonical heads (по умолчанию 15 секунд). Morpho princ
 lossless `shadow.jsonl.gz`; небольшие `status.jsonl` и `errors.jsonl` остаются
 текстовыми для оперативного мониторинга.
 
+Временное отключение deposit во Vault (`depositMax <= minimumDeposit`) является
+обычным недоступным состоянием одного рынка: collector пишет skip observation и
+продолжает остальные рынки. Некорректный тип/отрицательное значение limit и
+ошибка модели по-прежнему останавливают run fail-closed.
+
 ## Границы проектов
 
 | Репозиторий | Ответственность |
