@@ -89,6 +89,30 @@ describe("RPC endpoint configuration", function () {
     ]);
   });
 
+  it("retries a low-level connection reset on the primary", async function () {
+    let calls = 0;
+    const result = await sendWithRpcFallback({
+      method: "eth_call",
+      params: [],
+      attemptPlan: rpcEndpointRetryPlan(["primary", "fallback"]),
+      senders: [
+        async () => {
+          calls += 1;
+          if (calls === 1) {
+            throw Object.assign(new Error("read ECONNRESET"), {
+              code: "ECONNRESET",
+            });
+          }
+          return "ok";
+        },
+        async () => "fallback",
+      ],
+    });
+
+    expect(result).to.equal("ok");
+    expect(calls).to.equal(2);
+  });
+
   it("does not repeat deterministic execution failures", async function () {
     const calls = [];
     const error = Object.assign(new Error("execution reverted"), {

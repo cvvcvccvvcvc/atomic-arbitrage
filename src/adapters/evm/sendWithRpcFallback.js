@@ -1,4 +1,15 @@
-const RETRYABLE_CODES = new Set(["NETWORK_ERROR", "TIMEOUT", "SERVER_ERROR"]);
+const RETRYABLE_CODES = new Set([
+  "NETWORK_ERROR",
+  "TIMEOUT",
+  "SERVER_ERROR",
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "EPIPE",
+  "ETIMEDOUT",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "EAI_AGAIN",
+]);
 const RETRYABLE_RPC_CODES = new Set([-32603, -32005]);
 const RETRYABLE_MESSAGE =
   /(?:timeout|timed out|socket|connection|network|fetch failed|rate.?limit|too many requests|capacity limit|compute units|service unavailable|bad gateway|gateway timeout|temporarily unavailable)/iu;

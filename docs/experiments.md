@@ -740,6 +740,15 @@ backpressure-aware tail на stream: это устранило Node listener war
 изменения planner или RPC hot path. Полный suite завершился с `189` passing
 tests, включая 25 Base quote/fork checks.
 
+Первый 12-рынковый long-run позднее выявил provider-neutral recovery gap: после
+ошибки canonical WSS все replicas начали fail-closed bootstrap, но Node socket
+вернул `ECONNRESET`. Низкоуровневый код не входил в классификацию retryable
+ошибок, поэтому HTTP fallback plan не выполнил даже вторую попытку primary и
+процесс завершился. `ECONNRESET` и остальные стандартные временные socket/DNS
+коды теперь классифицируются так же, как ethers `NETWORK_ERROR`: primary
+повторяется один раз, затем проверяются cold fallbacks. Execution revert и
+malformed contract output по-прежнему не повторяются.
+
 ## E5: безопасность
 
 До canary нужны:
