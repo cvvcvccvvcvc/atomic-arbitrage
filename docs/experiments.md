@@ -1140,6 +1140,49 @@ VIRTUAL→CEO и FACY→WETH были gross-positive 98/98.
 `0` gaps/errors/reloads/route failures и `0/299` failed HTTP attempts. Процесс
 не содержит ключа, executor или submit path.
 
+## E4w: завершающий direct Base batch
+
+Следующий общий batch добавляет четыре Vault, отобранные по структурным, а не
+моментальным признакам: address-valued TVL не меньше `$1k`, прямой Morpho
+principal и исполнимый независимый exit. В него вошли WETH→AIXBT Thirdfy,
+WETH→USDC QuickSwap, WETH→DEGEN Pancake и USDC→wtCOIN AerodromeV2. Текущий PnL,
+deposit ratio и paired inventory использовались только для проверки модели:
+они меняются вместе с рынком и не являются причиной исключать Vault.
+
+Batch добавил общий standard-V3 ICHI source adapter для Pancake address
+positions и Aerodrome Slipstream NFT positions, а также Hydrex Algebra exit
+adapter для wtCOIN. На fixed fork локальная Hydrex quote совпала с официальным
+router до base unit. Общий Base expansion fork проверил `31` market cases, а
+полный planner/shadow/executor/quote suite завершился с `246` passing tests.
+
+Закрытые Vault вынесены из hot path в отдельный observational registry. Команда
+`npm run check:base-vault-limits` читает `allowToken0/1` и оба deposit limits
+семи Vault одним Multicall3. Live-проверка на блоке `51,360,932` получила семь
+статусов `closed` и ноль сигналов, требующих внимания. Переход в
+`open-review-required` не активирует рынок автоматически: сначала обязательны
+проверка descriptor, route, funding и fixed-fork цикла.
+
+Финальный 180-секундный Selectel smoke
+`20260915T223356Z-base43-smoke-81d6e63` обработал 100 последовательных блоков ×
+43 рынка: 4,300 observations, `0` gaps/errors/reloads/route failures и пустой
+errors file. Все 392 HTTP attempts завершились через Chainstack primary без
+fallback; bootstrap занял `21.35 s`. Каждый из четырёх новых рынков дал ровно
+100 observations. Нулевой PnL новых рынков в этом коротком окне не меняет
+решение об их наблюдении.
+
+После чистого smoke прежний Base39 был остановлен на последней сохранённой
+контрольной точке в 2,468 блоков; его dataset не удалён. Новый read-only run
+`20260915T223950Z-base43-72h-81d6e63` запущен на Selectel до 18.09.2026 около
+`22:40 UTC`. Первая контрольная точка после 38 блоков содержала 1,634
+observations, `0` gaps/errors/reloads/route failures и `0/331` failed HTTP
+attempts. В процессе по-прежнему нет ключа, executor или submit path.
+
+Этим покрыт текущий direct Base-каталог с Morpho principal, TVL от `$1k` и
+найденным выходом. Следующие Base-направления требуют отдельной экономики:
+entry multihop, альтернативный flash principal, поиск отсутствующего exit или
+снятие текущего TVL-порога. Закрытые Vault остаются в дешёвой очереди повторной
+проверки, а не считаются навсегда непригодными.
+
 ## E5: безопасность
 
 До canary нужны:
