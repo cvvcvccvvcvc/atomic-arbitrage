@@ -923,7 +923,47 @@ observations. Единственный WSS gap вызвал fail-closed пере
 `20260915T144354Z-base33-chainstack-72h-11d3a0a` запущен на Selectel; плановое
 завершение — 18.09.2026 около `14:44 UTC`. Первый periodic interval дал 40
 блоков × 33 рынка, `0` gaps/reloads/errors/route failures/capacity skips,
-`0` failed RPC и `0` fallback. Heartbeat monitoring переведён на Base33.
+`0` failed RPC и `0` fallback. Run позднее остановлен штатно для установки
+mixed-route release; его продолжение описано в E4s.
+
+## E4s: mixed exits и временно закрытый Vault
+
+Полный direct-pool audit по paired tokens Base33 нашёл дополнительные выходы
+для VIRTUAL/WETH, KTA/WETH, cbDOGE/WETH и cbBTC/USDC. Release `d618e78`
+добавляет один mixed replica set для совместного выбора V3-like и Aerodrome
+Classic routes на одном canonical block/hash. BNKR/WETH dynamic-fee Slipstream
+не включён: последовательный fork показал, что fee pre-read и фактический fee
+swap могут различаться, поэтому такой маршрут потребует отдельной модели fee
+module либо полной simulation до точного shadow quote.
+
+Полный suite mixed-route release содержит `219` passing tests. Локальный
+16-блочный smoke имел `0` ошибок; серверный smoke
+`20260915T151140Z-base33-mixed-routes-smoke-d618e78` обработал 70 блоков × 33
+рынка, строго 33 observations на block, с `0` gaps/errors/reloads/route failures
+и пустым stderr. Новый VIRTUAL/WETH 5-bps route был выбран в 67 из 70 блоков,
+а новый cbBTC/USDC route — в 26 из 70.
+
+Первый long-run mixed release
+`20260915T151536Z-base33-mixed-routes-72h-d618e78` остановился fail-closed после
+35 обработанных блоков: USDC/HYDX Vault штатно сменил `deposit1Max` на ноль, но
+collector трактовал это как повреждение quote всего portfolio. Release
+`b28daae` исправляет границу ответственности: `depositMax <= minimumDeposit`
+даёт наблюдение `vault-deposit-limit-below-minimum` только этому рынку;
+отрицательный/нецелый limit и ошибки модели остаются fatal.
+
+После `219` passing tests серверный smoke
+`20260915T-vault-limit-smoke-b28daae` обработал 71 блок × 33 рынка: 2,343
+observations, строго 33 на block и 71 на рынок, `0` gaps/errors/reloads/route
+failures, валидный gzip и пустой stderr. Все 71 USDC/HYDX observations получили
+ожидаемый skip при нулевом limit; Chainstack primary обслужил все 303 HTTP
+вызова без fallback.
+
+Исправленный 72-часовой read-only run
+`20260915T1747Z-base33-mixed-routes-72h-b28daae` запущен на Selectel; плановое
+завершение — 18.09.2026 около `17:47 UTC`. Первый periodic interval дал 43
+блока × 33 рынка, `0` gaps/errors/reloads/route failures/RPC failures и `0`
+fallback; HYDX получил 43 ожидаемых deposit-limit skips. Heartbeat monitoring
+переведён на этот run.
 
 ## E5: безопасность
 
