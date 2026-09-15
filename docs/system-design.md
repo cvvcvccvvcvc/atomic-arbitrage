@@ -432,11 +432,21 @@ slippage allowance модельный порог составил 6,04 bps дл�
 
 ### Собственный капитал и flash loan
 
-Atomicity позволяет взять USDC только на время транзакции. Morpho Blue реализует
-fee-free flash loan: контракт переводит запрошенный token, вызывает callback и
-забирает обратно ровно `assets`, без premium.^11 Официальный Base deployment
-Morpho `0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb` на block `51167090` держал
-около 213,8 млн USDC. Это намного больше исследуемых $2k–$10k.
+Atomicity позволяет взять deposit token только на время транзакции. Morpho Blue
+реализует fee-free flash loan: контракт переводит запрошенный token, вызывает
+callback и забирает обратно ровно `assets`, без premium.^11 У него нет закрытого
+списка flash-loan reserves: доступен фактический ERC-20 balance singleton.
+Поэтому market descriptor фиксирует разрешённый token. Перед production для
+opportunistic balances planner должен ограничивать размер текущим
+`balanceOf(Morpho)`; текущий shadow такого ограничения ещё не реализует.
+
+Срез Base `51 337 835–51 338 143` подтвердил глубокие balances USDC, WETH,
+cbBTC, cbETH, cbXRP, EURC, wstETH и weETH. Он также нашёл достаточные для
+отдельных небольших Vault balances VVV, VIRTUAL, WMTX, KTA, cbDOGE и cbLTC.
+Последняя группа считается opportunistic: эти токены могут исчезнуть из Morpho
+без изменения самого протокола. Точные balances, альтернативные lenders и
+оставшаяся очередь рынков находятся в
+[`research/docs/experiments/atomic-vault-search/networks.md`](../../research/docs/experiments/atomic-vault-search/networks.md).
 
 При Morpho funding формула PnL не меняется: `D` должен быть возвращён внутри той
 же транзакции, прибыль остаётся после возврата. Добавляются callback gas и
@@ -454,6 +464,13 @@ Funding не выбирается произвольным параметром 
 имеют отдельные entry contracts с общей внутренней route-логикой. Для другой сети
 или lender появляется отдельный проверенный funding executor только после
 конкретного экономического доказательства.
+
+На Base Aave V3, Balancer V2/V3 и Euler EVK дают дополнительные источники.
+Aave на текущем состоянии берёт 5 bps; Balancer и unhooked Euler могут не брать
+отдельный premium, но их полезные balances обычно существенно меньше Morpho.
+Owned capital остаётся необязательным stable/bluechip fallback: при наличии
+fee-free Morpho он экономит только callback gas и не оправдывает отдельную
+капитальную аллокацию сам по себе.
 
 На BSC таким кандидатом является Aave V3. Проверенный Pool сообщил premium
 `5 bps`; exact fixed-fork cycle вернул principal плюс этот premium. Поэтому BSC
