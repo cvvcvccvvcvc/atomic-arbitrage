@@ -879,6 +879,52 @@ DEXTF на всех 65 блоках корректно помечался `quote
 fail-closed перечитываниями отдельных Vault после `Burn`/`Collect` и не
 останавливали общий поток. Heartbeat monitoring переведён на Base25.
 
+## E4r: полный Base33 batch и funding capacity
+
+Четвёртый пакет добавляет восемь доступных направлений без новой сети или
+отдельного collector: VVV→USDC, VIRTUAL→WETH, WMTX→WETH, EURC→WETH,
+KTA→WETH, wstETH→WETH, cbDOGE→WETH и cbLTC→WETH. Один descriptor-driven
+portfolio теперь содержит 33 рынка. Текущий Morpho balance каждого уникального
+deposit token читается одним Multicall3 при bootstrap и раз в 60 блоков;
+planner ограничивает размер этим balance и не добавляет RPC-вызов на рынок в
+block hot path. Подробная карта Vault, lenders и entry-multihop находится в
+[`base-market-funding.md`](base-market-funding.md).
+
+Fixed Base fork подтвердил для новых направлений реальный `deposit → withdraw`
+и exact exit quote. Проверка EURC выявила две параллельные версии Aerodrome
+Slipstream: pool создан новым CLFactory, поэтому старый router молча давал quote
+другого пула с расхождением около `6.66 bps`. Descriptor использует router
+новой factory; его результат совпал с локальной моделью до base unit. Полный
+suite после исправления содержит `214` passing tests: 58 planner, 86 shadow,
+24 executor fork и 46 quote/fork.
+
+Локальный Base33 smoke обработал 41 блок × 33 рынка: 1,353 observations, `0`
+gaps/errors/reloads/route failures/stale work и один funding-capacity batch для
+13 уникальных токенов. Несжатый JSONL показал, что 72-часовой run потребует
+несколько гигабайт. Опциональный `SHADOW_COMPRESS_OBSERVATIONS=1` сохраняет тот
+же lossless JSONL в streaming gzip и в локальном smoke уменьшил файл примерно
+в `14.8×`, не меняя расчёт или RPC hot path.
+
+120-секундный Selectel smoke release `11d3a0a` обработал 70 блоков × 33 рынка:
+2,310 observations, строго 33 строки на блок и по 70 строк на рынок. Получено
+`0` вычислительных, transport и route errors, `0` gaps/capacity skips и пустой
+stderr. Две записи `canonical-reload` относятся к одному реальному Hydrex Burn
+и штатно восстановили обе стороны Vault. Gzip прошёл integrity check и занял
+205 KB.
+
+Base25 после этого остановлен штатно с exit `0` на 9,453 блоках и 236,325
+observations. Единственный WSS gap вызвал fail-closed перечитывание всех 25
+рынков; три неудачные RPC-попытки восстановились на primary, без fallback и
+финальной ошибки. Остальные 34 reload относятся к Hydrex Burn/ExcessTokens и
+выходу локальной модели за загруженное tick window. Его закрытый 280-МБ JSONL
+сжат до 8.9 МБ.
+
+72-часовой read-only Base33 run
+`20260915T144354Z-base33-chainstack-72h-11d3a0a` запущен на Selectel; плановое
+завершение — 18.09.2026 около `14:44 UTC`. Первый periodic interval дал 40
+блоков × 33 рынка, `0` gaps/reloads/errors/route failures/capacity skips,
+`0` failed RPC и `0` fallback. Heartbeat monitoring переведён на Base33.
+
 ## E5: безопасность
 
 До canary нужны:
