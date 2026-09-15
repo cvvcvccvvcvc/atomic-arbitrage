@@ -178,7 +178,7 @@ describe("Base WETH/USDC inverse ICHI model on fork", function () {
         minimumDeposit: spec.sizing.minimumDeposit,
         maximumDeposit: spec.sizing.maximumDeposit,
         depositResolution: spec.sizing.depositResolution,
-        fixedCostDepositToken: spec.conservativeCost.amount,
+        fixedCostDepositToken: 0n,
         proportionalCostBps: 0,
         poolId: poolSpec.id,
         quoteCapacityFromError: (error) =>

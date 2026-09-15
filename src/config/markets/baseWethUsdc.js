@@ -59,10 +59,6 @@ export const BASE_WETH_USDC_MARKET = Object.freeze({
     maximumDeposit: 4_000_000_000_000_000_000_000n,
     depositResolution: 1_000_000_000_000_000n,
   }),
-  conservativeCost: Object.freeze({
-    kind: "fixed-deposit-token",
-    amount: 50_000_000_000_000n,
-  }),
 });
 
 export const BASE_USDC_WETH_MARKET = Object.freeze({
@@ -78,9 +74,5 @@ export const BASE_USDC_WETH_MARKET = Object.freeze({
     minimumDeposit: 1_000_000n,
     maximumDeposit: 100_000_000_000n,
     depositResolution: 100_000n,
-  }),
-  conservativeCost: Object.freeze({
-    kind: "fixed-deposit-token",
-    amount: 50_000n,
   }),
 });

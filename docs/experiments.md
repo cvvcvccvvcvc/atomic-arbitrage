@@ -749,6 +749,50 @@ tests, включая 25 Base quote/fork checks.
 повторяется один раз, затем проверяются cold fallbacks. Execution revert и
 malformed contract output по-прежнему не повторяются.
 
+## E4o: пакет из пяти Base Vault
+
+Чтобы не передеплоивать shadow после каждого descriptor, следующий цикл
+объединяет USDC→DAI, WETH→weETH, WETH→WOLF, WETH→BNKR и WETH→FACY. Пять Vault
+добавляют шесть уникальных exit pools: DAI использует два выхода, остальные —
+по одному. Все source pools на фиксированном блоке `51,130,466` были unlocked,
+разрешали только ожидаемый deposit token, имели TWAP `1200/60` и
+`communityFee=1000`; Morpho держал прямой USDC/WETH principal без premium.
+
+Один batch fork test выполнил реальные `deposit → withdraw` для всех пяти
+Vault, сохранил ошибку локальной ICHI-модели ниже `1,000 ppm` и побитово сравнил
+локальный exact-input выход с соответствующим Uniswap QuoterV2, Pancake
+QuoterV2 или Aerodrome SwapRouter. После сокращения bitmap window для BNKR и
+FACY до одного center word весь test занял около `0.7 s` на прогретом fixed
+fork; оба route остаются fail-closed bounded при выходе за загруженную
+ликвидность.
+
+Два отклонённых варианта зафиксированы отдельно. Treble WETH/USDC source имеет
+`communityFee=100` и может накапливать неучтённые LP fees, поэтому оба его Vault
+нельзя подключать к текущей replica без fee-growth модели либо дорогого reload
+после каждого source swap. Aerodrome BNKR→WETH `~26 bp` дал расхождение между
+локальным quote и реальным router output около `0.00000113 WETH` на тестовом
+выходе. Вместо ослабления exact parity BNKR временно использует статический
+Uniswap `100 bp`; дешёвый маршрут остаётся отдельным экспериментом.
+
+Произвольные Base fixed costs (`$0.05`, `0.00005 WETH`, `100 sat`) удалены из
+market descriptor. Shadow теперь классифицирует строго положительный gross от
+одной base unit и сохраняет cost/net отдельными полями. Это расширяет
+наблюдаемость слабых возможностей, но не меняет production gate: исполнение
+требует точной полной simulation и вычитания gas плюс OP Stack L1 fee.
+
+Финальный 180-секундный Selectel smoke обработал 94 последовательных блока по
+всем 17 Base markets: `0` gaps/reloads/errors/stale work/route failures,
+одна WSS connection epoch, пустые `errors.jsonl` и stderr. Bootstrap занял
+`11.48 s`; весь run использовал 169 HTTP attempts без failures или fallback,
+из них 140 batched `eth_call`. Новые рынки добавили state только при bootstrap
+и через общий filtered-log поток; отдельных polling loops нет.
+
+WETH→weETH имел положительный gross во всех 94 наблюдениях, но максимум текущего
+поиска `100 WETH` давал всего `0.000000077398312163 WETH`: это ниже реального
+transaction cost и показывает, зачем shadow хранит слабый gross независимо от
+production fee gate. USDC→DAI, WETH→WOLF, WETH→BNKR и WETH→FACY в этом окне
+были gross-negative. Результат не исключает их будущие ценовые режимы.
+
 ## E5: безопасность
 
 До canary нужны:

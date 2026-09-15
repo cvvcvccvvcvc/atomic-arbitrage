@@ -58,4 +58,7 @@ mismatch, неизвестный event, gap или reorg закрывает со
 - dynamic fee требует ограниченного фонового RPC, но один batch обслуживает все
   затронутые pools процесса;
 - каждый новый descriptor всё равно требует fork parity и server smoke;
+- совместимые descriptor выпускаются пакетами: точный fork проверяется для
+  каждого нового Vault, затем выполняются один полный suite и один portfolio
+  smoke вместо повторного deployment после каждого рынка;
 - read-only multi-market shadow не расширяет production executor allowlist.

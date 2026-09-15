@@ -90,6 +90,30 @@ factory фиксируется, а `getFee(pool,false)` читается с не
 = 30 bp`). Такая граница позволяет подключать classic pools без адресных веток
 в planner, replica или collector.
 
+Следующий Base batch добавляет пять независимых Vault: USDC→DAI, WETH→weETH,
+WETH→WOLF, WETH→BNKR и WETH→FACY. Они используют существующие generic ICHI и
+concentrated-liquidity replicas, прямой Morpho principal в USDC или WETH и
+шесть новых exit pools. USDC→DAI сравнивает Uniswap и Pancake по `1 bp`,
+WETH→weETH использует Aerodrome Slipstream `0.85 bp`, WETH→WOLF — Uniswap `1
+bp`, WETH→BNKR — Uniswap `100 bp`, WETH→FACY — Pancake `25 bp`. Для BNKR более
+дешёвый Aerodrome pool не принят: его реальный router output на fixed fork не
+совпал с локальной моделью dynamic fee. Он требует отдельного моделирования.
+
+Оба Treble WETH/USDC Vault сознательно не входят в batch. Их source имеет
+`communityFee=100`, поэтому часть swap fee накапливается у LP, а текущая ICHI
+replica не обновляет fee growth по каждому source swap. Подключение такого
+рынка без новой модели постепенно создало бы ложную локальную цену. Все принятые
+в batch source pools имеют `communityFee=1000`, сохраняющий уже проверенную
+границу модели.
+
+Base shadow больше не вычитает произвольный фиксированный cost `$0.05` или его
+эквивалент в другом deposit token. Он помечает opportunity только при gross
+surplus не меньше одной минимальной единицы deposit token и отдельно записывает
+gross, estimated cost и estimated net. Для Base estimated fixed cost поэтому
+равен нулю. Это правило предназначено для обнаружения возможностей: production
+решение всё равно обязано вычесть свежие execution gas и OP Stack L1 data fee из
+полной calldata simulation до отправки транзакции.
+
 Live fee нельзя фиксировать на весь run. Для Aerodrome Slipstream collector
 перечитывает `fee()` одним Multicall после pool event и контрольным чтением раз
 в 60 блоков.

@@ -52,10 +52,6 @@ export const BASE_WETH_CBXRP_MARKET = Object.freeze({
     maximumDeposit: 100_000_000_000_000_000_000n,
     depositResolution: 1_000_000_000_000_000n,
   }),
-  conservativeCost: Object.freeze({
-    kind: "fixed-deposit-token",
-    amount: 50_000_000_000_000n,
-  }),
 });
 
 export const BASE_CBXRP_WETH_MARKET = Object.freeze({
@@ -71,9 +67,5 @@ export const BASE_CBXRP_WETH_MARKET = Object.freeze({
     minimumDeposit: 1_000_000n,
     maximumDeposit: 9_999_999_900_000n,
     depositResolution: 100_000n,
-  }),
-  conservativeCost: Object.freeze({
-    kind: "fixed-deposit-token",
-    amount: 100_000n,
   }),
 });

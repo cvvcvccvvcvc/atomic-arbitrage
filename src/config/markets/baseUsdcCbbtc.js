@@ -64,10 +64,6 @@ export const BASE_USDC_CBBTC_MARKET = Object.freeze({
     maximumDeposit: 1_000_000_000_000n,
     depositResolution: 100_000n,
   }),
-  conservativeCost: Object.freeze({
-    kind: "fixed-deposit-token",
-    amount: 50_000n,
-  }),
 });
 
 export const BASE_CBBTC_USDC_MARKET = Object.freeze({
@@ -83,9 +79,5 @@ export const BASE_CBBTC_USDC_MARKET = Object.freeze({
     minimumDeposit: 1_000n,
     maximumDeposit: 100_000_000n,
     depositResolution: 100n,
-  }),
-  conservativeCost: Object.freeze({
-    kind: "fixed-deposit-token",
-    amount: 100n,
   }),
 });

@@ -44,8 +44,4 @@ export const BASE_USDC_HYDX_MARKET = Object.freeze({
     maximumDeposit: 100_000_000_000n,
     depositResolution: 10_000n,
   }),
-  conservativeCost: Object.freeze({
-    kind: "fixed-deposit-token",
-    amount: 50_000n,
-  }),
 });

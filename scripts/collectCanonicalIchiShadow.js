@@ -53,6 +53,14 @@ function positiveBigInt(name, raw, fallback) {
   return value;
 }
 
+function nonNegativeBigInt(name, raw, fallback) {
+  const value = raw === undefined ? fallback : BigInt(raw);
+  if (typeof value !== "bigint" || value < 0n) {
+    throw new TypeError(`${name} must be a non-negative integer`);
+  }
+  return value;
+}
+
 function marketIds(raw) {
   const values = String(raw ?? "")
     .split(",")
@@ -130,13 +138,13 @@ function fixedCost(spec, marketCount) {
     if (marketCount !== 1) {
       throw new Error("SHADOW_FIXED_COST_BASE_UNITS requires exactly one market");
     }
-    return positiveBigInt(
+    return nonNegativeBigInt(
       "SHADOW_FIXED_COST_BASE_UNITS",
       process.env.SHADOW_FIXED_COST_BASE_UNITS,
     );
   }
   if (spec.conservativeCost?.kind === "fixed-deposit-token") {
-    return positiveBigInt(
+    return nonNegativeBigInt(
       `market ${spec.id} conservative fixed cost`,
       undefined,
       spec.conservativeCost.amount,
@@ -158,6 +166,7 @@ function fixedCost(spec, marketCount) {
     );
     return gasUnits * gasPriceWei;
   }
+  if (spec.conservativeCost === undefined) return 0n;
   throw new Error(`market ${spec.id} has no supported conservative cost model`);
 }
 
@@ -509,7 +518,7 @@ async function evaluate(runtime, block, logCount) {
         minimumDeposit: runtime.spec.sizing.minimumDeposit,
         maximumDeposit,
         depositResolution: runtime.spec.sizing.depositResolution,
-        minimumNetProfit: 0n,
+        minimumNetProfit: 1n,
         fixedCostDepositToken: runtime.fixedCost,
         proportionalCostBps: runtime.premiumBps,
         poolId: pool.id,

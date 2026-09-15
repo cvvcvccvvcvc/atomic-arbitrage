@@ -65,10 +65,6 @@ export const BASE_CBBTC_WETH_MARKET = Object.freeze({
     maximumDeposit: 100_000_000n,
     depositResolution: 10_000n,
   }),
-  conservativeCost: Object.freeze({
-    kind: "fixed-deposit-token",
-    amount: 100n,
-  }),
 });
 
 export const BASE_WETH_CBBTC_MARKET = Object.freeze({
@@ -84,9 +80,5 @@ export const BASE_WETH_CBBTC_MARKET = Object.freeze({
     minimumDeposit: 10_000_000_000_000_000n,
     maximumDeposit: 50_000_000_000_000_000_000n,
     depositResolution: 1_000_000_000_000_000n,
-  }),
-  conservativeCost: Object.freeze({
-    kind: "fixed-deposit-token",
-    amount: 50_000_000_000_000n,
   }),
 });
