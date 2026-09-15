@@ -1061,8 +1061,23 @@ failed HTTP attempts. Source-fee refresh добавил только два HTTP
 весь прогон; всего было 56 `eth_call`, включая 36 общих dynamic-exit-fee batch.
 WETH→USDC был gross-positive в 2 из 75 блоков, максимум
 `0.00005306679431345 WETH` до gas; USDC→WETH на этом окне положительных
-состояний не дал. Следующая граница — полный suite и общий Base36 server smoke
-перед заменой Base34 long run.
+состояний не дал.
+
+Финальный 180-секундный Selectel smoke release `3176a4f` обработал 99
+последовательных блоков × 36 рынков: 3,564 observations, строго 99 на каждый
+рынок, два Trebleswap source Swap, `0` gaps/errors/reloads/stale work/route
+failures, пустой errors file и валидный gzip. Chainstack primary выполнил 349
+HTTP attempts без ошибки или fallback; bootstrap занял `20.03 s`. В этом окне
+USDC→WETH был gross-positive 34/99 с максимумом `2.582574 USDC`, обратная
+ориентация положительных состояний не дала.
+
+72-часовой read-only run
+`20260915T194437Z-base36-treble-72h-3176a4f` запущен на Selectel; плановое
+завершение — 18.09.2026 около `19:45 UTC`. Первые 68 блоков дали ровно 68
+observations обоим новым рынкам, `0` gaps/errors/reloads/route failures и
+`0/314` failed HTTP attempts. Предыдущий Base34 run остановлен штатно с exit
+`0` после 2,327 блоков; его dataset сохранён. Heartbeat monitoring переведён на
+Base36.
 
 ## E5: безопасность
 
