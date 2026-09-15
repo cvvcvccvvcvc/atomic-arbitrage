@@ -23,16 +23,30 @@ export function applyConstantProductBlock(snapshot, block) {
       left.transactionIndex - right.transactionIndex || left.logIndex - right.logIndex,
   );
   for (const event of events) {
-    if (event.kind !== "sync") {
+    if (event.kind === "sync") {
+      const reserve0 = BigInt(event.reserve0);
+      const reserve1 = BigInt(event.reserve1);
+      if (reserve0 < 0n || reserve1 < 0n) {
+        throw new Error("constant-product reserves must be non-negative");
+      }
+      state.reserve0 = reserve0;
+      state.reserve1 = reserve1;
+    } else if (event.kind === "inputTransferFeeRate") {
+      const fee = Number(event.configuredFeePips);
+      if (!Number.isInteger(fee) || fee < 0 || fee >= 1_000_000) {
+        throw new Error(`invalid input transfer fee ${event.configuredFeePips}`);
+      }
+      state.inputTransferFeeConfiguredPips = fee;
+      if (state.inputTransferFeeEnabled) state.inputTransferFeePips = fee;
+    } else if (event.kind === "inputTransferFeeEnabled") {
+      state.inputTransferFeeEnabled = true;
+      state.inputTransferFeePips = state.inputTransferFeeConfiguredPips;
+    } else if (event.kind === "inputTransferFeeDisabled") {
+      state.inputTransferFeeEnabled = false;
+      state.inputTransferFeePips = 0;
+    } else {
       throw new Error(`unsupported constant-product event ${event.kind}`);
     }
-    const reserve0 = BigInt(event.reserve0);
-    const reserve1 = BigInt(event.reserve1);
-    if (reserve0 < 0n || reserve1 < 0n) {
-      throw new Error("constant-product reserves must be non-negative");
-    }
-    state.reserve0 = reserve0;
-    state.reserve1 = reserve1;
   }
   state.blockNumber = Number(block.number);
   state.blockHash = block.hash;

@@ -23,14 +23,26 @@ export function quoteConstantProductExactInput(snapshot, tokenInAddress, amountI
     throw new RangeError("constant-product reserves must be positive");
   }
 
-  const feeAmount = (amountIn * feePips) / FEE_DENOMINATOR;
-  const amountInAfterFee = amountIn - feeAmount;
+  const transferFeePips = BigInt(
+    normalizedInput === snapshot.inputTransferFeeToken?.toLowerCase()
+      ? snapshot.inputTransferFeePips ?? 0
+      : 0,
+  );
+  if (transferFeePips < 0n || transferFeePips >= FEE_DENOMINATOR) {
+    throw new RangeError(`invalid input transfer fee ${transferFeePips}`);
+  }
+  const transferFeeAmount = (amountIn * transferFeePips) / FEE_DENOMINATOR;
+  const amountInReceived = amountIn - transferFeeAmount;
+  const feeAmount = (amountInReceived * feePips) / FEE_DENOMINATOR;
+  const amountInAfterFee = amountInReceived - feeAmount;
   const amountOut =
     amountInAfterFee === 0n
       ? 0n
       : (amountInAfterFee * reserveOut) / (reserveIn + amountInAfterFee);
   return {
     amountOut,
+    amountInReceived,
+    transferFeeAmount,
     amountInAfterFee,
     feeAmount,
     reserve0After: zeroForOne

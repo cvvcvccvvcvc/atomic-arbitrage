@@ -164,6 +164,31 @@ swap fee составляет около `55 bp` до impact и gas.
 `$71k/$127k`. Все три используют прямой Morpho WETH/USDC, Hydrex source с
 `communityFee=1000` и Aerodrome Slipstream с динамической fee.
 
+Следующий накопленный batch использует уже существующие source и exit replicas
+для обратных BNKR→WETH и FACY→WETH Vault. Поэтому эти два направления добавляют
+по одной Vault replica, но не создают новых pool streams. Тот же batch добавляет
+VIRTUAL→CEO. Это единственный оставшийся прямой кандидат, которому понадобились
+новые общие свойства модели: legacy ICHI position, Uniswap V2 exit и налог
+токена при переводе в exit pool.
+
+Legacy ICHI хранит Algebra positions по ключу
+`vaultAddress << 48 | uint24(tickLower) << 24 | uint24(tickUpper)`, без NFT.
+Перед расчётом shares Vault синхронизирует накопленный fee growth, поэтому он
+входит в mint denominator. Немедленный withdraw сжигает пропорциональную
+liquidity, но не забирает ранее накопленные `tokensOwed`; эти суммы не входят в
+немедленный exit. Отдельный address-position fee adapter воспроизводит именно
+эту асимметрию, а общий dispatcher сохраняет прежний NFT adapter для Trebleswap.
+
+CEO берёт текущий `totalSellTaxBasisPoints` только когда получатель отмечен как
+liquidity pool. Snapshot проверяет, что фиксированный Uniswap V2 pair признан
+таким получателем, после чего локальная котировка сначала вычитает transfer tax,
+затем pool fee и price impact. `Sync(uint112,uint112)` обновляет reserves из
+canonical logs; изменения sell tax и списка liquidity pools обновляются по
+событиям токена. Фиксированные `30 bp` не перечитываются по RPC. Перебор размера
+остаётся чисто локальным и не добавляет ожидания между обнаружением состояния и
+выбором кандидата. Полная симуляция точной транзакции остаётся обязательной,
+поскольку администратор токена или состояние Vault могут измениться.
+
 Совместимые Vault с TVL порядка `$7–26` пока не включены: каждый потребовал бы
 новый активный exit stream и dynamic-fee reads, тогда как верхняя граница
 извлекаемого value уже мала. Они остаются кандидатами после измерения third

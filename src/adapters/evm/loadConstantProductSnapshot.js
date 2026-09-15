@@ -14,6 +14,10 @@ const POOL_INTERFACE = new Interface([
   "function factory() view returns(address)",
 ]);
 const TOKEN_INTERFACE = new Interface(["function decimals() view returns(uint8)"]);
+const TRANSFER_FEE_TOKEN_INTERFACE = new Interface([
+  "function totalSellTaxBasisPoints() view returns(uint256)",
+  "function isLiquidityPool(address) view returns(bool)",
+]);
 
 const request = (target, iface, functionName) => ({
   target,
@@ -29,10 +33,14 @@ export async function loadConstantProductSnapshot({
   blockTag = "latest",
   quoteOrigin,
   expectedPoolCodeHash,
+  poolStyle = "solidly",
   expectedStable = false,
   feeMode,
   feeSourceAddress = null,
   expectedFeeSourceCodeHash = null,
+  fixedFeePips = null,
+  expectedFactoryAddress = null,
+  inputTransferFee = null,
   multicallAddress = MULTICALL3_ADDRESS,
 }) {
   const pool = getAddress(poolAddress);
@@ -41,6 +49,9 @@ export async function loadConstantProductSnapshot({
   if (!isHexString(normalizedCodeHash, 32)) {
     throw new TypeError("expectedPoolCodeHash must be a 32-byte hash");
   }
+  if (poolStyle !== "solidly" && poolStyle !== "uniswap-v2") {
+    throw new Error(`unsupported constant-product pool style ${poolStyle}`);
+  }
   if (typeof expectedStable !== "boolean") {
     throw new TypeError("expectedStable must be a boolean");
   }
@@ -48,13 +59,27 @@ export async function loadConstantProductSnapshot({
     poolAddress: pool,
     feeMode,
     feeSourceAddress,
+    fixedFeePips,
   });
-  const externalFeeSource = feeReader.target.toLowerCase() !== pool.toLowerCase();
+  const hasFeeRead = feeReader.target !== null;
+  const externalFeeSource =
+    hasFeeRead && feeReader.target.toLowerCase() !== pool.toLowerCase();
   const normalizedFeeSourceCodeHash = externalFeeSource
     ? String(expectedFeeSourceCodeHash ?? "").toLowerCase()
     : normalizedCodeHash;
   if (externalFeeSource && !isHexString(normalizedFeeSourceCodeHash, 32)) {
     throw new TypeError("expectedFeeSourceCodeHash must be a 32-byte hash");
+  }
+  const transferFeeToken = inputTransferFee
+    ? getAddress(inputTransferFee.tokenAddress)
+    : null;
+  if (
+    inputTransferFee !== null &&
+    inputTransferFee.mode !== "project-sell-tax-bps"
+  ) {
+    throw new Error(
+      `unsupported input transfer fee mode ${inputTransferFee.mode}`,
+    );
   }
   const block = await provider.getBlock(blockTag);
   if (!block?.hash) throw new Error(`cannot resolve block ${blockTag}`);
@@ -63,12 +88,39 @@ export async function loadConstantProductSnapshot({
     request(pool, POOL_INTERFACE, "token0"),
     request(pool, POOL_INTERFACE, "token1"),
     request(pool, POOL_INTERFACE, "getReserves"),
-    request(pool, POOL_INTERFACE, "stable"),
+    ...(poolStyle === "solidly"
+      ? [request(pool, POOL_INTERFACE, "stable")]
+      : []),
   ];
   const factoryRequest =
-    feeMode === "aerodrome-classic"
+    feeMode === "aerodrome-classic" || poolStyle === "uniswap-v2"
       ? [request(pool, POOL_INTERFACE, "factory")]
       : [];
+  const feeRequest = hasFeeRead
+    ? [
+        {
+          target: feeReader.target,
+          interface: feeReader.interface,
+          functionName: feeReader.functionName,
+          args: feeReader.args,
+        },
+      ]
+    : [];
+  const transferFeeRequests = transferFeeToken
+    ? [
+        request(
+          transferFeeToken,
+          TRANSFER_FEE_TOKEN_INTERFACE,
+          "totalSellTaxBasisPoints",
+        ),
+        {
+          target: transferFeeToken,
+          interface: TRANSFER_FEE_TOKEN_INTERFACE,
+          functionName: "isLiquidityPool",
+          args: [pool],
+        },
+      ]
+    : [];
   const [network, code, feeSourceCode, reads] = await Promise.all([
     provider.getNetwork(),
     provider.getCode(pool, resolvedTag),
@@ -83,12 +135,8 @@ export async function loadConstantProductSnapshot({
       requests: [
         ...commonRequests,
         ...factoryRequest,
-        {
-          target: feeReader.target,
-          interface: feeReader.interface,
-          functionName: feeReader.functionName,
-          args: feeReader.args,
-        },
+        ...feeRequest,
+        ...transferFeeRequests,
       ],
     }),
   ]);
@@ -108,22 +156,39 @@ export async function loadConstantProductSnapshot({
   }
   const token0 = getAddress(reads[0][0]);
   const token1 = getAddress(reads[1][0]);
-  const stable = Boolean(reads[3][0]);
+  let cursor = 3;
+  const stable = poolStyle === "solidly" ? Boolean(reads[cursor++][0]) : false;
   if (stable !== expectedStable || stable) {
     throw new Error(`constant-product pool must be volatile (stable=false), received ${stable}`);
   }
-  if (
-    feeMode === "aerodrome-classic" &&
-    getAddress(reads[4][0]) !== feeReader.target
-  ) {
-    throw new Error(
-      `constant-product fee source mismatch: expected ${feeReader.target}, received ${reads[4][0]}`,
-    );
+  if (factoryRequest.length > 0) {
+    const factory = getAddress(reads[cursor++][0]);
+    const expectedFactory =
+      feeMode === "aerodrome-classic"
+        ? feeReader.target
+        : getAddress(expectedFactoryAddress);
+    if (factory !== expectedFactory) {
+      throw new Error(
+        `constant-product factory mismatch: expected ${expectedFactory}, received ${factory}`,
+      );
+    }
   }
-  const feeReadIndex = commonRequests.length + factoryRequest.length;
-  const feePips = requireValidFeePips(
-    feeReader.normalize(reads[feeReadIndex][0]),
-  );
+  const feePips = hasFeeRead
+    ? requireValidFeePips(feeReader.normalize(reads[cursor++][0]))
+    : feeReader.fixedFeePips;
+  let inputTransferFeeConfiguredPips = 0;
+  let inputTransferFeeEnabled = false;
+  if (transferFeeToken) {
+    const sellTaxBps = BigInt(reads[cursor++][0]);
+    if (sellTaxBps < 0n || sellTaxBps >= 10_000n) {
+      throw new Error(`input token returned invalid sell tax ${sellTaxBps}`);
+    }
+    inputTransferFeeConfiguredPips = Number(sellTaxBps * 100n);
+    inputTransferFeeEnabled = Boolean(reads[cursor++][0]);
+    if (!inputTransferFeeEnabled) {
+      throw new Error(`input transfer fee token does not recognize pool ${pool}`);
+    }
+  }
   const tokenReads = await readMulticall3({
     provider,
     blockTag: resolvedTag,
@@ -145,7 +210,9 @@ export async function loadConstantProductSnapshot({
     chainId: Number(network.chainId),
     poolAddress: pool,
     poolCodeHash: codeHash,
+    poolStyle,
     feeMode,
+    fixedFeePips: feeReader.fixedFeePips ?? null,
     feeSourceAddress: feeReader.target,
     feeSourceCodeHash,
     quoteOrigin: origin,
@@ -158,5 +225,11 @@ export async function loadConstantProductSnapshot({
     reserve1: BigInt(reads[2][1]),
     stable,
     feePips,
+    inputTransferFeeToken: transferFeeToken,
+    inputTransferFeeConfiguredPips,
+    inputTransferFeeEnabled,
+    inputTransferFeePips: inputTransferFeeEnabled
+      ? inputTransferFeeConfiguredPips
+      : 0,
   };
 }

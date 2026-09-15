@@ -492,6 +492,7 @@ const maximumBackfillBlocks = positiveInteger(
 const dynamicPools = new Map();
 for (const runtime of markets) {
   for (const pool of runtime.pools.filter(({ feeMode }) => feeMode)) {
+    if (pool.feeMode === "fixed") continue;
     let feeReader;
     if (pool.feeMode === "dynamic") {
       feeReader = {

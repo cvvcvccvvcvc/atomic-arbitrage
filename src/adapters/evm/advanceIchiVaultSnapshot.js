@@ -1,7 +1,7 @@
 import { id, zeroPadValue } from "ethers";
 
 import { applyIchiVaultBlock } from "../../domain/ichiVaultState.js";
-import { refreshAlgebraNftFeeAccrual } from "./algebraNftFeeAccrual.js";
+import { refreshAlgebraFeeAccrual } from "./algebraFeeAccrual.js";
 import { decodeIchiVaultStateLog } from "./ichiVaultLogDecoder.js";
 
 const TRANSFER_TOPIC = id("Transfer(address,address,uint256)");
@@ -95,7 +95,7 @@ export async function advanceIchiVaultSnapshot({
   }
   let advanced = applyIchiVaultBlock(snapshot, update);
   if (advanced.feeAccrualDirty === true) {
-    advanced = await refreshAlgebraNftFeeAccrual({
+    advanced = await refreshAlgebraFeeAccrual({
       provider,
       snapshot: advanced,
       blockTag: nextBlockNumber,

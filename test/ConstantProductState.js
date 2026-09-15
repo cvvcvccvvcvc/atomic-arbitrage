@@ -29,7 +29,7 @@ function snapshot() {
 }
 
 describe("constant-product local state", function () {
-  it("normalizes Hydrex and Aerodrome Classic fee units into pips", function () {
+  it("normalizes dynamic fees and accepts a reviewed fixed fee", function () {
     const hydrex = constantProductFeeReader({
       poolAddress: POOL,
       feeMode: "hydrex-classic",
@@ -39,6 +39,11 @@ describe("constant-product local state", function () {
       feeMode: "aerodrome-classic",
       feeSourceAddress: FACTORY,
     });
+    const fixed = constantProductFeeReader({
+      poolAddress: POOL,
+      feeMode: "fixed",
+      fixedFeePips: 3_000,
+    });
 
     expect(hydrex.target).to.equal(POOL);
     expect(hydrex.args).to.deep.equal([]);
@@ -46,6 +51,26 @@ describe("constant-product local state", function () {
     expect(aerodrome.target).to.equal(FACTORY);
     expect(aerodrome.args).to.deep.equal([POOL, false]);
     expect(aerodrome.normalize(30n)).to.equal(3_000);
+    expect(fixed).to.include({ target: null, fixedFeePips: 3_000 });
+  });
+
+  it("deducts a token transfer fee before the pool fee and price impact", function () {
+    const state = {
+      ...snapshot(),
+      inputTransferFeeToken: TOKEN1,
+      inputTransferFeePips: 10_000,
+    };
+    const quote = quoteConstantProductExactInput(state, TOKEN1, 10_000n);
+    const received = 9_900n;
+    const afterPoolFee = received - (received * 1_800n) / 1_000_000n;
+
+    expect(quote).to.include({
+      transferFeeAmount: 100n,
+      amountInReceived: received,
+      amountInAfterFee: afterPoolFee,
+      amountOut:
+        (afterPoolFee * state.reserve0) / (state.reserve1 + afterPoolFee),
+    });
   });
 
   it("matches Hydrex volatile fee rounding in either direction", function () {
@@ -91,6 +116,54 @@ describe("constant-product local state", function () {
       feePips: 2_000,
     });
     expect(before).to.include({ reserve0: 100_000n, reserve1: 50_000n });
+  });
+
+  it("decodes Uniswap V2 Sync and live sell-tax changes", function () {
+    const syncInterface = new Interface([
+      "event Sync(uint112 reserve0, uint112 reserve1)",
+    ]);
+    const taxInterface = new Interface([
+      "event ProjectTaxBasisPointsChanged(uint256,uint256,uint256,uint256)",
+    ]);
+    const sync = syncInterface.encodeEventLog(syncInterface.getEvent("Sync"), [
+      130_000n,
+      30_000n,
+    ]);
+    const tax = taxInterface.encodeEventLog(
+      taxInterface.getEvent("ProjectTaxBasisPointsChanged"),
+      [100n, 50n, 100n, 75n],
+    );
+    const state = {
+      ...snapshot(),
+      inputTransferFeeToken: TOKEN1,
+      inputTransferFeeConfiguredPips: 10_000,
+      inputTransferFeeEnabled: true,
+      inputTransferFeePips: 10_000,
+    };
+    const events = [
+      decodeConstantProductLog(
+        { topics: sync.topics, data: sync.data, index: 0 },
+        state,
+      ),
+      decodeConstantProductLog(
+        { topics: tax.topics, data: tax.data, index: 1 },
+        state,
+      ),
+    ];
+    const after = applyConstantProductBlock(state, {
+      number: 101,
+      hash: "0x101",
+      parentHash: "0x100",
+      feePips: 3_000,
+      events,
+    });
+
+    expect(after).to.include({
+      reserve0: 130_000n,
+      reserve1: 30_000n,
+      inputTransferFeeConfiguredPips: 7_500,
+      inputTransferFeePips: 7_500,
+    });
   });
 
   it("rejects gaps and non-volatile snapshots", function () {

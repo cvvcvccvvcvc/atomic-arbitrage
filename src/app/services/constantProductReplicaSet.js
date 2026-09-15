@@ -62,6 +62,8 @@ function publicPoolState(id, snapshot) {
     reserve0: snapshot.reserve0,
     reserve1: snapshot.reserve1,
     stable: snapshot.stable,
+    inputTransferFeeToken: snapshot.inputTransferFeeToken,
+    inputTransferFeePips: snapshot.inputTransferFeePips ?? 0,
   });
 }
 
@@ -185,7 +187,12 @@ export class ConstantProductReplicaSet {
       const poolLogs = logs.filter(
         (log) =>
           typeof log?.address === "string" &&
-          log.address.toLowerCase() === snapshot.poolAddress.toLowerCase(),
+          [snapshot.poolAddress, snapshot.inputTransferFeeToken]
+            .filter(Boolean)
+            .some(
+              (address) =>
+                log.address.toLowerCase() === address.toLowerCase(),
+            ),
       );
       for (const log of poolLogs) {
         if (Number(log.blockNumber) !== blockNumber || log.removed === true) {
@@ -200,7 +207,7 @@ export class ConstantProductReplicaSet {
           parentHash: block.parentHash,
           feePips: feeForPool(feePipsByPool, spec.id, snapshot.feePips),
           events: poolLogs
-            .map(decodeConstantProductLog)
+            .map((log) => decodeConstantProductLog(log, snapshot))
             .filter((event) => event !== null),
         }),
       );

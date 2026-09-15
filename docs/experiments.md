@@ -1079,6 +1079,43 @@ observations обоим новым рынкам, `0` gaps/errors/reloads/route f
 `0` после 2,327 блоков; его dataset сохранён. Heartbeat monitoring переведён на
 Base36.
 
+## E4v: reverse Vaults и taxed Uniswap V2 exit
+
+Накопленный Base batch добавляет BNKR→WETH и FACY→WETH через уже загруженные
+source/exit pools и VIRTUAL→CEO как новый рынок. Обратные Vault не создают новых
+pool subscriptions. VIRTUAL→CEO использует legacy ICHI address positions,
+Thirdfy Algebra Integral source и фиксированный Uniswap V2 CEO/VIRTUAL pair.
+Exit берёт `30 bp`, а CEO дополнительно удерживает текущий `1%` sell tax при
+переводе в зарегистрированный liquidity pool.
+
+На зафиксированном Base блоке `51,357,774` реальная последовательность
+`deposit → withdraw → transfer CEO → Uniswap V2 swap` дала прибыль в VIRTUAL:
+`0.00518199` на размере `1`, `0.473438` на `100`, `1.02431` на `250`,
+`1.56754` на `500`, `1.712308` на `750` и `1.52681` на `1,000`. На более
+свежем согласованном состоянии локальный optimizer выбрал около `726.9 VIRTUAL`
+и `1.7137292367 VIRTUAL` gross surplus за 38 локальных quote calls. Ни один из
+этих quote calls не обращался к RPC.
+
+Exact fork подтверждает реальные обе обратные Vault сделки и VIRTUAL→CEO до
+base unit с фактическим transfer tax. Общий planner/shadow/contract/fork suite
+завершился с `239` passing tests. Закрытые сейчас PEPE→WETH, USDC→ZRO,
+WETH→UP и USDC→GURU не добавлены в активный portfolio: их live deposit max был
+равен нулю. Их состояние должно отслеживаться одним редким batched watcher, а не
+постоянной полной market replica.
+
+120-секундный общий Chainstack smoke
+`atomic-base39-smoke-20260915T210145Z` обработал 66 последовательных блоков ×
+39 рынков: 2,574 observations, `0` gaps/errors/reloads/route failures и пустой
+errors file. Все 330 HTTP attempts прошли через primary без fallback; bootstrap
+занял `15.52 s`. Median evaluation всего portfolio составила `73.09 ms`, p95 —
+`78.95 ms`. VIRTUAL→CEO был gross-positive 66/66 и каждый раз выбирал
+`726.9 VIRTUAL` с `1.713729236672517326 VIRTUAL` gross; FACY→WETH был
+gross-positive 66/66, BNKR→WETH положительного состояния не дал.
+
+Long-run остаётся исследовательским: этот batch не добавляет executor, ключ,
+submit path или capital-moving конфигурацию. После одного общего Base39 smoke
+отдельные smoke каждого рынка не требуются.
+
 ## E5: безопасность
 
 До canary нужны:

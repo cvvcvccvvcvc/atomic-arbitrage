@@ -12,8 +12,19 @@ export function constantProductFeeReader({
   poolAddress,
   feeMode,
   feeSourceAddress = null,
+  fixedFeePips = null,
 }) {
   const pool = getAddress(poolAddress);
+  if (feeMode === "fixed") {
+    return Object.freeze({
+      fixedFeePips: requireValidFeePips(fixedFeePips),
+      target: null,
+      interface: null,
+      functionName: null,
+      args: Object.freeze([]),
+      normalize: null,
+    });
+  }
   if (feeMode === "hydrex-classic") {
     return Object.freeze({
       target: pool,

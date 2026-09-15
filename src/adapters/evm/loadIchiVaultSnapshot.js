@@ -12,7 +12,7 @@ import {
   MULTICALL3_ADDRESS,
   readMulticall3,
 } from "./readMulticall3.js";
-import { loadAlgebraNftFeeAccrual } from "./algebraNftFeeAccrual.js";
+import { loadAlgebraFeeAccrual } from "./algebraFeeAccrual.js";
 
 const VAULT_INTERFACE = new Interface([
   "function token0() view returns (address)",
@@ -490,7 +490,7 @@ export async function loadIchiVaultSnapshot({
   const resolvedSnapshot =
     feeAccrualModel === null
       ? Object.freeze(snapshot)
-      : await loadAlgebraNftFeeAccrual({
+      : await loadAlgebraFeeAccrual({
           provider,
           snapshot,
           feeAccrualModel,

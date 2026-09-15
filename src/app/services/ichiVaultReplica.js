@@ -1,5 +1,5 @@
 import { readIchiVaultBlockUpdate } from "../../adapters/evm/advanceIchiVaultSnapshot.js";
-import { refreshAlgebraNftFeeAccrual } from "../../adapters/evm/algebraNftFeeAccrual.js";
+import { refreshAlgebraFeeAccrual } from "../../adapters/evm/algebraFeeAccrual.js";
 import { loadIchiVaultSnapshot } from "../../adapters/evm/loadIchiVaultSnapshot.js";
 import { decodeIchiVaultStateLog } from "../../adapters/evm/ichiVaultLogDecoder.js";
 import { quoteIchiImmediateExit } from "../../domain/ichiImmediateExit.js";
@@ -113,7 +113,7 @@ export class IchiVaultReplica {
     readBlockUpdate = readIchiVaultBlockUpdate,
     applyBlock = applyIchiVaultBlock,
     quote = quoteIchiImmediateExit,
-    refreshFeeAccrual = refreshAlgebraNftFeeAccrual,
+    refreshFeeAccrual = refreshAlgebraFeeAccrual,
   }) {
     if (!provider || typeof provider.getBlock !== "function") {
       throw new TypeError("provider must implement getBlock");

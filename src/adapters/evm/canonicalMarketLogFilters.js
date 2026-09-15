@@ -1,7 +1,10 @@
 import { id, zeroPadValue } from "ethers";
 
 import { CONCENTRATED_LIQUIDITY_EVENT_TOPICS } from "./concentratedLiquidityLogDecoder.js";
-import { CONSTANT_PRODUCT_EVENT_TOPICS } from "./constantProductLogDecoder.js";
+import {
+  CONSTANT_PRODUCT_EVENT_TOPICS,
+  CONSTANT_PRODUCT_TRANSFER_FEE_TOPICS,
+} from "./constantProductLogDecoder.js";
 
 const TRANSFER_TOPIC = id("Transfer(address,address,uint256)");
 
@@ -47,7 +50,12 @@ export function canonicalMarketLogFilters(specs) {
       if (existing && existing.model !== model) {
         throw new Error(`exit pool ${pool.poolAddress} has conflicting state models`);
       }
-      exits.set(key, { address: pool.poolAddress, model });
+      exits.set(key, {
+        address: pool.poolAddress,
+        model,
+        inputTransferFeeTokenAddress:
+          pool.inputTransferFee?.tokenAddress ?? null,
+      });
     }
 
     const vaultTopic = zeroPadValue(spec.vaultSpec.vaultAddress, 32);
@@ -67,6 +75,11 @@ export function canonicalMarketLogFilters(specs) {
   const constantProduct = exitOnly
     .filter(({ model }) => model === "volatile-constant-product")
     .map(({ address }) => address);
+  const constantProductTransferFeeTokens = exitOnly
+    .filter(({ model, inputTransferFeeTokenAddress }) =>
+      model === "volatile-constant-product" && inputTransferFeeTokenAddress,
+    )
+    .map(({ inputTransferFeeTokenAddress }) => inputTransferFeeTokenAddress);
   const unsupported = exitOnly.find(
     ({ model }) =>
       model !== "concentrated-liquidity" && model !== "volatile-constant-product",
@@ -88,6 +101,14 @@ export function canonicalMarketLogFilters(specs) {
           {
             address: constantProduct,
             topics: [[...CONSTANT_PRODUCT_EVENT_TOPICS]],
+          },
+        ]),
+    ...(constantProductTransferFeeTokens.length === 0
+      ? []
+      : [
+          {
+            address: constantProductTransferFeeTokens,
+            topics: [[...CONSTANT_PRODUCT_TRANSFER_FEE_TOPICS]],
           },
         ]),
     ...transfers,

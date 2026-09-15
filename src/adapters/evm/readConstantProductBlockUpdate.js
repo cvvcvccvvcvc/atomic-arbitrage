@@ -1,4 +1,8 @@
-import { decodeConstantProductLog, CONSTANT_PRODUCT_SYNC_TOPIC } from "./constantProductLogDecoder.js";
+import {
+  CONSTANT_PRODUCT_SYNC_TOPICS,
+  CONSTANT_PRODUCT_TRANSFER_FEE_TOPICS,
+  decodeConstantProductLog,
+} from "./constantProductLogDecoder.js";
 import {
   constantProductFeeReader,
   requireValidFeePips,
@@ -20,26 +24,38 @@ export async function readConstantProductBlockUpdate({
     throw new Error("parent hash mismatch while reading constant-product update");
   }
   const feeReader = constantProductFeeReader(snapshot);
+  const hasFeeRead = feeReader.target !== null;
+  const addresses = [snapshot.poolAddress, snapshot.inputTransferFeeToken].filter(
+    Boolean,
+  );
+  const topics = [
+    ...CONSTANT_PRODUCT_SYNC_TOPICS,
+    ...(snapshot.inputTransferFeeToken
+      ? CONSTANT_PRODUCT_TRANSFER_FEE_TOPICS
+      : []),
+  ];
   const [logs, feeReads] = await Promise.all([
     provider.getLogs({
-      address: snapshot.poolAddress,
-      topics: [CONSTANT_PRODUCT_SYNC_TOPIC],
+      address: addresses,
+      topics: [topics],
       fromBlock: expectedBlockNumber,
       toBlock: expectedBlockNumber,
     }),
-    readMulticall3({
-      provider,
-      blockTag: expectedBlockNumber,
-      from: quoteOrigin,
-      requests: [
-        {
-          target: feeReader.target,
-          interface: feeReader.interface,
-          functionName: feeReader.functionName,
-          args: feeReader.args,
-        },
-      ],
-    }),
+    hasFeeRead
+      ? readMulticall3({
+          provider,
+          blockTag: expectedBlockNumber,
+          from: quoteOrigin,
+          requests: [
+            {
+              target: feeReader.target,
+              interface: feeReader.interface,
+              functionName: feeReader.functionName,
+              args: feeReader.args,
+            },
+          ],
+        })
+      : Promise.resolve(null),
   ]);
   for (const log of logs) {
     if (
@@ -49,12 +65,16 @@ export async function readConstantProductBlockUpdate({
       throw new Error(`pool log does not belong to block ${expectedBlockNumber}`);
     }
   }
-  const feePips = requireValidFeePips(feeReader.normalize(feeReads[0][0]));
+  const feePips = hasFeeRead
+    ? requireValidFeePips(feeReader.normalize(feeReads[0][0]))
+    : feeReader.fixedFeePips;
   return {
     number: Number(block.number),
     hash: block.hash,
     parentHash: block.parentHash,
     feePips,
-    events: logs.map(decodeConstantProductLog).filter((event) => event !== null),
+    events: logs
+      .map((log) => decodeConstantProductLog(log, snapshot))
+      .filter((event) => event !== null),
   };
 }

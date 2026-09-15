@@ -13,8 +13,14 @@ import {
   quoteExactInputRoute,
 } from "../src/domain/exactInputRoute.js";
 import { BASE_USDC_DAI_MARKET } from "../src/config/markets/baseUsdcDai.js";
-import { BASE_WETH_BNKR_MARKET } from "../src/config/markets/baseWethBnkr.js";
-import { BASE_WETH_FACY_MARKET } from "../src/config/markets/baseWethFacy.js";
+import {
+  BASE_BNKR_WETH_MARKET,
+  BASE_WETH_BNKR_MARKET,
+} from "../src/config/markets/baseWethBnkr.js";
+import {
+  BASE_FACY_WETH_MARKET,
+  BASE_WETH_FACY_MARKET,
+} from "../src/config/markets/baseWethFacy.js";
 import { BASE_WETH_WEETH_MARKET } from "../src/config/markets/baseWethWeeth.js";
 import { BASE_WETH_WOLF_MARKET } from "../src/config/markets/baseWethWolf.js";
 import { BASE_USDC_KIBBLE_MARKET } from "../src/config/markets/baseUsdcKibble.js";
@@ -29,6 +35,7 @@ import {
   BASE_VIRTUAL_WETH_MARKET,
   BASE_WETH_VIRTUAL_MARKET,
 } from "../src/config/markets/baseWethVirtual.js";
+import { BASE_VIRTUAL_CEO_MARKET } from "../src/config/markets/baseVirtualCeo.js";
 import { BASE_USDC_MRDN_MARKET } from "../src/config/markets/baseUsdcMrdn.js";
 import { BASE_WETH_CBADA_MARKET } from "../src/config/markets/baseWethCbada.js";
 import { BASE_WETH_DEXTF_MARKET } from "../src/config/markets/baseWethDextf.js";
@@ -69,6 +76,8 @@ const AERODROME_ROUTER_ABI = [
 ];
 const CONSTANT_PRODUCT_POOL_ABI = [
   "function getAmountOut(uint256 amountIn, address tokenIn) view returns(uint256)",
+  "function getReserves() view returns(uint112 reserve0, uint112 reserve1, uint32 timestamp)",
+  "function swap(uint256 amount0Out, uint256 amount1Out, address to, bytes data)",
 ];
 
 function parsedEvent(contract, receipt, eventName) {
@@ -113,6 +122,36 @@ async function exactExitQuote({
   amountIn,
 }) {
   if (pool.model === "volatile-constant-product") {
+    if (pool.poolStyle === "uniswap-v2") {
+      const input = await ethers.getContractAt(ERC20_ABI, tokenIn, trader);
+      const output = await ethers.getContractAt(ERC20_ABI, tokenOut, trader);
+      const pair = new Contract(
+        pool.poolAddress,
+        CONSTANT_PRODUCT_POOL_ABI,
+        trader,
+      );
+      const beforeInput = await input.balanceOf(pool.poolAddress);
+      const beforeOutput = await output.balanceOf(trader.address);
+      await (await input.transfer(pool.poolAddress, amountIn)).wait();
+      const receivedInput =
+        (await input.balanceOf(pool.poolAddress)) - beforeInput;
+      const untaxed = quoteConstantProductExactInput(
+        { ...pool, inputTransferFeeToken: null, inputTransferFeePips: 0 },
+        tokenIn,
+        receivedInput,
+      );
+      const zeroForOne =
+        tokenIn.toLowerCase() === pool.token0.address.toLowerCase();
+      await (
+        await pair.swap(
+          zeroForOne ? 0n : untaxed.amountOut,
+          zeroForOne ? untaxed.amountOut : 0n,
+          trader.address,
+          "0x",
+        )
+      ).wait();
+      return (await output.balanceOf(trader.address)) - beforeOutput;
+    }
     const contract = new Contract(
       pool.poolAddress,
       CONSTANT_PRODUCT_POOL_ABI,
@@ -297,7 +336,9 @@ describe("Base expansion markets on fork", function () {
     ["WETH/weETH", BASE_WETH_WEETH_MARKET, parseEther("0.5")],
     ["WETH/WOLF", BASE_WETH_WOLF_MARKET, parseEther("0.5")],
     ["WETH/BNKR", BASE_WETH_BNKR_MARKET, parseEther("0.5")],
+    ["BNKR/WETH", BASE_BNKR_WETH_MARKET, parseEther("100")],
     ["WETH/FACY", BASE_WETH_FACY_MARKET, parseEther("0.5")],
+    ["FACY/WETH", BASE_FACY_WETH_MARKET, parseEther("100")],
     ["USDC/KIBBLE", BASE_USDC_KIBBLE_MARKET, 100_000_000n],
     ["cbBTC/KIBBLE", BASE_CBBTC_KIBBLE_MARKET, 10_000_000n],
     ["USDC/wtCOIN", BASE_USDC_WTCOIN_MARKET, 100_000_000n],
@@ -309,6 +350,7 @@ describe("Base expansion markets on fork", function () {
     ["USDC/MRDN", BASE_USDC_MRDN_MARKET, 10_000_000n],
     ["VVV/USDC", BASE_VVV_USDC_MARKET, parseEther("10")],
     ["VIRTUAL/WETH", BASE_VIRTUAL_WETH_MARKET, parseEther("100")],
+    ["VIRTUAL/CEO", BASE_VIRTUAL_CEO_MARKET, parseEther("100")],
     ["WMTX/WETH", BASE_WMTX_WETH_MARKET, 1_000_000_000n],
     ["EURC/WETH", BASE_EURC_WETH_MARKET, 100_000_000n],
     ["KTA/WETH", BASE_KTA_WETH_MARKET, parseEther("100")],

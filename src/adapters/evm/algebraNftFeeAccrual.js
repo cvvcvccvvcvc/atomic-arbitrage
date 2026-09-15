@@ -115,7 +115,7 @@ function applyEvidence(snapshot, feeAccrual, evidence) {
   });
 }
 
-async function loadPoolFeeEvidence({
+export async function loadAlgebraPoolFeeEvidence({
   provider,
   sourcePoolAddress,
   positions,
@@ -292,7 +292,7 @@ export async function refreshAlgebraNftFeeAccrual({
   if (snapshot.feeAccrual?.type !== "algebra-integral-nft") {
     throw new Error("snapshot has no Algebra NFT fee-accrual model");
   }
-  const evidence = await loadPoolFeeEvidence({
+  const evidence = await loadAlgebraPoolFeeEvidence({
     provider,
     sourcePoolAddress: snapshot.sourcePoolAddress,
     positions: snapshot.feeAccrual.positions,

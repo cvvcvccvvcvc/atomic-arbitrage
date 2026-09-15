@@ -128,6 +128,47 @@ unit на одном block. Collector читает `fee()` для canonical stat
 dynamic-fee batch. Это не предсказывает fee следующего блока, поэтому
 production по-прежнему требует full-transaction simulation на целевом state.
 
+## Остаток прямого Base-аудита
+
+Повторная live-проверка 16 сентября не требует заново моделировать весь каталог:
+большая часть совместимых Vault уже входит в Base portfolio. Из оставшегося
+прямого набора в активный shadow добавлены только три осмысленных направления.
+
+| Direction | Vault | Что переиспользуется | Новая граница |
+|---|---|---|---|
+| BNKR→WETH | `0xed14cc…acce` | общий BNKR/WETH source и оба exits | только обратная Vault orientation |
+| FACY→WETH | `0x7dc7c6…14e5` | общий FACY/WETH source и Pancake exit | только обратная Vault orientation |
+| VIRTUAL→CEO | `0x26d48a…aeaf` | прямой Morpho VIRTUAL, около `25.85k` на снимке | legacy ICHI positions, Uniswap V2 и `1%` CEO sell tax |
+
+У VIRTUAL→CEO live `deposit0Max` был `6.6m VIRTUAL`. Exact fork показал
+положительную, но ограниченную кривую: максимум на проверенном состоянии был
+около `1.71 VIRTUAL gross` при размере около `727–750 VIRTUAL`. Большой deposit
+limit не означает, что весь объём выгоден: Uniswap V2 impact разворачивает PnL
+после локального максимума.
+
+Четыре структурно подходящих Vault пока закрыты для депозитов:
+
+| Direction | Vault | Live limit |
+|---|---|---:|
+| PEPE→WETH | `0xcdc…7793` | `deposit1Max = 0` |
+| USDC→ZRO | `0xd921…8f9a` | `deposit1Max = 0` |
+| WETH→UP | `0xf349…5764` | `deposit0Max = 0` |
+| USDC→GURU | `0x4f57…0044` | `deposit1Max = 0` |
+
+Полная replica такого рынка всё равно читала бы Vault/source/exit state, чтобы
+снова узнать нулевой limit. Поэтому эти четыре направления не входят в active
+shadow. Правильная граница — одно редкое batched чтение лимитов, например раз в
+сутки; только ненулевой переход запускает повторный structural probe.
+
+Рынки без прямого flash principal не являются технически невозможными. MCADE,
+LFI, KIBBLE и BRZ можно финансировать через предварительную покупку deposit
+token за WETH, USDC, cbBTC или другой ликвидный principal. Это отдельная
+экономическая задача: она добавляет entry fee, impact, gas и иногда второй hop.
+Текущие примеры слабее VIRTUAL→CEO: MCADE/WETH exit около `$3.5k`, LFI/USDC
+брал около `95 bp`, KIBBLE требует два hops, а прямой BRZ principal был около
+`1,004 BRZ`. Они остаются в очереди для общего entry-route optimizer, а не для
+одноразовых market-specific веток.
+
 ## Funding через предварительный swap
 
 Если ICHI принимает токен, которого нет у lender, можно занять ликвидный

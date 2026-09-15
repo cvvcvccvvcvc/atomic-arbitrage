@@ -3,7 +3,10 @@ import { id, zeroPadValue } from "ethers";
 
 import { canonicalMarketLogFilters } from "../src/adapters/evm/canonicalMarketLogFilters.js";
 import { CONCENTRATED_LIQUIDITY_EVENT_TOPICS } from "../src/adapters/evm/concentratedLiquidityLogDecoder.js";
-import { CONSTANT_PRODUCT_EVENT_TOPICS } from "../src/adapters/evm/constantProductLogDecoder.js";
+import {
+  CONSTANT_PRODUCT_EVENT_TOPICS,
+  CONSTANT_PRODUCT_TRANSFER_FEE_TOPICS,
+} from "../src/adapters/evm/constantProductLogDecoder.js";
 
 const address = (value) => `0x${value.toString(16).padStart(40, "0")}`;
 
@@ -97,6 +100,29 @@ describe("canonical market log filters", function () {
     expect(filters[1]).to.deep.equal({
       address: [spec.exitPools[0].poolAddress],
       topics: [[...CONSTANT_PRODUCT_EVENT_TOPICS]],
+    });
+  });
+
+  it("subscribes a taxed input token only to its fee-configuration events", function () {
+    const feeToken = address(603);
+    const spec = market(4, {
+      exitPools: [
+        {
+          id: "uniswap-v2",
+          poolAddress: address(504),
+          model: "volatile-constant-product",
+          inputTransferFee: {
+            mode: "project-sell-tax-bps",
+            tokenAddress: feeToken,
+          },
+        },
+      ],
+    });
+    const filters = canonicalMarketLogFilters([spec]);
+
+    expect(filters[2]).to.deep.equal({
+      address: [feeToken],
+      topics: [[...CONSTANT_PRODUCT_TRANSFER_FEE_TOPICS]],
     });
   });
 });

@@ -22,8 +22,14 @@ import {
 import { BASE_USDC_HYDX_MARKET } from "./baseUsdcHydx.js";
 import { BASE_WETH_MCADE_MARKET } from "./baseWethMcade.js";
 import { BASE_USDC_DAI_MARKET } from "./baseUsdcDai.js";
-import { BASE_WETH_BNKR_MARKET } from "./baseWethBnkr.js";
-import { BASE_WETH_FACY_MARKET } from "./baseWethFacy.js";
+import {
+  BASE_BNKR_WETH_MARKET,
+  BASE_WETH_BNKR_MARKET,
+} from "./baseWethBnkr.js";
+import {
+  BASE_FACY_WETH_MARKET,
+  BASE_WETH_FACY_MARKET,
+} from "./baseWethFacy.js";
 import { BASE_WETH_WEETH_MARKET } from "./baseWethWeeth.js";
 import { BASE_WETH_WOLF_MARKET } from "./baseWethWolf.js";
 import { BASE_USDC_KIBBLE_MARKET } from "./baseUsdcKibble.js";
@@ -38,6 +44,7 @@ import {
   BASE_VIRTUAL_WETH_MARKET,
   BASE_WETH_VIRTUAL_MARKET,
 } from "./baseWethVirtual.js";
+import { BASE_VIRTUAL_CEO_MARKET } from "./baseVirtualCeo.js";
 import { BASE_USDC_MRDN_MARKET } from "./baseUsdcMrdn.js";
 import { BASE_WETH_CBADA_MARKET } from "./baseWethCbada.js";
 import { BASE_WETH_DEXTF_MARKET } from "./baseWethDextf.js";
@@ -69,7 +76,9 @@ export const CANONICAL_SHADOW_MARKETS = Object.freeze(
       BASE_WETH_MCADE_MARKET,
       BASE_USDC_DAI_MARKET,
       BASE_WETH_BNKR_MARKET,
+      BASE_BNKR_WETH_MARKET,
       BASE_WETH_FACY_MARKET,
+      BASE_FACY_WETH_MARKET,
       BASE_WETH_WEETH_MARKET,
       BASE_WETH_WOLF_MARKET,
       BASE_USDC_KIBBLE_MARKET,
@@ -83,6 +92,7 @@ export const CANONICAL_SHADOW_MARKETS = Object.freeze(
       BASE_USDC_MRDN_MARKET,
       BASE_VVV_USDC_MARKET,
       BASE_VIRTUAL_WETH_MARKET,
+      BASE_VIRTUAL_CEO_MARKET,
       BASE_WMTX_WETH_MARKET,
       BASE_EURC_WETH_MARKET,
       BASE_KTA_WETH_MARKET,

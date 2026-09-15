@@ -112,6 +112,9 @@ export function localIchiExitFingerprint(marketView, poolId) {
     vaultFree1: vault.free1,
     exitRouteId: route.id,
     exitRouteFeePips: Object.freeze(exitPools.map(({ feePips }) => feePips)),
+    exitRouteTransferFeePips: Object.freeze(
+      exitPools.map(({ inputTransferFeePips = 0 }) => inputTransferFeePips),
+    ),
   };
   if (exitPools.length === 1) {
     const [exitPool] = exitPools;
@@ -120,6 +123,7 @@ export function localIchiExitFingerprint(marketView, poolId) {
       ...common,
       exitPoolId: exitPool.id,
       exitFeePips: exitPool.feePips,
+      exitTransferFeePips: exitPool.inputTransferFeePips ?? 0,
       exitModel: state.model,
       ...(state.model === "volatile-constant-product"
         ? {
