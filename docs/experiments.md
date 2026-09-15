@@ -1162,6 +1162,14 @@ router до base unit. Общий Base expansion fork проверил `31` mark
 `open-review-required` не активирует рынок автоматически: сначала обязательны
 проверка descriptor, route, funding и fixed-fork цикла.
 
+На Selectel watcher запускается persistent systemd timer
+`atomic-base-vault-limit-watch.timer` ежедневно в `03:17 UTC`. Каждый запуск
+сохраняет отдельный JSON в
+`/opt/atomic-arbitrage-shadow/watch/base-vault-limits/`; ненулевой
+`attentionRequiredCount` завершает one-shot service ошибкой, но не меняет
+portfolio. Первый серверный запуск на блоке `51,361,466` снова получил семь
+закрытых Vault и ноль сигналов через primary endpoint.
+
 Финальный 180-секундный Selectel smoke
 `20260915T223356Z-base43-smoke-81d6e63` обработал 100 последовательных блоков ×
 43 рынка: 4,300 observations, `0` gaps/errors/reloads/route failures и пустой
