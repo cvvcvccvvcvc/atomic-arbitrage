@@ -112,9 +112,7 @@ async function exactExitQuote({
     return contract.getAmountOut(amountIn, tokenIn);
   }
   if (pool.protocol === "aerodrome-slipstream") {
-    const token = await ethers.getContractAt(ERC20_ABI, tokenIn, trader);
     const routerAddress = pool.routerAddress ?? AERODROME_ROUTER;
-    await (await token.approve(routerAddress, amountIn)).wait();
     const router = new Contract(
       routerAddress,
       AERODROME_ROUTER_ABI,
@@ -195,6 +193,19 @@ async function assertVaultCycleAndExit(spec, depositAmount) {
     let local;
     let chain;
     try {
+      if (exitSpec.protocol === "aerodrome-slipstream") {
+        const pairedToken = await ethers.getContractAt(
+          ERC20_ABI,
+          tokens[pairedTokenIndex],
+          trader,
+        );
+        await (
+          await pairedToken.approve(
+            exitSpec.routerAddress ?? AERODROME_ROUTER,
+            amountIn,
+          )
+        ).wait();
+      }
       pool =
         exitSpec.model === "volatile-constant-product"
           ? await loadConstantProductSnapshot({

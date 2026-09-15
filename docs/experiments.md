@@ -766,13 +766,13 @@ FACY до одного center word весь test занял около `0.7 s` �
 fork; оба route остаются fail-closed bounded при выходе за загруженную
 ликвидность.
 
-Два отклонённых варианта зафиксированы отдельно. Treble WETH/USDC source имеет
+Два временно отложенных варианта были зафиксированы отдельно. Treble WETH/USDC source имеет
 `communityFee=100` и может накапливать неучтённые LP fees, поэтому оба его Vault
 нельзя подключать к текущей replica без fee-growth модели либо дорогого reload
-после каждого source swap. Aerodrome BNKR→WETH `~26 bp` дал расхождение между
-локальным quote и реальным router output около `0.00000113 WETH` на тестовом
-выходе. Вместо ослабления exact parity BNKR временно использует статический
-Uniswap `100 bp`; дешёвый маршрут остаётся отдельным экспериментом.
+после каждого source swap. Aerodrome BNKR→WETH `~26 bp` сначала дал расхождение
+между локальным quote и router output, поэтому BNKR временно использовал
+статический Uniswap `100 bp`. Причина и последующее подключение дешёвого
+маршрута описаны в E4s.
 
 Произвольные Base fixed costs (`$0.05`, `0.00005 WETH`, `100 sat`) удалены из
 market descriptor. Shadow теперь классифицирует строго положительный gross от
@@ -931,10 +931,19 @@ mixed-route release; его продолжение описано в E4s.
 Полный direct-pool audit по paired tokens Base33 нашёл дополнительные выходы
 для VIRTUAL/WETH, KTA/WETH, cbDOGE/WETH и cbBTC/USDC. Release `d618e78`
 добавляет один mixed replica set для совместного выбора V3-like и Aerodrome
-Classic routes на одном canonical block/hash. BNKR/WETH dynamic-fee Slipstream
-не включён: последовательный fork показал, что fee pre-read и фактический fee
-swap могут различаться, поэтому такой маршрут потребует отдельной модели fee
-module либо полной simulation до точного shadow quote.
+Classic routes на одном canonical block/hash. Последующая проверка
+BNKR/WETH dynamic-fee Slipstream `0xCDD442e2…9aa4` установила, что прежний fork
+майнил approval между snapshot и router quote. Из-за нового block timestamp
+модуль успевал пересчитать fee. Approval перенесён до snapshot; quote на одном
+block совпадает до base unit, и pool добавлен через существующий generic
+`feeMode=dynamic`. Прогноз fee будущего блока не делается: production gate всё
+равно использует полную transaction simulation.
+
+После изменения весь suite снова содержит `219` passing tests. Отдельный
+30-секундный Base33 smoke обработал 22 блока × 33 рынка с `0` errors и route
+failures; BNKR во всех 22 блоках выбрал Aerodrome при fee `2732` pips вместо
+Uniswap 100 bps. Текущий серверный long-run `b28daae` оставлен без
+перезапуска: BNKR route войдёт в следующий накопленный shadow release.
 
 Полный suite mixed-route release содержит `219` passing tests. Локальный
 16-блочный smoke имел `0` ошибок; серверный smoke

@@ -95,9 +95,11 @@ WETH→WOLF, WETH→BNKR и WETH→FACY. Они используют сущес�
 concentrated-liquidity replicas, прямой Morpho principal в USDC или WETH и
 шесть новых exit pools. USDC→DAI сравнивает Uniswap и Pancake по `1 bp`,
 WETH→weETH использует Aerodrome Slipstream `0.85 bp`, WETH→WOLF — Uniswap `1
-bp`, WETH→BNKR — Uniswap `100 bp`, WETH→FACY — Pancake `25 bp`. Для BNKR более
-дешёвый Aerodrome pool не принят: его реальный router output на fixed fork не
-совпал с локальной моделью dynamic fee. Он требует отдельного моделирования.
+bp`, WETH→BNKR сравнивает dynamic-fee Aerodrome примерно `26–29 bp` с Uniswap
+`100 bp`, WETH→FACY — Pancake `25 bp`. Dynamic pool использует тот же
+concentrated-liquidity adapter и общий canonical fee batch; snapshot и router
+quote проверяются на одном block timestamp. Комиссия будущего блока остаётся
+частью обязательной full-transaction simulation.
 
 Оба Treble WETH/USDC Vault сознательно не входят в batch. Их source имеет
 `communityFee=100`, поэтому часть swap fee накапливается у LP, а текущая ICHI

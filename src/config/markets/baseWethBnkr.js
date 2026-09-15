@@ -3,7 +3,7 @@ const WETH = "0x4200000000000000000000000000000000000006";
 
 export const BASE_WETH_BNKR_MARKET = Object.freeze({
   id: "base-weth-bnkr",
-  name: "Base WETH/BNKR ICHI to Uniswap V3 exit",
+  name: "Base WETH/BNKR ICHI to concentrated-liquidity exits",
   chainId: 8453,
   providerEnvironment: Object.freeze({
     rpc: Object.freeze(["BASE_CANONICAL_RPC_URL", "BASE_RPC_URL"]),
@@ -24,6 +24,15 @@ export const BASE_WETH_BNKR_MARKET = Object.freeze({
     expectedAuxTwapPeriod: 60,
   }),
   exitPools: Object.freeze([
+    Object.freeze({
+      id: "aerodrome-dynamic",
+      poolAddress: "0xCDD442e2De893c07146B2F1072f8e077559f9aa4",
+      routerAddress: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
+      protocol: "aerodrome-slipstream",
+      feeMode: "dynamic",
+      wordRadius: 1,
+      boundToLoadedLiquidity: true,
+    }),
     Object.freeze({
       id: "uniswap-100bp",
       poolAddress: "0xaec085e5a5ce8d96a7bdd3eb3a62445d4f6ce703",

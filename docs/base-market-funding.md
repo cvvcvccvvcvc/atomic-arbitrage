@@ -119,13 +119,14 @@ failures. WETH→VIRTUAL выбирал новый 5-bps pool во всех бл
 выбирали новые routes. Новый cbBTC/USDC pool выиграл один из 16 USDC→cbBTC
 снимков, поэтому остаётся полезной альтернативой, а не отдельным market.
 
-BNKR/WETH pool `0xCDD442…9aa4` около 26–29 bps пока не включён. Последовательный
-fork выявил, что прочитанный перед swap fee `2600` pips дал результат,
-соответствующий примерно ещё 300 pips: побитовое совпадение нарушилось на
-`3 ppm`. Slipstream получает fee через изменяемый swap-fee module, поэтому для
-этого pool нужна локальная реплика его TWAP/параметров либо консервативная
-граница и обязательная full-transaction simulation. До этого использовать его
-как exact shadow route небезопасно.
+BNKR/WETH pool `0xCDD442e2…9aa4` около 26–29 bps включён как dynamic-fee
+альтернатива Uniswap 100 bps. Прежний fork загружал snapshot, затем майнил
+отдельный `approve` и сравнивал quote уже на следующем timestamp; Slipstream
+успевал пересчитать fee, поэтому тест сравнивал разные block states. После
+переноса approval перед snapshot локальная модель и router совпадают до base
+unit на одном block. Collector читает `fee()` для canonical state через общий
+dynamic-fee batch. Это не предсказывает fee следующего блока, поэтому
+production по-прежнему требует full-transaction simulation на целевом state.
 
 ## Funding через предварительный swap
 
