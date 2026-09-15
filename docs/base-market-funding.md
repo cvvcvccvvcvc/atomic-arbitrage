@@ -1,0 +1,146 @@
+# Base: funding и очередь ICHI-рынков
+
+Документ фиксирует проверенные источники атомарного principal, текущую прямую
+очередь рынков и будущие маршруты, где deposit token сначала нужно купить.
+Числа являются снимком состояния, а не постоянной конфигурацией. Перед любой
+production-транзакцией доступные суммы, fee и весь calldata проверяются на том
+же state, на котором принимается решение.
+
+## Morpho Blue
+
+Base Morpho singleton
+`0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb` предоставляет
+`flashLoan(token, assets, data)` без protocol premium и без закрытого списка
+reserves. Максимальный principal для токена равен его фактическому ERC-20
+балансу на singleton.
+
+Срез блоков `51 337 835–51 338 783`:
+
+| Asset | Баланс Morpho |
+|---|---:|
+| USDC | 217,9 млн |
+| WETH | 78 044,7 |
+| cbBTC | 37 607,5 |
+| cbETH | 18 419,6 |
+| cbXRP | 100,3 млн |
+| EURC | 1,314 млн |
+| wstETH | 5 104,997 |
+| weETH | 764,47 |
+| VVV | 20 757,59 |
+| VIRTUAL | 25 850,74 |
+| WMTX | 183 074,39 |
+| KTA | 132 332,62 |
+| cbDOGE | 77,5 млн |
+| cbLTC | 40 217,16 |
+| USDbC | только dust |
+| tBTC | 0 |
+
+USDC/WETH/cbBTC и другие глубокие balances пригодны как основной Base funding.
+VVV/VIRTUAL/WMTX/KTA/cbDOGE/cbLTC считаются opportunistic: они достаточны для
+текущих небольших Vault, но могут исчезнуть обычным переводом токена, не меняя
+код или конфигурацию Morpho.
+
+Canonical shadow читает все уникальные Morpho balances одним Multicall3 при
+bootstrap и затем раз в 60 блоков. Размер каждого рынка ограничивается меньшим
+из Vault limit, descriptor maximum и последнего principal balance. Периодический
+read добавляет один дешёвый `eth_call` на весь portfolio, а не запрос на рынок.
+Уменьшение между refresh может временно породить только ложный shadow candidate:
+production обязан выполнить exact full-transaction simulation и on-chain
+проверку возврата principal. Увеличение balance начинает использоваться не
+позже следующего refresh.
+
+## Другие Base lenders
+
+Эти источники нужны как fallback и для токенов без Morpho balance. Они не
+подключены к текущему executor.
+
+| Источник | Адрес / множество | Цена principal | Проверенная доступность |
+|---|---|---:|---|
+| Aave V3 | Pool `0xA238Dd80C259a72e81d7e4664a9801593F98d1c5` | 5 bps | Глубокие USDC/WETH/cbBTC/cbETH/EURC/wstETH/weETH; около 44,7k USDbC и 5,10 tBTC |
+| Balancer V2 | Vault `0xBA12222222228d8Ba445958a75a0704d566BF2C8` | 0 bps на снимке | Около 70,4k USDC, 33 WETH и 1,94k USDbC |
+| Balancer V3 | Vault `0xbA1333333333a1BA1108E8412f11850A5C319bA9` | отдельного premium нет | `unlock → sendTo → settle`; около 101,1k USDC, 3,78k EURC и 1,41 cbBTC |
+| Euler EVK | factory `0x7F321498A801A191a93C840750ed637149dDf8D0`, 415 Vault | 0 у Vault без flash hook | Лучший отдельный unhooked Vault: 428,9 WETH, 3 752 cbETH, 53,2k USDC, 112,3 weETH, 13,69 wstETH, 5,55 cbBTC, 4,83k EURC |
+
+У Aave premium входит в PnL с округлением вверх. Balancer V2 fee может быть
+изменён governance и поэтому читается перед использованием. Balancer V3 даёт
+временный долг через transient accounting, а не через привычный `flashLoan`;
+все token deltas должны быть закрыты до завершения `unlock`. У Euler нулевая
+цена допустима только для Vault, где `OP_FLASHLOAN` не передан внешнему hook.
+Несколько Euler Vault требуют нескольких вызовов и не образуют автоматически
+один общий loan.
+
+Собственный stable/bluechip capital остаётся резервным funding adapter. На Base
+он не открыл крупного уникального прямого рынка: лучший найденный frxUSD→BRZ
+Vault был около `$2,9k`, USDbC→WETH — около `$0,7k`, ICHI USDT Vault — `$1–66`.
+При наличии бесплатного Morpho собственный principal экономит в основном около
+73 тыс. callback gas и сам по себе не оправдывает отдельную аллокацию капитала.
+
+## Прямое расширение Base33
+
+Следующие направления прошли live structural probe и fixed-fork
+`deposit → withdraw → exit` проверку. У всех source fee равен 5 bps и
+`communityFee=1000`. TVL взят из discovery-снимка 14 сентября 2026; runtime
+размер использует on-chain Vault limit и Morpho balance.
+
+| Direction | Vault | TVL | Direct exit | Exit fee | Morpho principal |
+|---|---|---:|---|---:|---:|
+| VVV→USDC | `0x79314c…1D2d` | ~$17,9k | Uniswap V3 `0x67a110…6530` | 30 bps | 20 757,59 VVV |
+| VIRTUAL→WETH | `0x64ED1E…d4E8` | ~$14,0k | Aerodrome Classic `0x21594b…27c7` | 100 bps | 25 850,74 VIRTUAL |
+| WMTX→WETH | `0xAC309f…5DE1` | ~$8,2k | Aerodrome Classic `0x1dda8b…8722` | 30 bps | 183 074,39 WMTX |
+| EURC→WETH | `0xE72258…3B2d` | ~$5,6k | Aerodrome Slipstream V3 `0xaa5fe7…b50b` | 5 bps | 1,314 млн EURC |
+| KTA→WETH | `0x3D1ca7…1AE7` | ~$2,9k | Aerodrome Classic `0xd9edc7…edee` | 30 bps | 132 332,62 KTA |
+| wstETH→WETH | `0x8eaE89…C278` | ~$1,5k | Aerodrome Slipstream `0x861a29…1b5f` | 0,9 bps | 5 100,46 wstETH |
+| cbDOGE→WETH | `0x187708…64Ee` | ~$2,4k | Aerodrome Slipstream `0xfb338c…ed47` | 100 bps | 77,5 млн cbDOGE |
+| cbLTC→WETH | `0xC903a3…3cDe` | ~$1,2k | Aerodrome Slipstream `0x200681…c88a` | 25 bps | 40 217,16 cbLTC |
+
+EURC exit создан новым Aerodrome CLFactory
+`0xf8f2eB4940CFE7d13603DDDD87f123820Fc061Ef` и требует соответствующий
+SwapRouter `0x698Cb2b6dd822994581fEa6eA4Fc755d1363A92F`. Старый Slipstream router
+с factory `0x5e7B…809A` не исполняет этот pool. Остальные перечисленные
+Slipstream exits относятся к прежнему factory/router поколению.
+
+## Funding через предварительный swap
+
+Если ICHI принимает токен, которого нет у lender, можно занять ликвидный
+stable/bluechip asset и купить deposit token внутри той же атомарной
+транзакции. Пример для VIRTUAL:
+
+1. взять WETH flash loan;
+2. выполнить WETH→VIRTUAL во внешнем pool;
+3. внести VIRTUAL в ICHI и сразу вывести shares;
+4. продать возвращённый VIRTUAL→WETH, сложить результат с WETH из Vault;
+5. вернуть flash principal; остаток WETH является прибылью.
+
+Один внешний pool технически можно использовать на шагах 2 и 4, если первый
+swap уже завершился, а flash callback пришёл от отдельного lender. Свопы идут в
+противоположных направлениях и частично отменяют price impact, но fee платится
+на обоих gross legs. Итоговый сдвиг pool определяется net количеством deposit
+token, которое осталось в ICHI, а rounding и промежуточная цена тоже влияют на
+PnL. Если сам первый swap остаётся незавершённым в callback этого же pool,
+reentrancy lock обычно не позволит повторно войти в него.
+
+Общий вариант допускает несколько hops и split между venues как на покупке
+deposit token, так и на продаже paired/residual tokens. Planner должен
+максимизировать итог всей функции
+`flash → entry routes → ICHI → exit routes → repayment`, а не выбирать лучший
+leg независимо. Обязательные ограничения: exact route capacities, fee каждого
+hop, gas, единый block state, allowlist routers/tokens, final balance invariant
+и прибыль после возврата principal. Прямой flash deposit token предпочтительнее,
+когда доступен: он убирает оба entry-conversion legs и их fees.
+
+Первый крупный кандидат для такой поддержки — cbBTC→KIBBLE Vault около `$42,9k`.
+Прямого KIBBLE выхода нет: найден маршрут KIBBLE→WETH→cbBTC через Uniswap V3
+30 bps и Aerodrome 25 bps, то есть 32,5 bps до impact и gas. Trebleswap
+USDC→WETH около `$17,4k` требует другой доработки source model:
+`communityFee=100`, тогда как текущая точная Hydrex-модель принимает 1000.
+
+## Первичные источники
+
+- [Morpho Blue core и `flashLoan`](https://github.com/morpho-org/morpho-blue)
+- [Aave Base address book](https://github.com/aave-dao/aave-address-book/blob/main/src/AaveV3Base.sol)
+- [Balancer deployments](https://github.com/balancer/balancer-deployments) и [Balancer V3 Vault](https://github.com/balancer/balancer-v3-monorepo/blob/main/pkg/vault/contracts/Vault.sol)
+- [Euler interfaces](https://github.com/euler-xyz/euler-interfaces) и [EVK whitepaper](https://github.com/euler-xyz/euler-vault-kit/blob/master/docs/whitepaper.md)
+- [Aerodrome Slipstream deployments](https://github.com/aerodrome-finance/slipstream)
+
+Адреса, code hashes, fees и balances дополнительно проверены прямыми Base RPC
+чтениями 15 сентября 2026. RPC URL и runtime artifacts в Git не сохраняются.

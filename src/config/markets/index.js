@@ -28,12 +28,24 @@ import { BASE_WETH_WEETH_MARKET } from "./baseWethWeeth.js";
 import { BASE_WETH_WOLF_MARKET } from "./baseWethWolf.js";
 import { BASE_USDC_KIBBLE_MARKET } from "./baseUsdcKibble.js";
 import { BASE_USDC_WTCOIN_MARKET } from "./baseUsdcWtcoin.js";
-import { BASE_WETH_CBLTC_MARKET } from "./baseWethCbltc.js";
+import {
+  BASE_CBLTC_WETH_MARKET,
+  BASE_WETH_CBLTC_MARKET,
+} from "./baseWethCbltc.js";
 import { BASE_WETH_TIBBIR_MARKET } from "./baseWethTibbir.js";
-import { BASE_WETH_VIRTUAL_MARKET } from "./baseWethVirtual.js";
+import {
+  BASE_VIRTUAL_WETH_MARKET,
+  BASE_WETH_VIRTUAL_MARKET,
+} from "./baseWethVirtual.js";
 import { BASE_USDC_MRDN_MARKET } from "./baseUsdcMrdn.js";
 import { BASE_WETH_CBADA_MARKET } from "./baseWethCbada.js";
 import { BASE_WETH_DEXTF_MARKET } from "./baseWethDextf.js";
+import { BASE_VVV_USDC_MARKET } from "./baseUsdcVvv.js";
+import { BASE_WMTX_WETH_MARKET } from "./baseWethWmtx.js";
+import { BASE_EURC_WETH_MARKET } from "./baseWethEurc.js";
+import { BASE_KTA_WETH_MARKET } from "./baseWethKta.js";
+import { BASE_WSTETH_WETH_MARKET } from "./baseWethWsteth.js";
+import { BASE_CBDOGE_WETH_MARKET } from "./baseWethCbdoge.js";
 
 export const CANONICAL_SHADOW_MARKETS = Object.freeze(
   Object.fromEntries(
@@ -63,6 +75,14 @@ export const CANONICAL_SHADOW_MARKETS = Object.freeze(
       BASE_WETH_DEXTF_MARKET,
       BASE_WETH_CBADA_MARKET,
       BASE_USDC_MRDN_MARKET,
+      BASE_VVV_USDC_MARKET,
+      BASE_VIRTUAL_WETH_MARKET,
+      BASE_WMTX_WETH_MARKET,
+      BASE_EURC_WETH_MARKET,
+      BASE_KTA_WETH_MARKET,
+      BASE_WSTETH_WETH_MARKET,
+      BASE_CBDOGE_WETH_MARKET,
+      BASE_CBLTC_WETH_MARKET,
       BSC_WBNB_BTCB_MARKET,
     ].map((market) => [market.id, market]),
   ),

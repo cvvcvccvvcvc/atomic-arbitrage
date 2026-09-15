@@ -436,17 +436,18 @@ Atomicity позволяет взять deposit token только на врем
 реализует fee-free flash loan: контракт переводит запрошенный token, вызывает
 callback и забирает обратно ровно `assets`, без premium.^11 У него нет закрытого
 списка flash-loan reserves: доступен фактический ERC-20 balance singleton.
-Поэтому market descriptor фиксирует разрешённый token. Перед production для
-opportunistic balances planner должен ограничивать размер текущим
-`balanceOf(Morpho)`; текущий shadow такого ограничения ещё не реализует.
+Поэтому market descriptor фиксирует разрешённый token. Canonical shadow
+ограничивает размер последним `balanceOf(Morpho)`: один Multicall3 читает все
+уникальные deposit tokens при bootstrap и раз в 60 блоков. Production всё равно
+обязан повторить balance и полный возврат principal в exact simulation.
 
 Срез Base `51 337 835–51 338 143` подтвердил глубокие balances USDC, WETH,
 cbBTC, cbETH, cbXRP, EURC, wstETH и weETH. Он также нашёл достаточные для
 отдельных небольших Vault balances VVV, VIRTUAL, WMTX, KTA, cbDOGE и cbLTC.
 Последняя группа считается opportunistic: эти токены могут исчезнуть из Morpho
-без изменения самого протокола. Точные balances, альтернативные lenders и
-оставшаяся очередь рынков находятся в
-[`research/docs/experiments/atomic-vault-search/networks.md`](../../research/docs/experiments/atomic-vault-search/networks.md).
+без изменения самого протокола. Точные balances, альтернативные lenders,
+direct Vault batch и funding через предварительный swap находятся в
+[`base-market-funding.md`](base-market-funding.md).
 
 При Morpho funding формула PnL не меняется: `D` должен быть возвращён внутри той
 же транзакции, прибыль остаётся после возврата. Добавляются callback gas и

@@ -97,7 +97,11 @@ read-only.
 `SHADOW_CANONICAL_WSS_FALLBACK_URLS` рядом с соответствующим
 `SHADOW_CANONICAL_*_URL`. Здоровый primary обслуживает весь поток один: fallback
 не получает дублирующих запросов. `SHADOW_MAXIMUM_HEAD_SILENCE_MS` задаёт
-watchdog canonical heads (по умолчанию 15 секунд).
+watchdog canonical heads (по умолчанию 15 секунд). Morpho principal для всех
+рынков читается одним Multicall3 при bootstrap и затем через
+`SHADOW_FUNDING_CAPACITY_REFRESH_BLOCKS` (по умолчанию 60 блоков); это
+ограничивает shadow sizing текущим balance без отдельного hot-path вызова на
+рынок.
 
 ## Границы проектов
 
@@ -121,6 +125,8 @@ watchdog canonical heads (по умолчанию 15 секунд).
   canary, измерения и критерии продолжения.
 - [`docs/rpc-provider-evidence.md`](docs/rpc-provider-evidence.md) — реальные
   pending/canonical замеры провайдеров и назначение конфигурационных ролей.
+- [`docs/base-market-funding.md`](docs/base-market-funding.md) — Base lenders,
+  Morpho balances, прямые Vault и будущий funding через предварительный swap.
 - [`docs/e2-fork-results.md`](docs/e2-fork-results.md) — точный fork PnL, gas,
   balance invariants, trace allowlist и незакрытые ограничения E2.
 - [`docs/e2b-morpho-fork-results.md`](docs/e2b-morpho-fork-results.md) — точное

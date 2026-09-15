@@ -15,12 +15,24 @@ import { BASE_WETH_WEETH_MARKET } from "../src/config/markets/baseWethWeeth.js";
 import { BASE_WETH_WOLF_MARKET } from "../src/config/markets/baseWethWolf.js";
 import { BASE_USDC_KIBBLE_MARKET } from "../src/config/markets/baseUsdcKibble.js";
 import { BASE_USDC_WTCOIN_MARKET } from "../src/config/markets/baseUsdcWtcoin.js";
-import { BASE_WETH_CBLTC_MARKET } from "../src/config/markets/baseWethCbltc.js";
+import {
+  BASE_CBLTC_WETH_MARKET,
+  BASE_WETH_CBLTC_MARKET,
+} from "../src/config/markets/baseWethCbltc.js";
 import { BASE_WETH_TIBBIR_MARKET } from "../src/config/markets/baseWethTibbir.js";
-import { BASE_WETH_VIRTUAL_MARKET } from "../src/config/markets/baseWethVirtual.js";
+import {
+  BASE_VIRTUAL_WETH_MARKET,
+  BASE_WETH_VIRTUAL_MARKET,
+} from "../src/config/markets/baseWethVirtual.js";
 import { BASE_USDC_MRDN_MARKET } from "../src/config/markets/baseUsdcMrdn.js";
 import { BASE_WETH_CBADA_MARKET } from "../src/config/markets/baseWethCbada.js";
 import { BASE_WETH_DEXTF_MARKET } from "../src/config/markets/baseWethDextf.js";
+import { BASE_VVV_USDC_MARKET } from "../src/config/markets/baseUsdcVvv.js";
+import { BASE_WMTX_WETH_MARKET } from "../src/config/markets/baseWethWmtx.js";
+import { BASE_EURC_WETH_MARKET } from "../src/config/markets/baseWethEurc.js";
+import { BASE_KTA_WETH_MARKET } from "../src/config/markets/baseWethKta.js";
+import { BASE_WSTETH_WETH_MARKET } from "../src/config/markets/baseWethWsteth.js";
+import { BASE_CBDOGE_WETH_MARKET } from "../src/config/markets/baseWethCbdoge.js";
 
 const { ethers } = await network.create();
 const MORPHO = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb";
@@ -241,6 +253,14 @@ describe("Base expansion markets on fork", function () {
     ["WETH/DEXTF", BASE_WETH_DEXTF_MARKET, parseEther("0.05")],
     ["WETH/cbADA", BASE_WETH_CBADA_MARKET, parseEther("0.05")],
     ["USDC/MRDN", BASE_USDC_MRDN_MARKET, 10_000_000n],
+    ["VVV/USDC", BASE_VVV_USDC_MARKET, parseEther("10")],
+    ["VIRTUAL/WETH", BASE_VIRTUAL_WETH_MARKET, parseEther("100")],
+    ["WMTX/WETH", BASE_WMTX_WETH_MARKET, 1_000_000_000n],
+    ["EURC/WETH", BASE_EURC_WETH_MARKET, 100_000_000n],
+    ["KTA/WETH", BASE_KTA_WETH_MARKET, parseEther("100")],
+    ["wstETH/WETH", BASE_WSTETH_WETH_MARKET, parseEther("0.1")],
+    ["cbDOGE/WETH", BASE_CBDOGE_WETH_MARKET, 100_000_000_000n],
+    ["cbLTC/WETH", BASE_CBLTC_WETH_MARKET, 100_000_000n],
   ];
 
   for (const [label, spec, amount] of cases) {

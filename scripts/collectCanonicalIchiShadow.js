@@ -32,6 +32,10 @@ import { canonicalMarketLogFilters } from "../src/adapters/evm/canonicalMarketLo
 import { sendWithRpcFallback } from "../src/adapters/evm/sendWithRpcFallback.js";
 import { configuredRpcUrls } from "../src/config/configuredRpcUrls.js";
 import { rpcEndpointRetryPlan } from "../src/config/rpcEndpointRetryPlan.js";
+import {
+  morphoPrincipal,
+  readMorphoPrincipalCapacities,
+} from "../src/adapters/evm/readMorphoPrincipalCapacities.js";
 
 const AAVE_POOL_ABI = ["function FLASHLOAN_PREMIUM_TOTAL() view returns(uint128)"];
 const V3_POOL_FEE_INTERFACE = new Interface(["function fee() view returns(uint24)"]);
@@ -213,6 +217,7 @@ function marketRuntime(
     matchesLog,
     premiumBps,
     fixedCost: configuredFixedCost,
+    fundingPrincipal: morphoPrincipal(spec),
     routeErrors: new Map(),
     stats: {
       marketId: spec.id,
@@ -228,6 +233,9 @@ function marketRuntime(
       routeQuoteFailures: 0,
       activeRouteErrors: 0,
       lastRouteError: null,
+      fundingCapacityBaseUnits: null,
+      fundingCapacityLimited: false,
+      fundingCapacitySkips: 0,
     },
   };
 }
@@ -398,6 +406,11 @@ const dynamicFeeEventRefreshBlocks = positiveInteger(
   process.env.SHADOW_DYNAMIC_FEE_EVENT_REFRESH_BLOCKS,
   1,
 );
+const fundingCapacityRefreshBlocks = positiveInteger(
+  "SHADOW_FUNDING_CAPACITY_REFRESH_BLOCKS",
+  process.env.SHADOW_FUNDING_CAPACITY_REFRESH_BLOCKS,
+  60,
+);
 const maximumBackfillBlocks = positiveInteger(
   "SHADOW_MAXIMUM_BACKFILL_BLOCKS",
   process.env.SHADOW_MAXIMUM_BACKFILL_BLOCKS,
@@ -436,6 +449,8 @@ for (const runtime of markets) {
     if (!existing) dynamicPools.set(key, { pool, feeReader, lastReadBlock: null });
   }
 }
+let fundingCapacities = new Map();
+let fundingCapacityLastReadBlock = null;
 
 let assembler = new CanonicalBlockAssembler();
 let generation = 0;
@@ -471,6 +486,8 @@ const stats = {
   backfillFailures: 0,
   dynamicFeeBatches: 0,
   dynamicFeePoolReads: 0,
+  fundingCapacityBatches: 0,
+  fundingCapacityTokenReads: 0,
 };
 
 function statusSnapshot(kind) {
@@ -503,11 +520,45 @@ function enqueue(operation) {
 
 async function evaluate(runtime, block, logCount) {
   const startedAtMs = performance.now();
-  const maximumDeposit = positiveBigInt(
+  const configuredMaximumDeposit = positiveBigInt(
     "SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS",
     maximumDepositOverride,
     runtime.spec.sizing.maximumDeposit,
   );
+  const fundingCapacity = runtime.fundingPrincipal
+    ? fundingCapacities.get(runtime.fundingPrincipal.key)
+    : null;
+  if (runtime.fundingPrincipal && fundingCapacity === undefined) {
+    throw new Error(`missing Morpho principal capacity for ${runtime.spec.id}`);
+  }
+  const maximumDeposit =
+    fundingCapacity !== null && fundingCapacity < configuredMaximumDeposit
+      ? fundingCapacity
+      : configuredMaximumDeposit;
+  runtime.stats.fundingCapacityBaseUnits = fundingCapacity;
+  runtime.stats.fundingCapacityLimited = maximumDeposit < configuredMaximumDeposit;
+  if (maximumDeposit < runtime.spec.sizing.minimumDeposit) {
+    runtime.stats.observations += 1;
+    runtime.stats.fundingCapacitySkips += 1;
+    await writeLine(observations, {
+      observedAt: new Date().toISOString(),
+      sendsTransactions: false,
+      marketId: runtime.spec.id,
+      blockNumber: block.number,
+      blockHash: block.hash,
+      blockTimestamp: block.timestamp,
+      marketLogCount: logCount,
+      fundingCapacityBaseUnits: fundingCapacity,
+      configuredMaximumDepositBaseUnits: configuredMaximumDeposit,
+      fundingCapacityLimited: true,
+      locallyProfitable: false,
+      skippedReason: "funding-capacity-below-minimum",
+      evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
+      routeCandidates: [],
+      routeErrors: [],
+    });
+    return;
+  }
   const routeResults = await Promise.allSettled(
     runtime.pools.map(async (pool) => ({
       poolId: pool.id,
@@ -587,6 +638,9 @@ async function evaluate(runtime, block, logCount) {
     blockHash: block.hash,
     blockTimestamp: block.timestamp,
     marketLogCount: logCount,
+    fundingCapacityBaseUnits: fundingCapacity,
+    configuredMaximumDepositBaseUnits: configuredMaximumDeposit,
+    fundingCapacityLimited: maximumDeposit < configuredMaximumDeposit,
     exitPoolId: selected.poolId,
     exitFeePips: selected.plan.marketFingerprint.exitFeePips,
     candidateDepositBaseUnits: selected.plan.candidate.amount,
@@ -678,6 +732,24 @@ async function readDynamicFees(block, logs) {
   return result;
 }
 
+async function refreshFundingCapacities(blockNumber, force = false) {
+  if (!markets.some(({ fundingPrincipal }) => fundingPrincipal)) return;
+  const distance =
+    fundingCapacityLastReadBlock === null
+      ? fundingCapacityRefreshBlocks
+      : blockNumber - fundingCapacityLastReadBlock;
+  if (!force && distance < fundingCapacityRefreshBlocks) return;
+  fundingCapacities = await readMorphoPrincipalCapacities({
+    provider,
+    specs,
+    blockTag: blockNumber,
+    from: quoteOrigin,
+  });
+  fundingCapacityLastReadBlock = blockNumber;
+  stats.fundingCapacityBatches += 1;
+  stats.fundingCapacityTokenReads += fundingCapacities.size;
+}
+
 async function applyMarketBlock(
   runtime,
   event,
@@ -720,7 +792,10 @@ async function applyMarketBlock(
 }
 
 async function applyBlock(event, eventGeneration) {
-  const feesByAddress = await readDynamicFees(event.block, event.logs);
+  const [feesByAddress] = await Promise.all([
+    readDynamicFees(event.block, event.logs),
+    refreshFundingCapacities(event.block.number),
+  ]);
   const results = await Promise.allSettled(
     markets.map((runtime) =>
       applyMarketBlock(runtime, event, eventGeneration, feesByAddress),
@@ -746,7 +821,10 @@ async function applyBlock(event, eventGeneration) {
 async function bootstrapMarkets(blockTag) {
   const block = await provider.getBlock(blockTag);
   if (!block?.hash) throw new Error(`cannot resolve bootstrap block ${blockTag}`);
-  await Promise.all(markets.map(({ market }) => market.bootstrap(block.number)));
+  await Promise.all([
+    ...markets.map(({ market }) => market.bootstrap(block.number)),
+    refreshFundingCapacities(block.number, true),
+  ]);
   for (const { spec, market } of markets) {
     const status = market.status();
     if (
