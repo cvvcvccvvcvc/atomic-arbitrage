@@ -36,8 +36,18 @@ Hydrex `Swap` добавляет не более одной pre-swap oracle-то
 flash/excess fees, смена community fee, plugin/config/beacon implementation,
 неизвестный event, gap, reorg или изменившийся block hash инвалидируют реплику.
 Обычный `Fee(uint16)` исходного Hydrex pool можно игнорировать: swap fee не
-входит в spot, oracle или LP principal, а loader всё равно требует
-`communityFee=1000`, исключая невымоделированное накопление LP fees.
+входит в spot или oracle. Loader принимает либо `communityFee=1000`, либо явную
+fee-accrual модель конкретного position manager. Без одного из этих двух
+доказательств snapshot отклоняется.
+
+Для Algebra Integral NFT-модели loader проверяет Vault factory, NFT manager,
+position ids и ranges, вычисляет fee growth inside по pool total/outer growth и
+применяет ICHI factory cuts. Каждый canonical source `Swap` помечает snapshot
+грязным; до публикации следующей generation сервис перечитывает только pool
+state, два total fee growth и уникальные boundary ticks одним Multicall3.
+Deposit/withdraw/collect для такого Vault требуют полного reload, потому что
+они сбрасывают NFT fee checkpoints. Factory fee event также инвалидирует
+snapshot. Без завершённого refresh quote закрыт.
 Управляющий сервис в таком случае перечитывает полный snapshot и публикует его
 только после повторной проверки block hash. Во время обновления старый read view
 остаётся неизменным.
@@ -51,7 +61,8 @@ executor calldata и on-chain final-balance invariant.
 
 - десятки candidate deposit рассчитываются без RPC после обновления реплики;
 - Algebra TWAP повторяется с контрактным integer rounding;
-- обычный внешний deposit не вынуждает полный reload;
+- обычный внешний deposit не вынуждает полный reload для `communityFee=1000`;
+- Vault с явной NFT fee-accrual моделью перезагружается после deposit/withdraw;
 - собственный завершённый withdraw и редкие сложные события требуют reload;
 - обновление beacon не может незаметно сохранить старые допущения модели;
 - canonical parity сама по себе не открывает production gate.

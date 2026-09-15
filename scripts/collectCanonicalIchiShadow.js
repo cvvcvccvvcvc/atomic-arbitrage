@@ -265,6 +265,8 @@ function marketRuntime(
     sourcePoolAddress: spec.vaultSpec.sourcePoolAddress,
     sourcePluginAddress: spec.vaultSpec.sourcePluginAddress,
     sourcePluginBeaconAddress: spec.vaultSpec.sourcePluginBeaconAddress,
+    feeAccrualFactoryAddress:
+      spec.vaultSpec.feeAccrualModel?.vaultFactoryAddress,
     tokenAddresses: [spec.vaultSpec.token0Address, spec.vaultSpec.token1Address],
     exitPoolAddresses: pools.map((pool) => pool.poolAddress),
   });

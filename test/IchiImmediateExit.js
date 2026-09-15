@@ -30,6 +30,15 @@ function snapshot(overrides = {}) {
 }
 
 describe("ICHI immediate token1 exit model", function () {
+  it("fails closed while LP fee evidence is stale", function () {
+    expect(() =>
+      quoteIchiToken1ImmediateExit(
+        snapshot({ feeAccrualDirty: true }),
+        1_000n,
+      ),
+    ).to.throw("LP fee accrual must be refreshed");
+  });
+
   it("matches the Vault share and unused-balance rounding order", function () {
     const quote = quoteIchiToken1ImmediateExit(snapshot(), 1_000n);
 

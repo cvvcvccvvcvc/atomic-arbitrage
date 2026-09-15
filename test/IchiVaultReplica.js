@@ -22,7 +22,7 @@ const vaultSpec = Object.freeze({
   expectedAuxTwapPeriod: 60,
 });
 
-function harness({ blocks, failAt, spec = vaultSpec } = {}) {
+function harness({ blocks, failAt, dirtyAt, spec = vaultSpec } = {}) {
   const chain =
     blocks ??
     new Map([
@@ -30,7 +30,7 @@ function harness({ blocks, failAt, spec = vaultSpec } = {}) {
       [101, block(101, "0x101", "0x100")],
       [102, block(102, "0x102", "0x101")],
     ]);
-  const calls = { loads: [], updates: [] };
+  const calls = { loads: [], updates: [], feeRefreshes: [] };
   const provider = {
     async getBlock(tag) {
       if (tag === "latest") return chain.get(Math.max(...chain.keys()));
@@ -69,7 +69,16 @@ function harness({ blocks, failAt, spec = vaultSpec } = {}) {
       blockHash: chainBlock.hash,
       parentHash: chainBlock.parentHash,
       spotTick: chainBlock.number,
+      feeAccrualDirty: chainBlock.number === dirtyAt,
     });
+  const refreshFeeAccrual = async ({ snapshot, blockTag }) => {
+    calls.feeRefreshes.push(Number(blockTag));
+    return Object.freeze({
+      ...snapshot,
+      feeAccrualDirty: false,
+      refreshedFeeBlock: Number(blockTag),
+    });
+  };
   const quote = (snapshot, deposit1) => ({
     blockNumber: snapshot.blockNumber,
     deposit1,
@@ -81,6 +90,7 @@ function harness({ blocks, failAt, spec = vaultSpec } = {}) {
     readBlockUpdate,
     applyBlock,
     quote,
+    refreshFeeAccrual,
   });
   return { replica, calls };
 }
@@ -211,5 +221,22 @@ describe("ICHI Vault replica service", function () {
     expect(result).to.include({ mode: "commitBlock", blockNumber: 101 });
     expect(replica.status()).to.include({ blockNumber: 101, blockHash: "0x101" });
     expect(calls.updates).to.deep.equal([]);
+  });
+
+  it("refreshes LP fee evidence before publishing a dirty canonical block", async function () {
+    const { replica, calls } = harness({ dirtyAt: 101 });
+    await replica.bootstrap(100);
+
+    const result = await replica.commitBlock({
+      block: block(101, "0x101", "0x100"),
+      logs: [],
+    });
+
+    expect(result).to.include({ mode: "commitBlock", blockNumber: 101 });
+    expect(calls.feeRefreshes).to.deep.equal([101]);
+    expect(replica.readView().snapshot).to.include({
+      feeAccrualDirty: false,
+      refreshedFeeBlock: 101,
+    });
   });
 });

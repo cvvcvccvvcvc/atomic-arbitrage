@@ -12,6 +12,7 @@ import {
   MULTICALL3_ADDRESS,
   readMulticall3,
 } from "./readMulticall3.js";
+import { loadAlgebraNftFeeAccrual } from "./algebraNftFeeAccrual.js";
 
 const VAULT_INTERFACE = new Interface([
   "function token0() view returns (address)",
@@ -175,7 +176,7 @@ export async function loadIchiVaultSnapshot({
   expectedAuxTwapPeriod,
   blockTag = "latest",
   quoteOrigin,
-  requireFullCommunityFee = true,
+  feeAccrualModel = null,
   includeOracleHistory = true,
   oracleBatchSize = 128,
   maximumOracleTimepoints = 2_048,
@@ -355,9 +356,9 @@ export async function loadIchiVaultSnapshot({
     );
   }
   const communityFee = Number(globalState.communityFee);
-  if (requireFullCommunityFee && communityFee !== 1_000) {
+  if (communityFee !== 1_000 && feeAccrualModel === null) {
     throw new Error(
-      `source community fee ${communityFee} can accrue unmodeled Vault LP fees`,
+      `source community fee ${communityFee} requires a Vault LP fee-accrual model`,
     );
   }
 
@@ -413,10 +414,6 @@ export async function loadIchiVaultSnapshot({
       })
     : null;
 
-  const confirmation = await provider.getBlock(resolvedTag);
-  if (!confirmation?.hash || confirmation.hash !== block.hash) {
-    throw new Error(`block ${resolvedTag} changed while loading ICHI snapshot`);
-  }
   const totals = reads[14];
   const base = reads[15];
   const limit = reads[16];
@@ -467,6 +464,8 @@ export async function loadIchiVaultSnapshot({
     basePosition,
     limitPosition,
     oracleTimepoints,
+    feeAccrual: null,
+    feeAccrualDirty: false,
   };
   if (
     oracleTimepoints &&
@@ -488,5 +487,20 @@ export async function loadIchiVaultSnapshot({
   ) {
     throw new Error("Vault totals do not match positions and free balances");
   }
-  return Object.freeze(snapshot);
+  const resolvedSnapshot =
+    feeAccrualModel === null
+      ? Object.freeze(snapshot)
+      : await loadAlgebraNftFeeAccrual({
+          provider,
+          snapshot,
+          feeAccrualModel,
+          blockTag: resolvedTag,
+          quoteOrigin: origin,
+          multicallAddress,
+        });
+  const confirmation = await provider.getBlock(resolvedTag);
+  if (!confirmation?.hash || confirmation.hash !== block.hash) {
+    throw new Error(`block ${resolvedTag} changed while loading ICHI snapshot`);
+  }
+  return resolvedSnapshot;
 }

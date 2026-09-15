@@ -315,6 +315,9 @@ describe("ICHI Vault state log decoder", function () {
   const beacon = new Interface([
     "event Upgraded(address indexed implementation)",
   ]);
+  const factory = new Interface([
+    "event BaseFee(address indexed sender, uint256 baseFee)",
+  ]);
 
   it("normalizes deposits and relevant token transfers", function () {
     const deposit = decodeIchiVaultStateLog(
@@ -420,5 +423,40 @@ describe("ICHI Vault state log decoder", function () {
     expect(fee).to.equal(null);
     expect(communityFee).to.include({ kind: "invalidate" });
     expect(communityFee.reason).to.contain("CommunityFee");
+  });
+
+  it("invalidates fee-model deposits and factory fee changes", function () {
+    const feeSnapshot = {
+      ...snapshot,
+      feeAccrual: {
+        vaultFactoryAddress: ADDRESSES.user,
+        rawFree0: snapshot.free0,
+        rawFree1: snapshot.free1,
+        positions: [],
+      },
+    };
+    const deposit = decodeIchiVaultStateLog(
+      encodedLog(
+        vault,
+        "Deposit",
+        [ADDRESSES.user, ADDRESSES.user, 100n, 0n, 500n],
+        ADDRESSES.vault,
+      ),
+      feeSnapshot,
+    );
+    const baseFee = decodeIchiVaultStateLog(
+      encodedLog(
+        factory,
+        "BaseFee",
+        [ADDRESSES.user, 1n],
+        ADDRESSES.user,
+      ),
+      feeSnapshot,
+    );
+
+    expect(deposit).to.include({ kind: "invalidate" });
+    expect(deposit.reason).to.contain("fee checkpoints");
+    expect(baseFee).to.include({ kind: "invalidate" });
+    expect(baseFee.reason).to.contain("fee configuration");
   });
 });

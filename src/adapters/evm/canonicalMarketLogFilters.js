@@ -36,6 +36,7 @@ export function canonicalMarketLogFilters(specs) {
       spec.vaultSpec.sourcePoolAddress,
       spec.vaultSpec.sourcePluginAddress,
       spec.vaultSpec.sourcePluginBeaconAddress,
+      spec.vaultSpec.feeAccrualModel?.vaultFactoryAddress,
     ]) {
       addAddress(critical, address);
     }

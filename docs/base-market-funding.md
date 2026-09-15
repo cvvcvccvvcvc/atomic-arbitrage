@@ -162,8 +162,17 @@ hop, gas, единый block state, allowlist routers/tokens, final balance inva
 KIBBLE→WETH→cbBTC: Uniswap V3 `30 bps` и Aerodrome dynamic fee около `25 bps`,
 то есть около `55 bps` до impact и gas. Оба hops считаются на одной canonical
 generation; fixed fork подтвердил финальный результат до base unit. Trebleswap
-USDC→WETH около `$17,4k` требует другой доработки source model:
-`communityFee=100`, тогда как текущая точная Hydrex-модель принимает 1000.
+USDC→WETH около `$17,4k` и обратный WETH→USDC около `$2,7k` теперь
+поддерживаются отдельной Algebra NFT fee-accrual моделью. Она учитывает
+`communityFee=100`, накопление LP fees и ICHI factory cuts; direct Morpho
+USDC/WETH principal доступен без premium.
+
+cbBTC→wtMSTR Vault не включён, несмотря на прямой Morpho cbBTC. Его единственный
+найденный Hydrex wtMSTR→USDC exit имеет всего три initialized ticks. До
+terminal liquidity он принимает примерно `856,418,299,848,967` wtMSTR base
+units, тогда как уже депозит `1,000 sat` cbBTC возвращает около
+`1,847,323,371,341,728` wtMSTR. Практическая source capacity меньше `500 sat`
+cbBTC и не покрывает gas; большой TVL Vault не исправляет отсутствие выхода.
 
 ## Первичные источники
 

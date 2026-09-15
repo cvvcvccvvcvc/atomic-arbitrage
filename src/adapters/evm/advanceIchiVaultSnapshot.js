@@ -1,6 +1,7 @@
 import { id, zeroPadValue } from "ethers";
 
 import { applyIchiVaultBlock } from "../../domain/ichiVaultState.js";
+import { refreshAlgebraNftFeeAccrual } from "./algebraNftFeeAccrual.js";
 import { decodeIchiVaultStateLog } from "./ichiVaultLogDecoder.js";
 
 const TRANSFER_TOPIC = id("Transfer(address,address,uint256)");
@@ -30,6 +31,7 @@ export async function readIchiVaultBlockUpdate({ provider, snapshot, block }) {
         snapshot.sourcePoolAddress,
         snapshot.sourcePluginAddress,
         snapshot.sourcePluginBeaconAddress,
+        snapshot.feeAccrual?.vaultFactoryAddress,
       ].filter(Boolean),
     },
     ...[snapshot.token0, snapshot.token1].flatMap((token) => [
@@ -73,7 +75,12 @@ export async function readIchiVaultBlockUpdate({ provider, snapshot, block }) {
 }
 
 /** Advances the replica by one confirmed block and verifies its block hash. */
-export async function advanceIchiVaultSnapshot({ provider, snapshot }) {
+export async function advanceIchiVaultSnapshot({
+  provider,
+  snapshot,
+  quoteOrigin = null,
+  multicallAddress,
+}) {
   const nextBlockNumber = snapshot.blockNumber + 1;
   const block = await provider.getBlock(nextBlockNumber);
   if (!block?.hash) throw new Error(`cannot resolve block ${nextBlockNumber}`);
@@ -86,5 +93,15 @@ export async function advanceIchiVaultSnapshot({ provider, snapshot }) {
   if (!confirmation?.hash || confirmation.hash !== block.hash) {
     throw new Error(`block ${nextBlockNumber} changed while updating ICHI snapshot`);
   }
-  return applyIchiVaultBlock(snapshot, update);
+  let advanced = applyIchiVaultBlock(snapshot, update);
+  if (advanced.feeAccrualDirty === true) {
+    advanced = await refreshAlgebraNftFeeAccrual({
+      provider,
+      snapshot: advanced,
+      blockTag: nextBlockNumber,
+      quoteOrigin,
+      multicallAddress,
+    });
+  }
+  return advanced;
 }

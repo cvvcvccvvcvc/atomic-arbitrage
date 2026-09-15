@@ -1,4 +1,5 @@
 import { readIchiVaultBlockUpdate } from "../../adapters/evm/advanceIchiVaultSnapshot.js";
+import { refreshAlgebraNftFeeAccrual } from "../../adapters/evm/algebraNftFeeAccrual.js";
 import { loadIchiVaultSnapshot } from "../../adapters/evm/loadIchiVaultSnapshot.js";
 import { decodeIchiVaultStateLog } from "../../adapters/evm/ichiVaultLogDecoder.js";
 import { quoteIchiImmediateExit } from "../../domain/ichiImmediateExit.js";
@@ -63,6 +64,7 @@ function projectedUpdate(snapshot, block, logs) {
       snapshot.sourcePoolAddress,
       snapshot.sourcePluginAddress,
       snapshot.sourcePluginBeaconAddress,
+      snapshot.feeAccrual?.vaultFactoryAddress,
       snapshot.token0,
       snapshot.token1,
     ]
@@ -100,6 +102,7 @@ export class IchiVaultReplica {
   #readBlockUpdate;
   #applyBlock;
   #quote;
+  #refreshFeeAccrual;
   #maximumReloadAttempts;
 
   constructor({
@@ -110,12 +113,16 @@ export class IchiVaultReplica {
     readBlockUpdate = readIchiVaultBlockUpdate,
     applyBlock = applyIchiVaultBlock,
     quote = quoteIchiImmediateExit,
+    refreshFeeAccrual = refreshAlgebraNftFeeAccrual,
   }) {
     if (!provider || typeof provider.getBlock !== "function") {
       throw new TypeError("provider must implement getBlock");
     }
     if (!Number.isInteger(maximumReloadAttempts) || maximumReloadAttempts < 1) {
       throw new TypeError("maximumReloadAttempts must be a positive integer");
+    }
+    if (typeof refreshFeeAccrual !== "function") {
+      throw new TypeError("refreshFeeAccrual must be a function");
     }
     this.#provider = provider;
     this.#vaultSpec = normalizeSpec(vaultSpec);
@@ -124,6 +131,7 @@ export class IchiVaultReplica {
     this.#readBlockUpdate = readBlockUpdate;
     this.#applyBlock = applyBlock;
     this.#quote = quote;
+    this.#refreshFeeAccrual = refreshFeeAccrual;
   }
 
   bootstrap(blockTag = "latest") {
@@ -161,11 +169,12 @@ export class IchiVaultReplica {
   }
 
   commitBlock({ block, logs }) {
-    return this.#enqueue(() => {
+    return this.#enqueue(async () => {
       if (!this.#snapshot) throw new Error("ICHI Vault replica is not initialized");
-      const committed = this.#applyBlock(
+      const update = projectedUpdate(this.#snapshot, block, logs);
+      const committed = await this.#applyCanonicalUpdate(
         this.#snapshot,
-        projectedUpdate(this.#snapshot, block, logs),
+        update,
       );
       this.#snapshot = committed;
       return Object.freeze({
@@ -184,6 +193,20 @@ export class IchiVaultReplica {
 
   async #resolveBlock(blockTag) {
     return requireBlock(await this.#provider.getBlock(blockTag), `block ${blockTag}`);
+  }
+
+  async #applyCanonicalUpdate(snapshot, update) {
+    let committed = this.#applyBlock(snapshot, update);
+    if (committed.feeAccrualDirty === true) {
+      committed = await this.#refreshFeeAccrual({
+        provider: this.#provider,
+        snapshot: committed,
+        blockTag: Number(update.number),
+        quoteOrigin: this.#vaultSpec.quoteOrigin,
+        multicallAddress: this.#vaultSpec.multicallAddress,
+      });
+    }
+    return committed;
   }
 
   async #reload(blockTag, reason) {
@@ -265,7 +288,7 @@ export class IchiVaultReplica {
         if (confirmation.hash.toLowerCase() !== block.hash.toLowerCase()) {
           return this.#reload(Number(target.number), "block-changed");
         }
-        candidate = this.#applyBlock(candidate, update);
+        candidate = await this.#applyCanonicalUpdate(candidate, update);
       }
     } catch {
       return this.#reload(Number(target.number), "incremental-update-failed");

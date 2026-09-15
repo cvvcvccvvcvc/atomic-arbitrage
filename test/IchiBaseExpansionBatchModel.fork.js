@@ -38,6 +38,10 @@ import { BASE_EURC_WETH_MARKET } from "../src/config/markets/baseWethEurc.js";
 import { BASE_KTA_WETH_MARKET } from "../src/config/markets/baseWethKta.js";
 import { BASE_WSTETH_WETH_MARKET } from "../src/config/markets/baseWethWsteth.js";
 import { BASE_CBDOGE_WETH_MARKET } from "../src/config/markets/baseWethCbdoge.js";
+import {
+  BASE_TREBLE_USDC_WETH_MARKET,
+  BASE_TREBLE_WETH_USDC_MARKET,
+} from "../src/config/markets/baseTrebleWethUsdc.js";
 
 const { ethers } = await network.create();
 const MORPHO = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb";
@@ -311,6 +315,8 @@ describe("Base expansion markets on fork", function () {
     ["wstETH/WETH", BASE_WSTETH_WETH_MARKET, parseEther("0.1")],
     ["cbDOGE/WETH", BASE_CBDOGE_WETH_MARKET, 100_000_000_000n],
     ["cbLTC/WETH", BASE_CBLTC_WETH_MARKET, 100_000_000n],
+    ["Treble USDC/WETH", BASE_TREBLE_USDC_WETH_MARKET, 1_000_000_000n],
+    ["Treble WETH/USDC", BASE_TREBLE_WETH_USDC_MARKET, parseEther("0.1")],
   ];
 
   for (const [label, spec, amount] of cases) {

@@ -27,7 +27,12 @@ function market(idValue, overrides = {}) {
 
 describe("canonical market log filters", function () {
   it("keeps critical contracts broad and narrows exit-only pools", function () {
-    const spec = market(1);
+    const feeFactory = address(601);
+    const spec = market(1, {
+      vaultSpec: {
+        feeAccrualModel: { vaultFactoryAddress: feeFactory },
+      },
+    });
     const filters = canonicalMarketLogFilters([spec]);
 
     expect(filters[0]).to.deep.equal({
@@ -36,6 +41,7 @@ describe("canonical market log filters", function () {
         spec.vaultSpec.sourcePoolAddress,
         spec.vaultSpec.sourcePluginAddress,
         spec.vaultSpec.sourcePluginBeaconAddress,
+        feeFactory,
       ],
     });
     expect(filters[1]).to.deep.equal({

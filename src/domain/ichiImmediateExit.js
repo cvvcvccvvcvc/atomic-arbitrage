@@ -67,6 +67,9 @@ export function quoteIchiImmediateExit(
   depositAmount,
   depositTokenIndex = snapshot.depositTokenIndex ?? 1,
 ) {
+  if (snapshot.feeAccrualDirty === true) {
+    throw new Error("ICHI Vault LP fee accrual must be refreshed before quoting");
+  }
   if (depositTokenIndex !== 0 && depositTokenIndex !== 1) {
     throw new TypeError("depositTokenIndex must be 0 or 1");
   }

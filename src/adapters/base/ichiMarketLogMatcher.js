@@ -13,6 +13,7 @@ export function createIchiMarketLogMatcher({
   sourcePoolAddress,
   sourcePluginAddress,
   sourcePluginBeaconAddress,
+  feeAccrualFactoryAddress,
   tokenAddresses,
   exitPoolAddresses,
 }) {
@@ -24,6 +25,7 @@ export function createIchiMarketLogMatcher({
       sourcePoolAddress,
       sourcePluginAddress,
       sourcePluginBeaconAddress,
+      feeAccrualFactoryAddress,
       ...exitPoolAddresses,
     ].filter(Boolean),
     "market addresses",

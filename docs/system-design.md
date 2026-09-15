@@ -101,12 +101,26 @@ concentrated-liquidity adapter и общий canonical fee batch; snapshot и ro
 quote проверяются на одном block timestamp. Комиссия будущего блока остаётся
 частью обязательной full-transaction simulation.
 
-Оба Treble WETH/USDC Vault сознательно не входят в batch. Их source имеет
-`communityFee=100`, поэтому часть swap fee накапливается у LP, а текущая ICHI
-replica не обновляет fee growth по каждому source swap. Подключение такого
-рынка без новой модели постепенно создало бы ложную локальную цену. Все принятые
-в batch source pools имеют `communityFee=1000`, сохраняющий уже проверенную
-границу модели.
+Два Trebleswap WETH/USDC Vault используют Algebra Integral source с
+`communityFee=100`: 10% swap fee уходит protocol community, остальное
+накапливается в NFT-позициях. Перед расчётом shares ICHI вызывает
+`_cleanPositions(true)`, собирает эти fees и отдельно удерживает `ammFee` и
+`baseFee`. Поэтому replica моделирует не только principal позиций, но и точный
+результат следующего сбора. Она читает NFT manager checkpoints, общий fee
+growth пула и outer growth трёх уникальных граничных ticks, применяет uint256
+wrap и Q128 rounding Algebra, затем те же два независимых integer fee floor,
+что и Vault. Для текущего factory `ammFee=65%`, `baseFee=15%`, поэтому Vault
+сохраняет около 20% gross LP fee при ненулевом AMM recipient.
+
+После source swap canonical replica обновляет цену и одним Multicall3 читает
+только `globalState`, два total fee growth и три boundary ticks. Quote остаётся
+закрыт, пока этот refresh не завершён. Deposit, withdraw, rebalance, collect или
+изменение factory fee требуют полного snapshot reload, потому что они меняют
+NFT checkpoints. Начальная загрузка объединяет две NFT positions и pool fee
+evidence в один multicall после проверки factory, manager и fee configuration.
+Pending-проекция source swap пока не публикует локальную котировку без
+доступного pending fee-growth state; full-transaction simulation остаётся
+обязательной границей исполнения.
 
 Второй Base batch добавляет USDC→KIBBLE, USDC→wtCOIN, WETH→VIRTUAL,
 WETH→TIBBIR и WETH→cbLTC. Все пять Vault принимают прямой Morpho asset без
@@ -116,7 +130,10 @@ premium, разрешают только ожидаемую сторону де�
 прочитанной из factory; TIBBIR и cbLTC — через две поддерживаемые версии
 Aerodrome Slipstream по `25 bp`. Адрес SwapRouter хранится в descriptor только
 как evidence для exact fork и будущего executor; локальная replica зависит от
-состояния пула, а не от router deployment.
+состояния пула, а не от router deployment. Router обязан принадлежать тому же
+factory, что и pool. Например, WETH/USDC pool `0x4e392f…16dd` создан factory
+`0xf8f2eB…61Ef` и исполняется через router `0x698Cb2…A92F`; старый router
+`0xBE6D8f…18a5` относится к factory `0x5e7BB1…809A` и выбирает другой pool.
 
 Запасной Uniswap wtCOIN `100 bp` исключён. Он мельче и дороже основного выхода,
 а его разреженная ликвидность требует большой bitmap window. Подписка на него

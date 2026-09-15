@@ -8,6 +8,7 @@ const vault = address(1);
 const sourcePool = address(2);
 const plugin = address(3);
 const beacon = address(4);
+const feeFactory = address(9);
 const token0 = address(5);
 const token1 = address(6);
 const exitPool = address(7);
@@ -20,13 +21,14 @@ const matcher = createIchiMarketLogMatcher({
   sourcePoolAddress: sourcePool,
   sourcePluginAddress: plugin,
   sourcePluginBeaconAddress: beacon,
+  feeAccrualFactoryAddress: feeFactory,
   tokenAddresses: [token0, token1],
   exitPoolAddresses: [exitPool],
 });
 
 describe("ICHI market log matcher", function () {
   it("accepts every core market log", function () {
-    for (const core of [vault, sourcePool, plugin, beacon, exitPool]) {
+    for (const core of [vault, sourcePool, plugin, beacon, feeFactory, exitPool]) {
       expect(matcher({ address: core, topics: [] })).to.equal(true);
     }
   });

@@ -57,10 +57,13 @@ function parse(iface, log) {
   }
 }
 
-function decodeVaultLog(log) {
+function decodeVaultLog(log, snapshot) {
   const event = parse(VAULT_EVENTS, log);
   if (!event) return invalidate(log, "unknown ICHI Vault event");
   if (event.name === "Deposit") {
+    if (snapshot.feeAccrual) {
+      return invalidate(log, "ICHI Vault Deposit reset LP fee checkpoints");
+    }
     return {
       kind: "vaultDeposit",
       shares: BigInt(event.args.shares),
@@ -131,7 +134,7 @@ function decodeTokenLog(log, snapshot) {
 export function decodeIchiVaultStateLog(log, snapshot) {
   const address = log.address.toLowerCase();
   if (address === snapshot.vaultAddress.toLowerCase()) {
-    return decodeVaultLog(log);
+    return decodeVaultLog(log, snapshot);
   }
   if (address === snapshot.sourcePoolAddress.toLowerCase()) {
     return decodeSourcePoolLog(log, snapshot.vaultAddress);
@@ -144,6 +147,12 @@ export function decodeIchiVaultStateLog(log, snapshot) {
     address === snapshot.sourcePluginBeaconAddress.toLowerCase()
   ) {
     return invalidate(log, "Hydrex oracle plugin implementation changed");
+  }
+  if (
+    snapshot.feeAccrual?.vaultFactoryAddress &&
+    address === snapshot.feeAccrual.vaultFactoryAddress.toLowerCase()
+  ) {
+    return invalidate(log, "ICHI Vault fee configuration changed");
   }
   if (
     address === snapshot.token0.toLowerCase() ||

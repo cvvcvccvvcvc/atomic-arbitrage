@@ -766,10 +766,11 @@ FACY до одного center word весь test занял около `0.7 s` �
 fork; оба route остаются fail-closed bounded при выходе за загруженную
 ликвидность.
 
-Два временно отложенных варианта были зафиксированы отдельно. Treble WETH/USDC source имеет
-`communityFee=100` и может накапливать неучтённые LP fees, поэтому оба его Vault
-нельзя подключать к текущей replica без fee-growth модели либо дорогого reload
-после каждого source swap. Aerodrome BNKR→WETH `~26 bp` сначала дал расхождение
+Два временно отложенных варианта были зафиксированы отдельно. На этом этапе
+Treble WETH/USDC source с `communityFee=100` нельзя было подключать без
+fee-growth модели либо дорогого reload после каждого source swap; точное
+расширение позднее реализовано и проверено в E4u. Aerodrome BNKR→WETH `~26 bp`
+сначала дал расхождение
 между локальным quote и router output, поэтому BNKR временно использовал
 статический Uniswap `100 bp`. Причина и последующее подключение дешёвого
 маршрута описаны в E4s.
@@ -1021,6 +1022,47 @@ cbBTC→KIBBLE. Две точечные reload WETH/USDC соответство�
 Hydrex `ExcessTokens`, обе ориентации восстановились и продолжили наблюдения.
 Предыдущий Base33 run `b28daae` штатно остановлен с `SIGTERM` и exit `0` после
 1,353 блоков; его dataset сохранён. Heartbeat monitoring переведён на Base34.
+
+## E4u: Trebleswap LP fee accrual и Base36
+
+Следующий batch добавляет обе стороны Trebleswap WETH/USDC: USDC→WETH Vault
+`0xa0cabee4…d4fb4` и WETH→USDC Vault `0x669505c9…d244`. Их общий Algebra Integral
+source `0x82E4c6Da…961A` имеет `communityFee=100`, поэтому прежняя модель
+principal + stored `tokensOwed` была недостаточна: 90% source swap fee
+продолжает накапливаться между Vault actions и влияет на цену следующего
+deposit/withdraw цикла.
+
+Новая fee-accrual граница проверяет Vault factory `0xbA096706…c187E`, NFT
+manager `0x457225b7…976e`, нулевой farming contract, оба NFT id, tokens, deployer,
+ranges, liquidity и stored owed fees. Она воспроизводит Algebra
+`getInnerFeeGrowth` с uint256 wrap, Q128 floors и ICHI distribution с
+`ammFee=65%`, `baseFee=15%`. После каждого canonical source swap достаточно
+одного Multicall3 из шести чтений: pool state, два total fee growth и три
+уникальных boundary ticks. Любая котировка до refresh запрещена; Vault action
+или factory fee event запускает полный reload.
+
+Unit boundary дала `34` passing tests. На fixed Base блоках `51,130,465 →
+51,130,466` инкрементальная модель после реального source Swap полностью
+совпала со свежей загрузкой, включая totals, free balances, NFT fee accrual и
+oracle ticks. Реальные `deposit → withdraw → exit` обеих ориентаций совпали с
+локальной моделью и router outputs; Pancake output совпал до base unit.
+Полный planner/shadow/contract/fork suite завершился с `232` passing tests.
+
+Эта проверка выявила существующую ошибку evidence у общего Aerodrome
+WETH/USDC exit. Pool `0x4e392f…16dd` принадлежит новому factory
+`0xf8f2eB…61Ef`, а generic fork использовал router старого factory и фактически
+исполнял через `0xdbc699…30f1`. Descriptor теперь фиксирует официальный router
+нового deployment `0x698Cb2…A92F`; после исправления локальный output снова
+совпадает до base unit.
+
+150-секундный локальный smoke обработал 75 блоков × 2 рынка: 150 observations,
+два реальных source Swap, `0` gaps/errors/reloads/route failures и `0/61`
+failed HTTP attempts. Source-fee refresh добавил только два HTTP multicall за
+весь прогон; всего было 56 `eth_call`, включая 36 общих dynamic-exit-fee batch.
+WETH→USDC был gross-positive в 2 из 75 блоков, максимум
+`0.00005306679431345 WETH` до gas; USDC→WETH на этом окне положительных
+состояний не дал. Следующая граница — полный suite и общий Base36 server smoke
+перед заменой Base34 long run.
 
 ## E5: безопасность
 

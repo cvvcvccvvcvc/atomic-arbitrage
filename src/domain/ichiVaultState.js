@@ -180,6 +180,16 @@ function applyTokenTransfer(state, event) {
     }
     state[field] -= event.value;
   }
+  if (state.feeAccrual) {
+    const rawField = field === "free0" ? "rawFree0" : "rawFree1";
+    if (toVault) state.feeAccrual[rawField] += event.value;
+    else {
+      if (state.feeAccrual[rawField] < event.value) {
+        throw new InvalidIchiVaultSnapshot(`${rawField} became negative`);
+      }
+      state.feeAccrual[rawField] -= event.value;
+    }
+  }
 }
 
 function pruneOracleHistory(state) {
@@ -200,6 +210,16 @@ function freezeSnapshot(state) {
     ...state,
     basePosition: Object.freeze({ ...state.basePosition }),
     limitPosition: Object.freeze({ ...state.limitPosition }),
+    feeAccrual: state.feeAccrual
+      ? Object.freeze({
+          ...state.feeAccrual,
+          positions: Object.freeze(
+            state.feeAccrual.positions.map((position) =>
+              Object.freeze({ ...position }),
+            ),
+          ),
+        })
+      : null,
     oracleTimepoints: Object.freeze(
       state.oracleTimepoints.map((point) => Object.freeze({ ...point })),
     ),
@@ -229,6 +249,15 @@ export function applyIchiVaultBlock(snapshot, block) {
     ...snapshot,
     basePosition: { ...snapshot.basePosition },
     limitPosition: { ...snapshot.limitPosition },
+    feeAccrual: snapshot.feeAccrual
+      ? {
+          ...snapshot.feeAccrual,
+          positions: snapshot.feeAccrual.positions.map((position) => ({
+            ...position,
+          })),
+        }
+      : null,
+    feeAccrualDirty: Boolean(snapshot.feeAccrualDirty),
     oracleTimepoints: snapshot.oracleTimepoints.map((point) => ({ ...point })),
   };
   for (const event of block.events) {
@@ -250,6 +279,14 @@ export function applyIchiVaultBlock(snapshot, block) {
       requireTick("source swap tick", event.tick);
       state.sqrtPriceX96 = event.sqrtPriceX96;
       state.spotTick = event.tick;
+      if (state.sourceCommunityFee !== 1_000) {
+        if (!state.feeAccrual) {
+          throw new InvalidIchiVaultSnapshot(
+            "source swap requires a Vault LP fee-accrual model",
+          );
+        }
+        state.feeAccrualDirty = true;
+      }
     } else if (event.kind === "tokenTransfer") {
       applyTokenTransfer(state, event);
     } else if (event.kind === "vaultDeposit") {
