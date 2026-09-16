@@ -25,6 +25,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
 | E7 | Переносится ли локальная модель на BSC без постоянного RPC polling? | Fixed-state и короткий live smoke пройдены; длительный PnL gate открыт | `../research/docs/experiments/bsc-wbnb-btcb-atomic-routing.md` |
+| E8 | Можно ли подключить Sonic portfolio одним review batch без запуска shadow? | 24 направления каталогизированы; fixed-block source/exit evidence пройдено, два Gyro primary ждут adapter | `../../research/docs/experiments/atomic-vault-search/sonic-20260916.md` |
 
 ## E1: исходный Hydrex как выход
 
@@ -1301,6 +1302,30 @@ Hydrex pool часто публикует `Fee(uint16)` вместе со `Swap`
 совпали 18 полей Vault/source state, позиции, totals, spot и оба TWAP.
 `Fee` теперь игнорируется только в source Vault replica; `CommunityFee`,
 plugin/config, flash/excess и события позиции по-прежнему вызывают reload.
+
+## E8: Sonic review batch без shadow
+
+Sonic batch фиксирует `24` направления с TVL от `$1k`, найденным независимым
+выходом и flash principal. Каталог содержит конкретные Vault/source identities,
+маршруты, code hashes и порядок lenders Silo → Balancer → Aave. Он экспортируется
+отдельно от `CANONICAL_SHADOW_MARKETS`; WSS и server deployment в этот этап не
+входят.
+
+Единый fixed-block suite на Sonic block `79,286,023` через
+`SONIC_CHAINSTACK_RPC` загрузил все `24` Vault, проверил `13` независимо
+моделируемых non-Balancer exits и Beets USDC/stS weighted pool. Локальный
+weighted quote совпал с Balancer V2 `queryBatchSwap` в обе стороны. Отдельная
+проверка обнаружила, что Beets WBTC/WETH и wS/stS являются Gyro ECLP, хотя
+первичный каталог называл их 50/50 weighted. Их code hash, pool id, Vault, fee,
+token order, balances и ECLP interface подтверждены; weighted approximation для
+них запрещена.
+
+После уточнения `22/24` primary направлений имеют поддержанную fixed-state
+модель. `WETH→WBTC` и `WBTC→WETH` остаются `exit-adapter-required` до точной
+Gyro ECLP модели. Для `stS↔wS` Gyro является только альтернативой уже
+поддержанному Shadow CL выходу. Постоянный Sonic shadow и использование
+`SONIC_CHAINSTACK_WSS` требуют отдельного решения после ECLP adapter и общего
+full-transaction fork; один положительный snapshot не является production gate.
 
 ## Артефакты research
 

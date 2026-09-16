@@ -73,16 +73,22 @@ export function canonicalMarketLogFilters(specs) {
     .filter(({ model }) => model === "concentrated-liquidity")
     .map(({ address }) => address);
   const constantProduct = exitOnly
-    .filter(({ model }) => model === "volatile-constant-product")
+    .filter(
+      ({ model }) =>
+        model === "volatile-constant-product" || model === "solidly-stable",
+    )
     .map(({ address }) => address);
   const constantProductTransferFeeTokens = exitOnly
     .filter(({ model, inputTransferFeeTokenAddress }) =>
-      model === "volatile-constant-product" && inputTransferFeeTokenAddress,
+      (model === "volatile-constant-product" || model === "solidly-stable") &&
+      inputTransferFeeTokenAddress,
     )
     .map(({ inputTransferFeeTokenAddress }) => inputTransferFeeTokenAddress);
   const unsupported = exitOnly.find(
     ({ model }) =>
-      model !== "concentrated-liquidity" && model !== "volatile-constant-product",
+      model !== "concentrated-liquidity" &&
+      model !== "volatile-constant-product" &&
+      model !== "solidly-stable",
   );
   if (unsupported) throw new Error(`unsupported exit-pool model ${unsupported.model}`);
   return [

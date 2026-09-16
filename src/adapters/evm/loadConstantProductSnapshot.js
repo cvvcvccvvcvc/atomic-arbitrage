@@ -25,7 +25,7 @@ const request = (target, iface, functionName) => ({
   functionName,
 });
 
-/** Loads one coherent volatile constant-product pool snapshot. */
+/** Loads one coherent volatile or Solidly-stable pool snapshot. */
 export async function loadConstantProductSnapshot({
   provider,
   poolAddress,
@@ -158,8 +158,10 @@ export async function loadConstantProductSnapshot({
   const token1 = getAddress(reads[1][0]);
   let cursor = 3;
   const stable = poolStyle === "solidly" ? Boolean(reads[cursor++][0]) : false;
-  if (stable !== expectedStable || stable) {
-    throw new Error(`constant-product pool must be volatile (stable=false), received ${stable}`);
+  if (stable !== expectedStable) {
+    throw new Error(
+      `constant-product pool stable flag mismatch: expected ${expectedStable}, received ${stable}`,
+    );
   }
   if (factoryRequest.length > 0) {
     const factory = getAddress(reads[cursor++][0]);
@@ -205,7 +207,7 @@ export async function loadConstantProductSnapshot({
   }
 
   return {
-    model: "volatile-constant-product",
+    model: stable ? "solidly-stable" : "volatile-constant-product",
     protocol,
     chainId: Number(network.chainId),
     poolAddress: pool,

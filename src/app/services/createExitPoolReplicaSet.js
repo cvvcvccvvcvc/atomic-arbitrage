@@ -4,6 +4,7 @@ import { MixedExitPoolReplicaSet } from "./mixedExitPoolReplicaSet.js";
 
 const CONCENTRATED_LIQUIDITY = "concentrated-liquidity";
 const CONSTANT_PRODUCT = "volatile-constant-product";
+const SOLIDLY_STABLE = "solidly-stable";
 
 /** Selects the reviewed local state model declared by one market's exit pools. */
 export function createExitPoolReplicaSet({
@@ -35,7 +36,7 @@ export function createExitPoolReplicaSet({
           : {}),
       });
     }
-    if (model === CONSTANT_PRODUCT) {
+    if (model === CONSTANT_PRODUCT || model === SOLIDLY_STABLE) {
       return new ConstantProductReplicaSet({
         provider,
         pools: modelPools,

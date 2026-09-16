@@ -9,7 +9,7 @@ import {
 
 export function loadAlgebraFeeAccrual(options) {
   const type = options.feeAccrualModel?.type;
-  if (type === "algebra-integral-nft") {
+  if (type === "algebra-integral-nft" || type === "algebra-integral-nft-v1") {
     return loadAlgebraNftFeeAccrual(options);
   }
   if (type === "algebra-integral-address") {
@@ -20,7 +20,7 @@ export function loadAlgebraFeeAccrual(options) {
 
 export function refreshAlgebraFeeAccrual(options) {
   const type = options.snapshot?.feeAccrual?.type;
-  if (type === "algebra-integral-nft") {
+  if (type === "algebra-integral-nft" || type === "algebra-integral-nft-v1") {
     return refreshAlgebraNftFeeAccrual(options);
   }
   if (type === "algebra-integral-address") {

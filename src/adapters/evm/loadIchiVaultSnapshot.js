@@ -72,14 +72,26 @@ function requireAddress(name, actual, expected) {
 
 function positionWithOwed({ position, tickLower, tickUpper, sqrtPriceX96 }) {
   const liquidity = BigInt(position.liquidity);
+  const amount0 = BigInt(position.amount0);
+  const amount1 = BigInt(position.amount1);
+  if (liquidity === 0n && tickLower === tickUpper) {
+    if (amount0 !== 0n || amount1 !== 0n) {
+      throw new Error("empty Vault position has non-zero amounts");
+    }
+    return Object.freeze({
+      tickLower,
+      tickUpper,
+      liquidity,
+      tokensOwed0: 0n,
+      tokensOwed1: 0n,
+    });
+  }
   const principal = amountsForConcentratedLiquidity(
     sqrtPriceX96,
     sqrtRatioAtTick(tickLower),
     sqrtRatioAtTick(tickUpper),
     liquidity,
   );
-  const amount0 = BigInt(position.amount0);
-  const amount1 = BigInt(position.amount1);
   if (amount0 < principal.amount0 || amount1 < principal.amount1) {
     throw new Error("Vault position amount is smaller than its LP principal");
   }

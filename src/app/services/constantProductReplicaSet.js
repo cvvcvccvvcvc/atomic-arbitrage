@@ -2,6 +2,7 @@ import { decodeConstantProductLog } from "../../adapters/evm/constantProductLogD
 import { loadConstantProductSnapshot } from "../../adapters/evm/loadConstantProductSnapshot.js";
 import { readConstantProductBlockUpdate } from "../../adapters/evm/readConstantProductBlockUpdate.js";
 import { quoteConstantProductExactInput } from "../../domain/constantProduct.js";
+import { quoteSolidlyStableExactInput } from "../../domain/solidlyStable.js";
 import { applyConstantProductBlock } from "../../domain/constantProductState.js";
 
 function requireBlock(block, label) {
@@ -28,8 +29,13 @@ function normalizePoolSpecs(pools) {
     ) {
       throw new TypeError(`pool ${pool.id} must define poolAddress and protocol`);
     }
-    if (pool.model !== "volatile-constant-product") {
-      throw new Error(`pool ${pool.id} must use model volatile-constant-product`);
+    if (
+      pool.model !== "volatile-constant-product" &&
+      pool.model !== "solidly-stable"
+    ) {
+      throw new Error(
+        `pool ${pool.id} must use a constant-product or Solidly-stable model`,
+      );
     }
     if (ids.has(pool.id)) throw new Error(`duplicate pool id ${pool.id}`);
     ids.add(pool.id);
@@ -88,7 +94,13 @@ function feeForPool(feePipsByPool, poolId, fallback) {
   return value ?? fallback;
 }
 
-/** Keeps volatile constant-product pool replicas at one canonical block. */
+function quotePool(snapshot, tokenIn, amountIn) {
+  return snapshot.model === "solidly-stable"
+    ? quoteSolidlyStableExactInput(snapshot, tokenIn, amountIn)
+    : quoteConstantProductExactInput(snapshot, tokenIn, amountIn);
+}
+
+/** Keeps volatile constant-product and Solidly-stable replicas at one block. */
 export class ConstantProductReplicaSet {
   #provider;
   #poolSpecs;
@@ -108,7 +120,7 @@ export class ConstantProductReplicaSet {
     loadSnapshot = loadConstantProductSnapshot,
     readBlockUpdate = readConstantProductBlockUpdate,
     applyBlock = applyConstantProductBlock,
-    quote = quoteConstantProductExactInput,
+    quote = quotePool,
   }) {
     if (!provider || typeof provider.getBlock !== "function") {
       throw new TypeError("provider must implement getBlock");

@@ -54,7 +54,9 @@ function requireAddress(label, actual, expected) {
 }
 
 function poolInterface(poolStyle) {
-  if (poolStyle === "pancake-v3") return STANDARD_POOL_INTERFACE;
+  if (poolStyle === "pancake-v3" || poolStyle === "equalizer-v3") {
+    return STANDARD_POOL_INTERFACE;
+  }
   if (poolStyle === "aerodrome-slipstream") return VELODROME_POOL_INTERFACE;
   throw new TypeError(`unsupported standard V3 pool style ${poolStyle}`);
 }

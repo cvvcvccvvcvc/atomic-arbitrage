@@ -4,6 +4,7 @@ import { Interface } from "ethers";
 import { decodeConstantProductLog } from "../src/adapters/evm/constantProductLogDecoder.js";
 import { constantProductFeeReader } from "../src/adapters/evm/constantProductFeeReader.js";
 import { quoteConstantProductExactInput } from "../src/domain/constantProduct.js";
+import { quoteSolidlyStableExactInput } from "../src/domain/solidlyStable.js";
 import { applyConstantProductBlock } from "../src/domain/constantProductState.js";
 
 const TOKEN0 = "0x0000000000000000000000000000000000000001";
@@ -86,6 +87,27 @@ describe("constant-product local state", function () {
     });
     expect(reverse.amountOut).to.equal(
       (net * state.reserve0) / (state.reserve1 + net),
+    );
+  });
+
+  it("matches the reviewed Sonic Solidly stable pool in both directions", function () {
+    const state = {
+      ...snapshot(),
+      model: "solidly-stable",
+      poolAddress: "0xcfe67b6c7b65c8d038e666b3241a161888b7f2b0",
+      token0: { address: TOKEN0, decimals: 18 },
+      token1: { address: TOKEN1, decimals: 18 },
+      reserve0: 200_241_906_098_500_528_514_939n,
+      reserve1: 212_304_261_917_506_402_405_728n,
+      stable: true,
+      feePips: 100,
+    };
+
+    expect(quoteSolidlyStableExactInput(state, TOKEN0, 10n ** 18n).amountOut).to.equal(
+      999_949_976_765_490_212n,
+    );
+    expect(quoteSolidlyStableExactInput(state, TOKEN1, 10n ** 18n).amountOut).to.equal(
+      999_850_000_871_291_460n,
     );
   });
 

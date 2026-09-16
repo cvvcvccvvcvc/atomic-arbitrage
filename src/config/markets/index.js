@@ -62,6 +62,12 @@ import { BASE_WETH_AIXBT_MARKET } from "./baseWethAixbt.js";
 import { BASE_WETH_USDC_QUICKSWAP_MARKET } from "./baseWethUsdcQuickswap.js";
 import { BASE_WETH_DEGEN_MARKET } from "./baseWethDegen.js";
 import { BASE_USDC_WTCOIN_AERODROME_V2_MARKET } from "./baseUsdcWtcoinAerodromeV2.js";
+export {
+  SONIC_CHAIN_ID,
+  SONIC_REVIEW_MARKETS,
+  SONIC_REVIEW_MARKETS_BY_ID,
+  SONIC_TOKENS,
+} from "./sonicReviewMarkets.js";
 
 export const CANONICAL_SHADOW_MARKETS = Object.freeze(
   Object.fromEntries(

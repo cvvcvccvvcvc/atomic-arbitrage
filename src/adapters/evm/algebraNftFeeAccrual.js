@@ -22,6 +22,12 @@ const FACTORY_INTERFACE = new Interface([
 const NFT_MANAGER_INTERFACE = new Interface([
   "function positions(uint256 tokenId) view returns (uint88 nonce, address operator, address token0, address token1, address deployer, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 feeGrowthInside0LastX128, uint256 feeGrowthInside1LastX128, uint128 tokensOwed0, uint128 tokensOwed1)",
 ]);
+const NFT_MANAGER_V1_INTERFACE = new Interface([
+  "function positions(uint256 tokenId) view returns (uint96 nonce, address operator, address token0, address token1, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 feeGrowthInside0LastX128, uint256 feeGrowthInside1LastX128, uint128 tokensOwed0, uint128 tokensOwed1)",
+]);
+const NFT_OWNER_INTERFACE = new Interface([
+  "function ownerOf(uint256 tokenId) view returns (address)",
+]);
 const POOL_INTERFACE = new Interface([
   "function globalState() view returns (uint160 price, int24 tick, uint16 lastFee, uint8 pluginConfig, uint16 communityFee, bool unlocked)",
   "function totalFeeGrowth0Token() view returns (uint256)",
@@ -40,18 +46,32 @@ function requireAddress(name, actual, expected) {
 }
 
 function normalizedModel(model) {
-  if (!model || model.type !== "algebra-integral-nft") {
-    throw new TypeError("feeAccrualModel.type must be algebra-integral-nft");
+  if (
+    !model ||
+    (model.type !== "algebra-integral-nft" &&
+      model.type !== "algebra-integral-nft-v1")
+  ) {
+    throw new TypeError(
+      "feeAccrualModel.type must be algebra-integral-nft or algebra-integral-nft-v1",
+    );
   }
   return Object.freeze({
     type: model.type,
     vaultFactoryAddress: getAddress(model.vaultFactoryAddress),
     nftManagerAddress: getAddress(model.nftManagerAddress),
     poolDeployerAddress: getAddress(model.poolDeployerAddress ?? ZeroAddress),
+    hasPositionDeployer: model.type === "algebra-integral-nft",
+    hasFarmingContract: model.type === "algebra-integral-nft",
   });
 }
 
 function positionPrincipal(position, sqrtPriceX96) {
+  if (
+    position.liquidity === 0n &&
+    position.tickLower === position.tickUpper
+  ) {
+    return Object.freeze({ amount0: 0n, amount1: 0n });
+  }
   return amountsForConcentratedLiquidity(
     sqrtPriceX96,
     sqrtRatioAtTick(position.tickLower),
@@ -173,11 +193,14 @@ function decodePoolFeeEvidence(reads, ticks) {
 function managerPosition(id, raw, expected, model, token0, token1) {
   requireAddress(`NFT ${id} token0`, raw.token0, token0);
   requireAddress(`NFT ${id} token1`, raw.token1, token1);
-  requireAddress(`NFT ${id} deployer`, raw.deployer, model.poolDeployerAddress);
+  if (model.hasPositionDeployer) {
+    requireAddress(`NFT ${id} deployer`, raw.deployer, model.poolDeployerAddress);
+  }
   if (
     Number(raw.tickLower) !== expected.tickLower ||
     Number(raw.tickUpper) !== expected.tickUpper ||
-    BigInt(raw.liquidity) !== expected.liquidity
+    (model.hasPositionDeployer &&
+      BigInt(raw.liquidity) !== expected.liquidity)
   ) {
     throw new Error(`NFT ${id} position does not match the ICHI Vault position`);
   }
@@ -191,7 +214,7 @@ function managerPosition(id, raw, expected, model, token0, token1) {
     id: id.toString(),
     tickLower: expected.tickLower,
     tickUpper: expected.tickUpper,
-    liquidity: expected.liquidity,
+    liquidity: BigInt(raw.liquidity),
     feeGrowthInside0LastX128: BigInt(raw.feeGrowthInside0LastX128),
     feeGrowthInside1LastX128: BigInt(raw.feeGrowthInside1LastX128),
     tokensOwed0: BigInt(raw.tokensOwed0),
@@ -208,75 +231,98 @@ export async function loadAlgebraNftFeeAccrual({
   multicallAddress = MULTICALL3_ADDRESS,
 }) {
   const model = normalizedModel(feeAccrualModel);
+  const setupRequests = [
+    request(snapshot.vaultAddress, VAULT_INTERFACE, "ichiVaultFactory"),
+    request(snapshot.vaultAddress, VAULT_INTERFACE, "basePositionId"),
+    request(snapshot.vaultAddress, VAULT_INTERFACE, "limitPositionId"),
+    request(snapshot.vaultAddress, VAULT_INTERFACE, "ammFeeRecipient"),
+    ...(model.hasFarmingContract
+      ? [request(snapshot.vaultAddress, VAULT_INTERFACE, "farmingContract")]
+      : []),
+    request(model.vaultFactoryAddress, FACTORY_INTERFACE, "nftManager"),
+    request(model.vaultFactoryAddress, FACTORY_INTERFACE, "ammFee"),
+    request(model.vaultFactoryAddress, FACTORY_INTERFACE, "baseFee"),
+  ];
   const setup = await readMulticall3({
     provider,
     blockTag,
     from: quoteOrigin,
     multicallAddress,
-    requests: [
-      request(snapshot.vaultAddress, VAULT_INTERFACE, "ichiVaultFactory"),
-      request(snapshot.vaultAddress, VAULT_INTERFACE, "basePositionId"),
-      request(snapshot.vaultAddress, VAULT_INTERFACE, "limitPositionId"),
-      request(snapshot.vaultAddress, VAULT_INTERFACE, "ammFeeRecipient"),
-      request(snapshot.vaultAddress, VAULT_INTERFACE, "farmingContract"),
-      request(model.vaultFactoryAddress, FACTORY_INTERFACE, "nftManager"),
-      request(model.vaultFactoryAddress, FACTORY_INTERFACE, "ammFee"),
-      request(model.vaultFactoryAddress, FACTORY_INTERFACE, "baseFee"),
-    ],
+    requests: setupRequests,
   });
+  const factoryOffset = model.hasFarmingContract ? 5 : 4;
   requireAddress("ICHI Vault factory", setup[0][0], model.vaultFactoryAddress);
-  requireAddress("ICHI NFT manager", setup[5][0], model.nftManagerAddress);
-  requireAddress("ICHI farming contract", setup[4][0], ZeroAddress);
-  const ids = [BigInt(setup[1][0]), BigInt(setup[2][0])];
-  if (ids.some((id) => id === 0n)) {
-    throw new Error("Algebra NFT fee model requires both ICHI positions");
+  requireAddress(
+    "ICHI NFT manager",
+    setup[factoryOffset][0],
+    model.nftManagerAddress,
+  );
+  if (model.hasFarmingContract) {
+    requireAddress("ICHI farming contract", setup[4][0], ZeroAddress);
   }
   const expectedPositions = [snapshot.basePosition, snapshot.limitPosition];
-  const ticks = uniquePositionTicks(expectedPositions);
+  const entries = [BigInt(setup[1][0]), BigInt(setup[2][0])]
+    .map((id, index) => ({ id, expected: expectedPositions[index] }))
+    .filter(({ id }) => id !== 0n);
+  if (model.type === "algebra-integral-nft" && entries.length !== 2) {
+    throw new Error("Algebra NFT fee model requires both ICHI positions");
+  }
+  if (entries.length === 0) {
+    throw new Error("Algebra NFT fee model requires at least one ICHI position");
+  }
+  const ticks = uniquePositionTicks(entries.map(({ expected }) => expected));
   const positionAndPoolReads = await readMulticall3({
     provider,
     blockTag,
     from: quoteOrigin,
     multicallAddress,
     requests: [
-      ...ids.map((id) =>
-        request(model.nftManagerAddress, NFT_MANAGER_INTERFACE, "positions", [
-          id,
-        ]),
+      ...entries.map(({ id }) =>
+        request(
+          model.nftManagerAddress,
+          model.hasPositionDeployer
+            ? NFT_MANAGER_INTERFACE
+            : NFT_MANAGER_V1_INTERFACE,
+          "positions",
+          [id],
+        ),
+      ),
+      ...entries.map(({ id }) =>
+        request(model.nftManagerAddress, NFT_OWNER_INTERFACE, "ownerOf", [id]),
       ),
       ...poolFeeEvidenceRequests(snapshot.sourcePoolAddress, ticks),
     ],
   });
-  const rawPositions = positionAndPoolReads.slice(0, ids.length);
-  const positions = [
+  const rawPositions = positionAndPoolReads.slice(0, entries.length);
+  const owners = positionAndPoolReads.slice(entries.length, entries.length * 2);
+  owners.forEach((owner, index) =>
+    requireAddress(
+      `NFT ${entries[index].id} owner`,
+      owner[0],
+      snapshot.vaultAddress,
+    ),
+  );
+  const positions = entries.map(({ id, expected }, index) =>
     managerPosition(
-      ids[0],
-      rawPositions[0],
-      snapshot.basePosition,
+      id,
+      rawPositions[index],
+      expected,
       model,
       snapshot.token0,
       snapshot.token1,
     ),
-    managerPosition(
-      ids[1],
-      rawPositions[1],
-      snapshot.limitPosition,
-      model,
-      snapshot.token0,
-      snapshot.token1,
-    ),
-  ];
+  );
   const feeAccrual = Object.freeze({
     ...model,
     rawFree0: snapshot.free0,
     rawFree1: snapshot.free1,
-    ammFee: BigInt(setup[6][0]),
-    baseFee: BigInt(setup[7][0]),
+    ammFee: BigInt(setup[factoryOffset + 1][0]),
+    baseFee: BigInt(setup[factoryOffset + 2][0]),
     hasAmmFeeRecipient: getAddress(setup[3][0]) !== ZeroAddress,
     positions: Object.freeze(positions),
   });
   const evidence = decodePoolFeeEvidence(
-    positionAndPoolReads.slice(ids.length),
+    positionAndPoolReads.slice(entries.length * 2),
     ticks,
   );
   return applyEvidence(snapshot, feeAccrual, evidence);
@@ -289,7 +335,10 @@ export async function refreshAlgebraNftFeeAccrual({
   quoteOrigin = null,
   multicallAddress = MULTICALL3_ADDRESS,
 }) {
-  if (snapshot.feeAccrual?.type !== "algebra-integral-nft") {
+  if (
+    snapshot.feeAccrual?.type !== "algebra-integral-nft" &&
+    snapshot.feeAccrual?.type !== "algebra-integral-nft-v1"
+  ) {
     throw new Error("snapshot has no Algebra NFT fee-accrual model");
   }
   const evidence = await loadAlgebraPoolFeeEvidence({

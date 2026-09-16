@@ -81,7 +81,8 @@ export function localIchiExitFingerprint(marketView, poolId) {
   const base = positionAmounts(vault.basePosition, vault.sqrtPriceX96);
   const limit = positionAmounts(vault.limitPosition, vault.sqrtPriceX96);
   const poolState = (exitPool) =>
-    exitPool.model === "volatile-constant-product"
+    exitPool.model === "volatile-constant-product" ||
+    exitPool.model === "solidly-stable"
       ? {
           model: exitPool.model,
           reserve0: exitPool.reserve0,
@@ -125,7 +126,8 @@ export function localIchiExitFingerprint(marketView, poolId) {
       exitFeePips: exitPool.feePips,
       exitTransferFeePips: exitPool.inputTransferFeePips ?? 0,
       exitModel: state.model,
-      ...(state.model === "volatile-constant-product"
+      ...(state.model === "volatile-constant-product" ||
+      state.model === "solidly-stable"
         ? {
             exitReserve0: state.reserve0,
             exitReserve1: state.reserve1,

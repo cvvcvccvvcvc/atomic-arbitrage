@@ -66,7 +66,8 @@ export async function loadConcentratedLiquiditySnapshot({
   const resolvedTag = block.number;
   const checkedPoolAddress = getAddress(poolAddress);
   const checkedOrigin = quoteOrigin ? getAddress(quoteOrigin) : null;
-  const algebraStyle = protocol === "hydrex-algebra";
+  const algebraStyle =
+    protocol === "hydrex-algebra" || protocol === "algebra-integral";
   const poolInterface = algebraStyle
     ? algebraPoolInterface
     : standardPoolInterface;
@@ -78,7 +79,7 @@ export async function loadConcentratedLiquiditySnapshot({
       : String(expectedPoolCodeHash).toLowerCase();
   if (algebraStyle && !isHexString(normalizedCodeHash ?? "", 32)) {
     throw new TypeError(
-      "hydrex-algebra pools require expectedPoolCodeHash as a 32-byte hash",
+      "Algebra pools require expectedPoolCodeHash as a 32-byte hash",
     );
   }
   const poolRequest = (functionName, args = []) => ({

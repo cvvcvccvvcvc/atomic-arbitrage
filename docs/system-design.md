@@ -573,6 +573,22 @@ planner вычитает округлённый вверх proportional funding 
 размера и отдельный консервативный gas cost. Изменение on-chain premium против
 market descriptor останавливает shadow вместо молчаливого изменения экономики.
 
+На Sonic funding выбирается чистой exact-amount функцией из allowlist конкретного
+asset: Silo с нулевым premium, затем Balancer с `3 bps`, затем Aave с `5 bps`.
+Выбор учитывает фактическую capacity и округляет fee вверх; descriptor не может
+подменить deposit asset другим токеном. Первый review batch содержит `24`
+направления примерно на `$187.68k` структурного TVL. Он намеренно изолирован от
+canonical shadow: HTTP `SONIC_CHAINSTACK_RPC` используется только для общего
+fixed-block доказательства, а WSS не подключается до отдельного решения о
+постоянном Sonic portfolio.
+
+DEX family является частью типа exit, а не названием интерфейса Vault. На Sonic
+один Beets pool USDC/stS действительно использует Balancer V2 weighted math и
+локально совпадает с `queryBatchSwap` с контрактными округлениями. Beets
+WBTC/WETH и wS/stS являются Gyro ECLP. Они не котируются weighted-формулой:
+identity, fee и balances проверены, но до ECLP adapter соответствующие primary
+маршруты остаются `exit-adapter-required`.
+
 Нулевой или слишком малый `deposit0Max/deposit1Max` не является повреждением
 реплики: Vault может штатно запретить новые deposits. Такой рынок получает
 `vault-deposit-limit-below-minimum`, пока остальные рынки продолжают тот же
