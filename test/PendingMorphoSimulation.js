@@ -81,6 +81,19 @@ function executedLog(surplus) {
 }
 
 describe("pending Morpho simulation", function () {
+  it("keeps transient deployment gas independent from the bounded execution gas", async function () {
+    const built = await buildTransientMorphoSimulation({
+      executorArtifact: artifact,
+      amountInUSDC: amount,
+      deadline,
+      gasLimit: 1_200_000n,
+      deploymentGasLimit: 12_000_000n,
+    });
+    const calls = built.payload.blockStateCalls[0].calls;
+    expect(BigInt(calls.at(-2).gas)).to.equal(12_000_000n);
+    expect(BigInt(calls.at(-1).gas)).to.equal(1_200_000n);
+  });
+
   it("builds a transient deployment and validates a successful exact result", async function () {
     let request;
     let clock = 10;

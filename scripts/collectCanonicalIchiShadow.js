@@ -64,14 +64,6 @@ function positiveBigInt(name, raw, fallback) {
   return value;
 }
 
-function nonNegativeInteger(name, raw, fallback) {
-  const value = raw === undefined ? fallback : Number(raw);
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new TypeError(`${name} must be a non-negative integer`);
-  }
-  return value;
-}
-
 function nonNegativeBigInt(name, raw, fallback) {
   const value = raw === undefined ? fallback : BigInt(raw);
   if (typeof value !== "bigint" || value < 0n) {
@@ -471,16 +463,6 @@ if (exactAuditProfile !== undefined) {
           "SHADOW_EXACT_PRICE_MULTIPLIER_BPS",
           process.env.SHADOW_EXACT_PRICE_MULTIPLIER_BPS,
           10_100n,
-        ),
-        minimumBlockAgeMs: nonNegativeInteger(
-          "SHADOW_EXACT_MINIMUM_BLOCK_AGE_MS",
-          process.env.SHADOW_EXACT_MINIMUM_BLOCK_AGE_MS,
-          5_000,
-        ),
-        readinessRetryMs: nonNegativeInteger(
-          "SHADOW_EXACT_READINESS_RETRY_MS",
-          process.env.SHADOW_EXACT_READINESS_RETRY_MS,
-          1_000,
         ),
       });
 }

@@ -25,11 +25,10 @@ operator fee. Native cost оценивается по pinned Pancake spot с 1% 
 base unit как on-chain minimum profit. Официальный Base Flashblocks HTTP
 используется отдельно от оплаченного canonical RPC.
 
-Chainstack WSS опережает готовность pinned state официального Base backend.
-Canonical audit поэтому ждёт возраст block 5 секунд и допускает только один
-retry transient-deploy ошибки через 1 секунду. Обычный executor revert и другие
-provider errors не повторяются. Эта задержка относится только к historical
-shadow evidence; live pending path обязан симулировать свежий submit state.
+В transient bundle constructor и execute call имеют разные gas limits.
+Constructor сохраняет `12m`, потому что это simulation-only подготовка; execute
+получает измеренный limit с 20% reserve. Deployment gas не включается в gas cost
+сделки и не может быть ограничен execution estimate.
 
 ## Последствия
 

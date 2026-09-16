@@ -1587,13 +1587,12 @@ exact endpoint получил `0` вызовов. Это подтверждае�
 корректный запуск профиля; положительное gas-inclusive evidence требует более
 длинного ограниченного прогона.
 
-Первый Selectel запуск обнаружил межпровайдерную гонку: Chainstack WSS уже
-публиковал canonical block, когда официальный Base `eth_simulateV1` ещё не видел
-Morpho code в pinned state, и transient constructor отклонялся. Тот же block
-позже успешно симулировался из того же контейнера. Официальный Base WSS не стал
-заменой, потому что закрывал стандартную filtered-log подписку. Исправление
-оставляет Chainstack transport, ждёт возраст block 5 секунд и повторяет только
-этот readiness failure один раз через 1 секунду.
+Первый серверный запуск выявил ошибку второй симуляции: один параметр `gasLimit`
+одновременно ограничивал execute call и transient constructor. После первого
+estimate execute limit уменьшался до 120% фактического gas, чего не хватало
+simulation-only deployment, и bundle завершался до сделки. Constructor получил
+отдельный постоянный limit `12m`; экономический gas budget по-прежнему включает
+только execute call будущей транзакции.
 
 ## Артефакты research
 

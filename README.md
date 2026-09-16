@@ -144,10 +144,12 @@ Pancake. Общий canonical collector по-прежнему выбирает �
 `eth_simulateV1` на pinned canonical block через официальный Base Flashblocks
 HTTP. Первая симуляция измеряет gas и upper bounds L1/operator fee; вторая
 использует `minimumProfit = полный gas budget в USDC + 1`. Режим не содержит
-signer и не отправляет транзакции. Canonical shadow ждёт, пока block станет не
-моложе 5 секунд: Chainstack WSS может сообщить block раньше, чем официальный
-Base simulation backend опубликует его state. Только ошибка transient deploy
-получает один дополнительный retry через 1 секунду.
+signer и не отправляет транзакции.
+
+Transient simulation задаёт constructor и execution разные gas limits.
+Уменьшенный execution limit из gas gate нельзя применять к временному deploy:
+deployment не входит в будущую транзакцию и служит только state-override
+механикой `eth_simulateV1`.
 
 Временное отключение deposit во Vault (`depositMax <= minimumDeposit`) является
 обычным недоступным состоянием одного рынка: collector пишет skip observation и

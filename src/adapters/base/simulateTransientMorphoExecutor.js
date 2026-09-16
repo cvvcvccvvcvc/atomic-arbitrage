@@ -220,6 +220,7 @@ export async function buildTransientMorphoSimulation({
   deadline,
   operatorAddress = DEFAULT_OPERATOR,
   gasLimit = 12_000_000n,
+  deploymentGasLimit = 12_000_000n,
   unsignedTransactionSizeUpperBound = 256n,
   operatorFeeGasUpperBound = 2_000_000n,
 }) {
@@ -227,6 +228,7 @@ export async function buildTransientMorphoSimulation({
   requireBigInt("minimumSurplusUSDC", minimumSurplusUSDC);
   requireBigInt("deadline", deadline, { positive: true });
   requireBigInt("gasLimit", gasLimit, { positive: true });
+  requireBigInt("deploymentGasLimit", deploymentGasLimit, { positive: true });
   requireBigInt("unsignedTransactionSizeUpperBound", unsignedTransactionSizeUpperBound, {
     positive: true,
   });
@@ -289,7 +291,7 @@ export async function buildTransientMorphoSimulation({
             ...feeCalls,
             {
               from: operator,
-              gas: quantity(gasLimit),
+              gas: quantity(deploymentGasLimit),
               data: deployment.data,
             },
             executionCall,
@@ -323,6 +325,7 @@ export async function simulateTransientMorphoExecutor({
   deadline,
   operatorAddress = DEFAULT_OPERATOR,
   gasLimit = 12_000_000n,
+  deploymentGasLimit = 12_000_000n,
   unsignedTransactionSizeUpperBound = 256n,
   operatorFeeGasUpperBound = 2_000_000n,
   blockParameter = "pending",
@@ -338,6 +341,7 @@ export async function simulateTransientMorphoExecutor({
     deadline,
     operatorAddress,
     gasLimit,
+    deploymentGasLimit,
     unsignedTransactionSizeUpperBound,
     operatorFeeGasUpperBound,
   });
