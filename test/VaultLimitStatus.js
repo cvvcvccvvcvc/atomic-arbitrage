@@ -66,4 +66,3 @@ describe("Vault limit watch", function () {
     ).to.equal(true);
   });
 });
-

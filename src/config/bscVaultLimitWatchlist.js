@@ -42,4 +42,3 @@ export const BSC_VAULT_LIMIT_WATCHLIST = Object.freeze(
       }),
   ),
 );
-

@@ -44,4 +44,3 @@ export function vaultLimitWatchProfile(id) {
 export const VAULT_LIMIT_WATCH_PROFILE_IDS = Object.freeze(
   Object.keys(PROFILES),
 );
-
