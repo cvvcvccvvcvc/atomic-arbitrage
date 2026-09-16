@@ -75,4 +75,3 @@ export function selectFlashFunding({ assetAddress, amount, candidates }) {
     feeAmount: selected.feeAmount,
   });
 }
-

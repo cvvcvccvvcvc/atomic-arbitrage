@@ -76,4 +76,3 @@ export const SONIC_FLASH_LENDERS = Object.freeze([
   ...SONIC_SILO_LENDERS,
   ...SONIC_SHARED_FLASH_LENDERS,
 ]);
-
