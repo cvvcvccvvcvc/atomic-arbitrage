@@ -112,6 +112,14 @@ Sonic использует тот же canonical collector для всех 24 п
 запуск задаёт `SHADOW_DURATION_SECONDS` и новую `SHADOW_OUTPUT_DIRECTORY`.
 Sonic profile остаётся read-only и не подключает executor или ключ.
 
+Flare использует тот же collector для шести направлений stFLR↔WFLR,
+stXRP↔FXRP и WFLR↔USD₮0: `npm run collect:shadow:flare`. Canonical HTTP
+берётся из `FLARE_EVM_ANCR_RPC`, fallback — из `FLARE_DRPC_RPC`, heads — из
+`FLARE_DRPC_WSS`. Здоровый primary не дублируется на fallback. Два выхода
+WFLR/USD₮0 оптимизируются локально как одиночные маршруты и как split, поэтому
+эта дополнительная проверка не создаёт hot-path RPC. Shadow остаётся read-only;
+положительное локальное значение до gas не разрешает публичную транзакцию.
+
 Временное отключение deposit во Vault (`depositMax <= minimumDeposit`) является
 обычным недоступным состоянием одного рынка: collector пишет skip observation и
 продолжает остальные рынки. Некорректный тип/отрицательное значение limit и

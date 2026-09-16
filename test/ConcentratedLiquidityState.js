@@ -24,6 +24,30 @@ function snapshot() {
 }
 
 describe("concentrated-liquidity state", function () {
+  it("invalidates a proxy pool generation when its implementation changes", function () {
+    const iface = new Interface(["event Upgraded(address indexed implementation)"]);
+    const event = iface.encodeEventLog(iface.getEvent("Upgraded"), [
+      "0x0000000000000000000000000000000000000001",
+    ]);
+    const decoded = decodeConcentratedLiquidityLog({
+      topics: event.topics,
+      data: event.data,
+      transactionIndex: 1,
+      logIndex: 2,
+    });
+
+    expect(decoded).to.include({ kind: "invalidate" });
+    expect(() =>
+      applyConcentratedLiquidityBlock(snapshot(), {
+        number: 11,
+        hash: "0x11",
+        parentHash: "0x10",
+        feePips: 100,
+        events: [decoded],
+      }),
+    ).to.throw("unsupported pool event invalidate");
+  });
+
   it("values an empty position as zero without requiring initialized bounds", function () {
     expect(amountsForConcentratedLiquidity(0n, 0n, 0n, 0n)).to.deep.equal({
       amount0: 0n,

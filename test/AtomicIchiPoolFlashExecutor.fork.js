@@ -20,12 +20,16 @@ const ADDRESSES = Object.freeze({
   sparkRouter: "0x8a1E35F5c98C4E85B36B7B253222eE17773b2781",
   enosysExitPool: "0x3C2a7B76795E58829FAAa034486D417dd0155162",
   enosysRouter: "0x5FD34090E9b195d8482Ad3CC63dB078534F1b113",
+  stflr: "0x0988C6ba244A90C07a917ebE609eB3264bE716fF",
+  stflrLenderPool: "0x321621bF87037ff2f6438530B5F0F11C8837aD22",
+  stflrExitPool: "0x0C7E900F7a649aa8dC21a3EBbfE685596066adDA",
 });
 
 const TOKEN_ABI = [
   "function balanceOf(address) view returns(uint256)",
   "function allowance(address,address) view returns(uint256)",
   "function approve(address,uint256) returns(bool)",
+  "function transfer(address,uint256) returns(bool)",
 ];
 const WFLR_ABI = [...TOKEN_ABI, "function deposit() payable"];
 const VAULT_ABI = [
@@ -47,7 +51,7 @@ async function deadlineAfter(seconds = 600) {
 async function deployFixture() {
   const [owner, operator] = await ethers.getSigners();
   const executor = await ethers.deployContract(
-    "AtomicIchiV3PoolFlashExecutor",
+    "AtomicIchiPoolFlashExecutor",
     [
       owner.address,
       operator.address,
@@ -57,7 +61,11 @@ async function deployFixture() {
         sourcePoolAddress: ADDRESSES.sourcePool,
         depositTokenIndex: 0,
         lenderPoolAddress: ADDRESSES.lenderPool,
+        lenderProtocol: 0,
         expectedLenderFee: 500,
+        expectedLenderPluginAddress: ethers.ZeroAddress,
+        expectedLenderPoolCodeHash:
+          "0x129a0a204ee1333cd738d825a7dc1b1e556174d14f71a295ff216a827e237dcb",
         primaryExitPoolAddress: ADDRESSES.sparkExitPool,
         primaryExitRouterAddress: ADDRESSES.sparkRouter,
         expectedPrimaryExitRouterCodeHash:
@@ -103,6 +111,52 @@ async function moveSparkExitPrice({ owner, wflr, router }) {
   ).wait();
 }
 
+async function deployStflrFixture() {
+  const [owner, operator] = await ethers.getSigners();
+  const market = FLARE_REVIEW_MARKETS.find(
+    ({ id }) => id === "flare-stflr-wflr",
+  );
+  const executor = await ethers.deployContract(
+    "AtomicIchiPoolFlashExecutor",
+    [owner.address, operator.address, flareExecutorConfiguration(market)],
+    owner,
+  );
+  await executor.waitForDeployment();
+  return {
+    executor,
+    owner,
+    operator,
+    stflr: await ethers.getContractAt(TOKEN_ABI, ADDRESSES.stflr),
+    wflr: await ethers.getContractAt(TOKEN_ABI, ADDRESSES.wflr),
+    vault: await ethers.getContractAt(VAULT_ABI, market.vaultSpec.vaultAddress),
+    router: await ethers.getContractAt(ROUTER_ABI, ADDRESSES.sparkRouter),
+  };
+}
+
+async function moveStflrExitPrice({ owner, stflr, router }) {
+  const amount = ethers.parseEther("50000");
+  await networkHelpers.impersonateAccount(ADDRESSES.stflrLenderPool);
+  await networkHelpers.setBalance(
+    ADDRESSES.stflrLenderPool,
+    ethers.parseEther("10"),
+  );
+  const donor = await ethers.getSigner(ADDRESSES.stflrLenderPool);
+  await (await stflr.connect(donor).transfer(owner.address, amount)).wait();
+  await (await stflr.connect(owner).approve(ADDRESSES.sparkRouter, amount)).wait();
+  await (
+    await router.connect(owner).exactInputSingle({
+      tokenIn: ADDRESSES.stflr,
+      tokenOut: ADDRESSES.wflr,
+      fee: 500,
+      recipient: owner.address,
+      deadline: await deadlineAfter(),
+      amountIn: amount,
+      amountOutMinimum: 0,
+      sqrtPriceLimitX96: 0,
+    })
+  ).wait();
+}
+
 function executedEvent(executor, receipt) {
   return receipt.logs
     .map((log) => {
@@ -133,7 +187,7 @@ function errorPpm(predicted, actual) {
   return (difference * 1_000_000n) / actual;
 }
 
-describe("AtomicIchiV3PoolFlashExecutor on the Flare fork", function () {
+describe("AtomicIchiPoolFlashExecutor on the Flare fork", function () {
   this.timeout(180_000);
 
   it("keeps the complete transaction behind the final positive-profit gate", async function () {
@@ -152,7 +206,7 @@ describe("AtomicIchiV3PoolFlashExecutor on the Flare fork", function () {
     const [owner, operator] = await ethers.getSigners();
     for (const market of FLARE_REVIEW_MARKETS) {
       const executor = await ethers.deployContract(
-        "AtomicIchiV3PoolFlashExecutor",
+        "AtomicIchiPoolFlashExecutor",
         [owner.address, operator.address, flareExecutorConfiguration(market)],
         owner,
       );
@@ -183,6 +237,9 @@ describe("AtomicIchiV3PoolFlashExecutor on the Flare fork", function () {
     ).to.be.revertedWithCustomError(executor, "ZeroAmount");
     await expect(
       executor.connect(operator).uniswapV3FlashCallback(0, 0, "0x"),
+    ).to.be.revertedWithCustomError(executor, "InvalidFlashCallback");
+    await expect(
+      executor.connect(operator).algebraFlashCallback(0, 0, "0x"),
     ).to.be.revertedWithCustomError(executor, "InvalidFlashCallback");
   });
 
@@ -280,5 +337,38 @@ describe("AtomicIchiV3PoolFlashExecutor on the Flare fork", function () {
     expect(await executor.flashPhase()).to.equal(0n);
     expect(await executor.activeRequestHash()).to.equal(ethers.ZeroHash);
     expect(receipt.gasUsed).to.be.lessThan(2_500_000n);
+  });
+
+  it("completes the same invariant with an Algebra Integral flash lender", async function () {
+    const fixture = await networkHelpers.loadFixture(deployStflrFixture);
+    const { executor, owner, operator, stflr, wflr, vault, router } = fixture;
+    await moveStflrExitPrice({ owner, stflr, router });
+
+    const executorAddress = await executor.getAddress();
+    const amount = ethers.parseEther("10000");
+    const deadline = await deadlineAfter();
+    const quotedProfit = await executor
+      .connect(operator)
+      .executeFlash.staticCall(amount, 1_000_000, 1, deadline);
+    expect(quotedProfit).to.be.greaterThan(0n);
+
+    const lenderBefore = await stflr.balanceOf(ADDRESSES.stflrLenderPool);
+    const receipt = await (
+      await executor
+        .connect(operator)
+        .executeFlash(amount, 1_000_000, quotedProfit, deadline)
+    ).wait();
+    const executed = executedEvent(executor, receipt);
+
+    expect(executed.args.flashFee).to.equal(ethers.parseEther("1"));
+    expect(executed.args.profit).to.equal(quotedProfit);
+    expect(await stflr.balanceOf(ADDRESSES.stflrLenderPool)).to.equal(
+      lenderBefore + executed.args.flashFee,
+    );
+    expect(await stflr.balanceOf(executorAddress)).to.equal(0n);
+    expect(await wflr.balanceOf(executorAddress)).to.equal(0n);
+    expect(await vault.balanceOf(executorAddress)).to.equal(0n);
+    expect(await executor.flashPhase()).to.equal(0n);
+    expect(await executor.activeRequestHash()).to.equal(ethers.ZeroHash);
   });
 });

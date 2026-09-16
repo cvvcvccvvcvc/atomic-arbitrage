@@ -2,6 +2,11 @@
 export const FLARE_CHAIN_ID = 14;
 
 export const FLARE_TOKENS = Object.freeze({
+  stFLR: Object.freeze({
+    symbol: "stFLR",
+    address: "0x0988C6ba244A90C07a917ebE609eB3264bE716fF",
+    decimals: 18,
+  }),
   stXRP: Object.freeze({
     symbol: "stXRP",
     address: "0x4C18Ff3C89632c3Dd62E796c0aFA5c07c4c1B2b3",
@@ -38,6 +43,22 @@ const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const ZERO_HASH = `0x${"00".repeat(32)}`;
 
 const EXIT_POOLS = Object.freeze({
+  stflrWflr: Object.freeze({
+    id: "spark-v3-stflr-wflr-5bp",
+    model: "concentrated-liquidity",
+    protocol: "spark-v3",
+    poolAddress: "0x0C7E900F7a649aa8dC21a3EBbfE685596066adDA",
+    routerAddress: SPARK_V3_ROUTER,
+    expectedRouterCodeHash:
+      "0x3c60d44293548379e6d73664853c83ac82f98e3da639dae0c87c1ad03e69b17b",
+    expectedPoolCodeHash:
+      "0xb143ce279374926f0ba403c75f15b7ed907ab49c8d1e4edd9bf8b790ff527c95",
+    expectedFeePips: 500,
+    token0: FLARE_TOKENS.stFLR,
+    token1: FLARE_TOKENS.WFLR,
+    wordRadius: 8,
+    boundToLoadedLiquidity: true,
+  }),
   xrp: Object.freeze({
     id: "enosys-stxrp-fxrp-5bp",
     model: "concentrated-liquidity",
@@ -105,6 +126,15 @@ const SOURCE_IDENTITY = Object.freeze({
 });
 
 const FLASH_LENDERS = Object.freeze({
+  stflr: Object.freeze({
+    id: "spark-v4-stflr-sprk-1bp-flash",
+    protocol: "algebra-integral-pool",
+    lenderAddress: "0x321621bF87037ff2f6438530B5F0F11C8837aD22",
+    expectedFeePips: 100,
+    expectedPluginAddress: "0xe197569b92249a0F8f02d9339ddc2DC5A8569F83",
+    expectedPoolCodeHash:
+      "0xcf844685d49cba15b88fe584f243c5849bf0a915a2fc2269c145771d91b225f8",
+  }),
   xrp: Object.freeze({
     id: "spark-v3-stxrp-fxrp-5bp",
     protocol: "uniswap-v3-pool",
@@ -165,6 +195,7 @@ function funding(lender, asset) {
 }
 
 function market({ id, name, structuralTvlUsd, vaultSpec, exits, lender, deposit, paired, sizing }) {
+  const routes = exits.map((pool) => directRoute(pool, paired, deposit));
   return Object.freeze({
     id,
     name,
@@ -175,7 +206,19 @@ function market({ id, name, structuralTvlUsd, vaultSpec, exits, lender, deposit,
     sourceFeePercent: "0.05",
     vaultSpec,
     exitPools: Object.freeze(exits),
-    routes: Object.freeze(exits.map((pool) => directRoute(pool, paired, deposit))),
+    routes: Object.freeze(routes),
+    parallelExits: Object.freeze(
+      exits.length === 2
+        ? [
+            Object.freeze({
+              id: `${exits[0].id}+${exits[1].id}`,
+              primaryRouteId: routes[0].id,
+              secondaryRouteId: routes[1].id,
+              poolIds: Object.freeze([exits[0].id, exits[1].id]),
+            }),
+          ]
+        : [],
+    ),
     funding: funding(lender, deposit),
     sizing: Object.freeze(sizing),
   });
@@ -193,8 +236,48 @@ const WFLR_SOURCE = Object.freeze({
   sourcePoolCodeHash:
     "0xc7a76d61308013e709b1fa1ed554e0950e203b3ce3745fe848da211cc420c26b",
 });
+const STFLR_SOURCE = Object.freeze({
+  sourcePoolAddress: "0x54B971682f4438EBd0C3FF4dCba67fB7E16B9DE4",
+  sourcePluginAddress: "0xa16D1Bd2d29daa364dc804700c3bD1d715B9225C",
+  sourcePoolCodeHash:
+    "0x85a48ff0cb6390a5af6a15c3b58f20de3131533fea778367c94818eed54ea184",
+});
 
 export const FLARE_REVIEW_MARKETS = Object.freeze([
+  market({
+    id: "flare-stflr-wflr",
+    name: "Flare stFLR/WFLR ICHI atomic review",
+    structuralTvlUsd: 895_610,
+    vaultSpec: sourceSpec({
+      vaultAddress: "0x678dd462b7CfF1b0771AD5B131302126F980751C",
+      ...STFLR_SOURCE,
+      token0: FLARE_TOKENS.stFLR,
+      token1: FLARE_TOKENS.WFLR,
+      depositIndex: 0,
+    }),
+    exits: [EXIT_POOLS.stflrWflr],
+    lender: FLASH_LENDERS.stflr,
+    deposit: FLARE_TOKENS.stFLR,
+    paired: FLARE_TOKENS.WFLR,
+    sizing: { minimumDeposit: 10n ** 18n, maximumDeposit: 20_000_000n * 10n ** 18n, depositResolution: 10n ** 18n },
+  }),
+  market({
+    id: "flare-wflr-stflr",
+    name: "Flare WFLR/stFLR ICHI atomic review",
+    structuralTvlUsd: 54_510,
+    vaultSpec: sourceSpec({
+      vaultAddress: "0x686CE9A368de844C07A5326ec51Fe482158dF3be",
+      ...STFLR_SOURCE,
+      token0: FLARE_TOKENS.stFLR,
+      token1: FLARE_TOKENS.WFLR,
+      depositIndex: 1,
+    }),
+    exits: [EXIT_POOLS.stflrWflr],
+    lender: FLASH_LENDERS.wflr,
+    deposit: FLARE_TOKENS.WFLR,
+    paired: FLARE_TOKENS.stFLR,
+    sizing: { minimumDeposit: 10n ** 18n, maximumDeposit: 5_000_000n * 10n ** 18n, depositResolution: 10n ** 18n },
+  }),
   market({
     id: "flare-stxrp-fxrp",
     name: "Flare stXRP/FXRP ICHI atomic review",
@@ -282,9 +365,13 @@ export function flareExecutorConfiguration(market) {
     expectedPrimaryExitRouterCodeHash: primary.expectedRouterCodeHash,
     expectedSecondaryExitRouterCodeHash:
       secondary?.expectedRouterCodeHash ?? ZERO_HASH,
+    expectedLenderPoolCodeHash: lender.expectedPoolCodeHash,
     vaultAddress: market.vaultSpec.vaultAddress,
     depositTokenIndex: market.vaultSpec.expectedDepositTokenIndex,
+    lenderProtocol: lender.protocol === "algebra-integral-pool" ? 1 : 0,
     expectedLenderFee: lender.expectedFeePips,
+    expectedLenderPluginAddress:
+      lender.expectedPluginAddress ?? ZERO_ADDRESS,
     expectedPrimaryExitFee: primary.expectedFeePips,
     expectedSecondaryExitFee: secondary?.expectedFeePips ?? 0,
     sourcePoolAddress: market.vaultSpec.sourcePoolAddress,

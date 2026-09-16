@@ -1451,9 +1451,10 @@ path и сигналов на review не возникло.
 
 Flare batch собран на block `69,914,622`, hash
 `0x1baca7f32015715063f1b4ddc77113d52a9baadaf47032109ebb13aa2884ff13`.
-Четыре направления stXRP↔FXRP и WFLR↔USD₮0 имеют суммарный структурный TVL
-около `$1.213m`. Один fixed-block suite через `FLARE_EVM_ANCR_RPC` загрузил все
-четыре Vault, три уникальных exit pool и все asset-specific flash capacities.
+Шесть направлений stFLR↔WFLR, stXRP↔FXRP и WFLR↔USD₮0 имеют суммарный
+структурный TVL около `$2.163m`. Один fixed-block suite через
+`FLARE_EVM_ANCR_RPC` загрузил все шесть Vault, четыре уникальных exit pool и
+все asset-specific flash capacities.
 Он подтвердил `lastFee=5 bps` у обоих SparkDEX V4 sources и ICHI factory
 `baseFee=20%`. Проверка верифицированного legacy Vault показала более важную
 границу: deposit делает `burn(0)`, но не collect, поэтому 100% accrued LP fees
@@ -1467,12 +1468,26 @@ implementation `0x23F0…A88E` и implementation code hash
 `0x02d3…e18d`. Продажа выполняется через фиксированный Enosys standard-V3
 router; угадывать pool callback ABI не требуется. Низкокомиссионный SparkDEX
 V3 exit и Enosys могут использоваться одновременно через split в millionths.
+Локальный split planner проверяет обе одиночные продажи и совместный optimum,
+после чего повторно котирует фактически округлённые executor amounts. Это чистое
+вычисление по репликам и не добавляет RPC. Arbitrary minimum-improvement порога
+в shadow нет: сохраняется любой положительный прирост, а gas остаётся
+обязательной частью будущей exact simulation.
+
+Для stFLR principal найден независимый SparkDEX V4 stFLR/SPRK pool с balance
+около `10,6m stFLR`. Его Algebra Integral flash проверен по code hash, plugin и
+фиксированной комиссии `1 bp`; source pool не используется lender из-за его
+reentrancy lock. Прямой независимый stFLR/WFLR exit имеет небольшую текущую
+ликвидность около `$2,5k`, поэтому ограничивает объём, но не исключает крупный
+Vault структурно.
 
 Fork suite выполнил ненулевой полный цикл
 `Spark V3 flash → ICHI deposit → withdraw → 50/50 Spark+Enosys exit → repay`.
-Перед этим он развернул immutable executor из descriptor каждого из четырёх
+Перед этим он развернул immutable executor из descriptor каждого из шести
 направлений и тем самым проверил реальные Vault, lender, token order, router
-code hash и fee bindings обеих сторон каждой пары.
+code hash, Algebra plugin и fee bindings обеих сторон каждой пары. Второй
+полный fork-цикл использовал Algebra flash с `1 bp` и вернул principal+fee без
+остаточных balances или allowances.
 Для детерминированного положительного случая тест предварительно сдвинул цену
 Spark exit на fork; это проверка исполнения, а не свидетельство live-profit.
 Principal `100,000 WFLR`, flash fee `50 WFLR`, индуцированный surplus
@@ -1487,10 +1502,16 @@ reverted всю цепочку.
 npm run test:flare:fork
 ```
 
-Flare descriptors экспортированы отдельно и намеренно не добавлены в
-`CANONICAL_SHADOW_MARKETS`. Следующая стадия — короткий shadow только после
-оценки RPC budget и runtime upgrade-log policy; текущий batch не отправляет
-транзакции и не расходует WSS.
+Flare descriptors добавлены в `CANONICAL_SHADOW_MARKETS`, но запускаются
+отдельной командой `npm run collect:shadow:flare`; это не добавляет Flare RPC к
+Base/Sonic процессам. Первый 90-секундный smoke обнаружил отдельные Algebra
+`SwapFee`/`BurnFee` события: они являются fee evidence перед обычным `Swap`, а
+не неизвестным изменением состояния. После явного decoder fix повторный smoke
+обработал `79` blocks и `474` market observations с нулём gaps, errors, reloads,
+route failures и failed RPC. Он использовал `77` HTTP calls (`53 eth_call`,
+`13 getCode`, `6 getBlock`, `5 getStorage`) и около `148 kB` WSS. За этот
+короткий интервал положительных текущих состояний не было; это не является
+оценкой структурной прибыльности рынков.
 
 ## Артефакты research
 

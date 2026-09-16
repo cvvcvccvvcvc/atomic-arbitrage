@@ -24,6 +24,11 @@ const V3_POOL_ABI = [
   "function token1() view returns(address)",
   "function fee() view returns(uint24)",
 ];
+const ALGEBRA_POOL_ABI = [
+  "function token0() view returns(address)",
+  "function token1() view returns(address)",
+  "function plugin() view returns(address)",
+];
 const ONE_18 = 10n ** 18n;
 
 function capacityKey(protocol, lenderAddress, assetAddress) {
@@ -183,6 +188,60 @@ async function resolveV3PoolCandidate({ provider, lender, assetAddress, blockTag
   });
 }
 
+async function resolveAlgebraPoolCandidate({
+  provider,
+  lender,
+  assetAddress,
+  blockTag,
+}) {
+  const lenderAddress = getAddress(lender.lenderAddress);
+  const expectedHash = String(lender.expectedPoolCodeHash).toLowerCase();
+  if (!isHexString(expectedHash, 32)) {
+    throw new TypeError(`${lender.id} expectedPoolCodeHash must be a 32-byte hash`);
+  }
+  if (lender.expectedFeePips !== 100) {
+    throw new TypeError(
+      `${lender.id} Algebra Integral flash fee must be the protocol-fixed 100 pips`,
+    );
+  }
+  const expectedPlugin = getAddress(lender.expectedPluginAddress);
+  const pool = new Contract(lenderAddress, ALGEBRA_POOL_ABI, provider);
+  const [token0, token1, plugin, code] = await Promise.all([
+    pool.token0({ blockTag }),
+    pool.token1({ blockTag }),
+    pool.plugin({ blockTag }),
+    provider.getCode(lenderAddress, blockTag),
+  ]);
+  const tokens = [getAddress(token0), getAddress(token1)];
+  if (!tokens.includes(assetAddress)) {
+    throw new Error(`${lender.id} does not contain funding asset ${assetAddress}`);
+  }
+  if (getAddress(plugin) !== expectedPlugin) {
+    throw new Error(`Algebra flash plugin changed for ${lender.id}`);
+  }
+  if (keccak256(code).toLowerCase() !== expectedHash) {
+    throw new Error(`Algebra flash pool code hash mismatch for ${lender.id}`);
+  }
+  return Object.freeze({
+    id: lender.id,
+    protocol: "algebra-integral-pool",
+    lenderAddress,
+    assetAddress,
+    feeBps: 1,
+    capacityKey: capacityKey(
+      "algebra-integral-pool",
+      lenderAddress,
+      assetAddress,
+    ),
+    capacityRequest: Object.freeze({
+      target: assetAddress,
+      interface: TOKEN_INTERFACE,
+      functionName: "balanceOf",
+      args: Object.freeze([lenderAddress]),
+    }),
+  });
+}
+
 /** Resolves reviewed lender identities once; mutable capacities are read separately. */
 export async function resolveFlashFundingCandidates({
   provider,
@@ -195,6 +254,7 @@ export async function resolveFlashFundingCandidates({
   const aaveCache = new Map();
   const validatedBalancer = new Set();
   const v3PoolCache = new Map();
+  const algebraPoolCache = new Map();
   const result = new Map();
   for (const spec of specs) {
     const assetAddress = depositToken(spec);
@@ -278,6 +338,20 @@ export async function resolveFlashFundingCandidates({
           );
         }
         candidates.push(await v3PoolCache.get(key));
+      } else if (lender.protocol === "algebra-integral-pool") {
+        const key = `${lender.lenderAddress.toLowerCase()}:${assetAddress.toLowerCase()}`;
+        if (!algebraPoolCache.has(key)) {
+          algebraPoolCache.set(
+            key,
+            resolveAlgebraPoolCandidate({
+              provider,
+              lender,
+              assetAddress,
+              blockTag,
+            }),
+          );
+        }
+        candidates.push(await algebraPoolCache.get(key));
       } else {
         if (lender.protocol === "balancer-v2") {
           const key = lender.lenderAddress.toLowerCase();

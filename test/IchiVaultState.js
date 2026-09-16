@@ -310,8 +310,10 @@ describe("ICHI Vault state log decoder", function () {
   const pool = new Interface([
     "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 price, uint128 liquidity, int24 tick, uint24 overrideFee, uint24 pluginFee)",
     "event Burn(address indexed owner, int24 indexed bottomTick, int24 indexed topTick, uint128 liquidityAmount, uint256 amount0, uint256 amount1, uint24 pluginFee)",
+    "event BurnFee(address indexed owner, uint24 pluginFee)",
     "event Fee(uint16 fee)",
     "event CommunityFee(uint16 communityFeeNew)",
+    "event SwapFee(address indexed sender, uint24 overrideFee, uint24 pluginFee)",
   ]);
   const standardPool = new Interface([
     "event Burn(address indexed owner, int24 indexed tickLower, int24 indexed tickUpper, uint128 amount, uint256 amount0, uint256 amount1)",
@@ -459,9 +461,27 @@ describe("ICHI Vault state log decoder", function () {
     expect(upgraded).to.include({ kind: "invalidate" });
   });
 
-  it("ignores source swap-fee changes but invalidates community-fee changes", function () {
+  it("ignores source fee evidence but invalidates community-fee changes", function () {
     const fee = decodeIchiVaultStateLog(
       encodedLog(pool, "Fee", [500n], ADDRESSES.sourcePool),
+      snapshot,
+    );
+    const swapFee = decodeIchiVaultStateLog(
+      encodedLog(
+        pool,
+        "SwapFee",
+        [ADDRESSES.user, 100n, 0n],
+        ADDRESSES.sourcePool,
+      ),
+      snapshot,
+    );
+    const burnFee = decodeIchiVaultStateLog(
+      encodedLog(
+        pool,
+        "BurnFee",
+        [ADDRESSES.user, 100n],
+        ADDRESSES.sourcePool,
+      ),
       snapshot,
     );
     const communityFee = decodeIchiVaultStateLog(
@@ -470,6 +490,8 @@ describe("ICHI Vault state log decoder", function () {
     );
 
     expect(fee).to.equal(null);
+    expect(swapFee).to.equal(null);
+    expect(burnFee).to.equal(null);
     expect(communityFee).to.include({ kind: "invalidate" });
     expect(communityFee.reason).to.contain("CommunityFee");
   });

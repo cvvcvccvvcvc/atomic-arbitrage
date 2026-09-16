@@ -4,6 +4,7 @@ import {
   localIchiExitFingerprint,
   localIchiPancakeFingerprint,
   planLocalIchiExitCandidate,
+  planLocalIchiParallelExitCandidate,
   planLocalIchiPancakeCandidate,
 } from "../src/app/services/planLocalIchiPancakeCandidate.js";
 
@@ -219,5 +220,63 @@ describe("local ICHI Pancake candidate planner", function () {
     expect(result.marketFingerprint).to.deep.equal(
       localIchiExitFingerprint(view, "pancake"),
     );
+  });
+
+  it("returns an executor-ready millionths split without RPC quotes", async function () {
+    const view = marketView();
+    view.vaultSnapshot = {
+      ...view.vaultSnapshot,
+      token0: TOKEN0,
+      token1: "0x0000000000000000000000000000000000000002",
+      token0Decimals: 18,
+      depositTokenIndex: 0,
+      deposit0Max: 10_000n,
+    };
+    view.pools = [
+      { id: "primary", feePips: 100, sqrtPriceX96: 1n, tick: 0, liquidity: 1n },
+      { id: "secondary", feePips: 500, sqrtPriceX96: 1n, tick: 0, liquidity: 1n },
+    ];
+    view.quoteExactInput = async (_poolId, _tokenIn, amountIn) => ({
+      amountOut: amountIn * 1_000n - amountIn * amountIn,
+    });
+    const result = await planLocalIchiParallelExitCandidate({
+      marketView: view,
+      depositTokenIndex: 0,
+      minimumDeposit: 1n,
+      maximumDeposit: 2_000n,
+      depositResolution: 1n,
+      splitId: "primary+secondary",
+      primaryPoolId: "primary",
+      secondaryPoolId: "secondary",
+      async optimize(input) {
+        const exitAmount = await input.quotePairedTokenExit(1_000n);
+        const optimum = {
+          depositAmount: 1_500n,
+          grossProfit: exitAmount,
+          totalCostDepositToken: 1n,
+          netProfit: exitAmount - 1n,
+          exitAmount,
+          pairedAmount: 1_000n,
+        };
+        return {
+          optimum,
+          selected: optimum,
+          quoteCalls: 1,
+          evaluatedCandidates: 1,
+          boundedMaximum: 2_000n,
+        };
+      },
+    });
+
+    expect(result).to.include({
+      locallyProfitable: true,
+      primarySharePpm: 500_000,
+      primaryAmountBaseUnits: 500n,
+      secondaryAmountBaseUnits: 500n,
+      splitAccepted: true,
+      splitImprovementBaseUnits: 500_000n,
+      swapOutputBaseUnits: 500_000n,
+    });
+    expect(result.marketFingerprint.exitRouteFeePips).to.deep.equal([100, 500]);
   });
 });

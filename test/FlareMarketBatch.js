@@ -14,12 +14,12 @@ function sides(market) {
 }
 
 describe("Flare review market batch", function () {
-  it("describes all four fixed-state reviewed directions without enabling shadow", function () {
-    expect(FLARE_REVIEW_MARKETS).to.have.length(4);
-    expect(Object.keys(FLARE_REVIEW_MARKETS_BY_ID)).to.have.length(4);
+  it("describes all six fixed-state reviewed directions", function () {
+    expect(FLARE_REVIEW_MARKETS).to.have.length(6);
+    expect(Object.keys(FLARE_REVIEW_MARKETS_BY_ID)).to.have.length(6);
     expect(
       FLARE_REVIEW_MARKETS.reduce((sum, market) => sum + market.structuralTvlUsd, 0),
-    ).to.equal(1_213_250);
+    ).to.equal(2_163_370);
     for (const market of FLARE_REVIEW_MARKETS) {
       expect(market.chainId).to.equal(14);
       expect(market.providerEnvironment.rpc).to.deep.equal([
@@ -60,6 +60,21 @@ describe("Flare review market batch", function () {
     }
   });
 
+  it("enables a parallel split only for the two reviewed WFLR/USD₮0 exits", function () {
+    const splitMarkets = FLARE_REVIEW_MARKETS.filter(
+      ({ parallelExits }) => parallelExits.length > 0,
+    );
+    expect(splitMarkets.map(({ id }) => id)).to.deep.equal([
+      "flare-wflr-usdt0",
+      "flare-usdt0-wflr",
+    ]);
+    for (const market of splitMarkets) {
+      expect(market.parallelExits[0].poolIds).to.deep.equal(
+        market.exitPools.map(({ id }) => id),
+      );
+    }
+  });
+
   it("binds both Enosys proxies to the reviewed implementation", function () {
     const enosys = [
       ...new Map(
@@ -88,6 +103,7 @@ describe("Flare review market batch", function () {
         lenderPoolAddress: market.funding.candidates[0].lenderAddress,
       });
       expect(config.expectedLenderFee).to.be.greaterThan(0);
+      expect(config.expectedLenderPoolCodeHash).to.match(/^0x[0-9a-f]{64}$/);
       expect(config.expectedPrimaryExitFee).to.be.greaterThan(0);
     }
     expect(() => flareExecutorConfiguration({})).to.throw(

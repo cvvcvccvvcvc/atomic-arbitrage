@@ -7,6 +7,7 @@ const POOL_EVENTS = new Interface([
   "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick)",
   "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint128 protocolFeesToken0, uint128 protocolFeesToken1)",
   "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 overrideFee, uint24 pluginFee)",
+  "event Upgraded(address indexed implementation)",
 ]);
 
 const eventTopics = [];
@@ -43,6 +44,13 @@ export function decodeConcentratedLiquidityLog(log) {
       tickUpper: Number(parsed.args.tickUpper),
       liquidity: BigInt(parsed.args.amount),
       owner: parsed.args.owner,
+      ...order,
+    };
+  }
+  if (parsed.name === "Upgraded") {
+    return {
+      kind: "invalidate",
+      reason: "concentrated-liquidity pool implementation changed",
       ...order,
     };
   }

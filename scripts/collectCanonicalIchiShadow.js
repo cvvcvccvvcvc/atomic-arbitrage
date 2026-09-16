@@ -12,7 +12,10 @@ import { CanonicalBlockAssembler } from "../src/app/services/canonicalBlockAssem
 import { createExitPoolReplicaSet } from "../src/app/services/createExitPoolReplicaSet.js";
 import { IchiExitMarketReplicaSet } from "../src/app/services/ichiExitMarketReplicaSet.js";
 import { IchiVaultReplica } from "../src/app/services/ichiVaultReplica.js";
-import { planLocalIchiExitCandidate } from "../src/app/services/planLocalIchiPancakeCandidate.js";
+import {
+  planLocalIchiExitCandidate,
+  planLocalIchiParallelExitCandidate,
+} from "../src/app/services/planLocalIchiPancakeCandidate.js";
 import { canonicalShadowMarket } from "../src/config/markets/index.js";
 import { readMulticall3 } from "../src/adapters/evm/readMulticall3.js";
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
@@ -148,6 +151,42 @@ function exitRoutes(spec, pools) {
   );
 }
 
+function parallelExits(spec, routes) {
+  const configured = spec.parallelExits ?? [];
+  if (!Array.isArray(configured)) {
+    throw new Error(`market ${spec.id} parallelExits must be an array`);
+  }
+  const routesById = new Map(routes.map((route) => [route.id, route]));
+  return Object.freeze(
+    configured.map((split) => {
+      const primary = routesById.get(split.primaryRouteId);
+      const secondary = routesById.get(split.secondaryRouteId);
+      if (
+        !split?.id ||
+        !primary ||
+        !secondary ||
+        primary.poolIds.length !== 1 ||
+        secondary.poolIds.length !== 1 ||
+        primary.tokenPath[0] !== secondary.tokenPath[0] ||
+        primary.tokenPath.at(-1) !== secondary.tokenPath.at(-1)
+      ) {
+        throw new Error(`market ${spec.id} has an invalid parallel exit`);
+      }
+      return Object.freeze({
+        id: split.id,
+        kind: "parallel-split",
+        primaryPoolId: primary.poolIds[0],
+        secondaryPoolId: secondary.poolIds[0],
+        poolIds: Object.freeze([primary.poolIds[0], secondary.poolIds[0]]),
+        tokenPath: primary.tokenPath,
+        boundToLoadedLiquidity:
+          primary.boundToLoadedLiquidity === true &&
+          secondary.boundToLoadedLiquidity === true,
+      });
+    }),
+  );
+}
+
 function json(value) {
   return JSON.stringify(value, (_, item) =>
     typeof item === "bigint" ? item.toString() : item,
@@ -234,6 +273,7 @@ function marketRuntime(
     Object.freeze({ ...pool, ...(quoteOrigin ? { quoteOrigin } : {}) }),
   );
   const routes = exitRoutes(spec, pools);
+  const splits = parallelExits(spec, routes);
   const vaultReplica = new IchiVaultReplica({
     provider,
     vaultSpec: Object.freeze({
@@ -272,6 +312,7 @@ function marketRuntime(
     spec,
     pools,
     routes,
+    splits,
     market,
     matchesLog,
     fundingCandidates,
@@ -387,6 +428,9 @@ const sharedConcentratedLiquiditySnapshotLoader = createSharedSnapshotLoader({
     quoteOrigin: origin,
     wordRadius,
     multicallAddress,
+    expectedPoolCodeHash,
+    expectedPoolImplementationAddress,
+    expectedPoolImplementationCodeHash,
   }) =>
     [
       getAddress(poolAddress).toLowerCase(),
@@ -395,6 +439,9 @@ const sharedConcentratedLiquiditySnapshotLoader = createSharedSnapshotLoader({
       origin ? getAddress(origin).toLowerCase() : "",
       String(wordRadius),
       multicallAddress ?? "",
+      String(expectedPoolCodeHash ?? "").toLowerCase(),
+      String(expectedPoolImplementationAddress ?? "").toLowerCase(),
+      String(expectedPoolImplementationCodeHash ?? "").toLowerCase(),
     ].join(":"),
 });
 const sharedConstantProductSnapshotLoader = createSharedSnapshotLoader({
@@ -752,15 +799,12 @@ async function evaluate(runtime, block, logCount) {
     });
     return;
   }
-  const combinations = runtime.routes.flatMap((route) =>
+  const combinations = [...runtime.routes, ...runtime.splits].flatMap((route) =>
     usableFunding.map((funding) => ({ route, funding })),
   );
   const routeResults = await Promise.allSettled(
-    combinations.map(async ({ route, funding }) => ({
-      poolId: route.id,
-      route,
-      funding,
-      plan: await planLocalIchiExitCandidate({
+    combinations.map(async ({ route, funding }) => {
+      const common = {
         marketView,
         depositTokenIndex,
         minimumDeposit: runtime.spec.sizing.minimumDeposit,
@@ -772,7 +816,6 @@ async function evaluate(runtime, block, logCount) {
         minimumNetProfit: 1n,
         fixedCostDepositToken: runtime.fixedCost,
         proportionalCostBps: funding.feeBps,
-        poolId: route.id,
         quoteCapacityFromError: (error) => {
           if (error?.name === "IncompleteTickSnapshot") {
             return route.boundToLoadedLiquidity === true &&
@@ -786,8 +829,21 @@ async function evaluate(runtime, block, logCount) {
             ? true
             : null;
         },
-      }),
-    })),
+      };
+      const plan =
+        route.kind === "parallel-split"
+          ? await planLocalIchiParallelExitCandidate({
+              ...common,
+              splitId: route.id,
+              primaryPoolId: route.primaryPoolId,
+              secondaryPoolId: route.secondaryPoolId,
+            })
+          : await planLocalIchiExitCandidate({
+              ...common,
+              poolId: route.id,
+            });
+      return { poolId: route.id, route, funding, plan };
+    }),
   );
   const routePlans = [];
   const routeErrors = [];
@@ -796,6 +852,12 @@ async function evaluate(runtime, block, logCount) {
     const errorKey = `${route.id}:${funding.id}`;
     const result = routeResults[index];
     if (result.status === "fulfilled") {
+      if (
+        route.kind === "parallel-split" &&
+        result.value.plan.splitAccepted !== true
+      ) {
+        continue;
+      }
       routePlans.push(result.value);
       if (runtime.routeErrors.delete(errorKey)) {
         await writeLine(errors, {
@@ -873,6 +935,9 @@ async function evaluate(runtime, block, logCount) {
     depositTokenIndex: selected.plan.depositTokenIndex,
     pairedTokenSoldBaseUnits: selected.plan.pairedTokenSoldBaseUnits,
     swapOutputBaseUnits: selected.plan.swapOutputBaseUnits,
+    primarySharePpm: selected.plan.primarySharePpm ?? null,
+    splitImprovementBaseUnits:
+      selected.plan.splitImprovementBaseUnits ?? null,
     grossProfitBaseUnits: selected.plan.localGrossProfitBaseUnits,
     estimatedCostBaseUnits: selected.plan.localEstimatedCostBaseUnits,
     estimatedNetProfitBaseUnits: selected.plan.localNetProfitBaseUnits,
@@ -904,6 +969,8 @@ async function evaluate(runtime, block, logCount) {
       effectiveMaximumDepositBaseUnits: plan.effectiveMaximumDepositBaseUnits,
       quoteCapacityLimited: plan.quoteCapacityLimited,
       quoteCapacityFailures: plan.quoteCapacityFailures,
+      primarySharePpm: plan.primarySharePpm ?? null,
+      splitImprovementBaseUnits: plan.splitImprovementBaseUnits ?? null,
     })),
     routeErrors,
   });

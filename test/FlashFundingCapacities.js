@@ -113,4 +113,68 @@ describe("flash funding capacities", function () {
       pool,
     ]);
   });
+
+  it("validates an Algebra Integral flash pool without confusing swap and flash fees", async function () {
+    const asset = "0x0000000000000000000000000000000000000011";
+    const other = "0x0000000000000000000000000000000000000022";
+    const pool = "0x0000000000000000000000000000000000000033";
+    const plugin = "0x0000000000000000000000000000000000000044";
+    const code = "0x60016001";
+    const iface = new Interface([
+      "function token0() view returns(address)",
+      "function token1() view returns(address)",
+      "function plugin() view returns(address)",
+    ]);
+    const provider = {
+      async call(transaction) {
+        const selector = transaction.data.slice(0, 10);
+        if (selector === iface.getFunction("token0").selector) {
+          return iface.encodeFunctionResult("token0", [asset]);
+        }
+        if (selector === iface.getFunction("token1").selector) {
+          return iface.encodeFunctionResult("token1", [other]);
+        }
+        return iface.encodeFunctionResult("plugin", [plugin]);
+      },
+      async getCode() {
+        return code;
+      },
+    };
+    const candidates = await resolveFlashFundingCandidates({
+      provider,
+      blockTag: 123,
+      specs: [
+        {
+          id: "market",
+          vaultSpec: {
+            expectedDepositTokenIndex: 0,
+            token0Address: asset,
+            token1Address: other,
+          },
+          funding: {
+            protocol: "selector",
+            candidates: [
+              {
+                id: "algebra-flash",
+                protocol: "algebra-integral-pool",
+                lenderAddress: pool,
+                assetAddress: asset,
+                expectedFeePips: 100,
+                expectedPluginAddress: plugin,
+                expectedPoolCodeHash: keccak256(code),
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(candidates.get("market")[0]).to.include({
+      id: "algebra-flash",
+      protocol: "algebra-integral-pool",
+      lenderAddress: pool,
+      assetAddress: asset,
+      feeBps: 1,
+    });
+  });
 });

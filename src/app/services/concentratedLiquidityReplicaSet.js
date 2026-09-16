@@ -269,6 +269,10 @@ export class ConcentratedLiquidityReplicaSet {
               quoteOrigin: spec.quoteOrigin,
               wordRadius: spec.wordRadius,
               expectedPoolCodeHash: spec.expectedPoolCodeHash ?? null,
+              expectedPoolImplementationAddress:
+                spec.expectedPoolImplementationAddress ?? null,
+              expectedPoolImplementationCodeHash:
+                spec.expectedPoolImplementationCodeHash ?? null,
             }),
           ]),
         );

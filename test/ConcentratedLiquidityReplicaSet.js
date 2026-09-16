@@ -51,10 +51,21 @@ function harness({ blocks, failPoolAt, swapTickAt, wordRadius } = {}) {
       return chain.get(Number(tag)) ?? null;
     },
   };
-  const loadSnapshot = async ({ poolAddress, blockTag, wordRadius: loadedWordRadius }) => {
+  const loadSnapshot = async ({
+    poolAddress,
+    blockTag,
+    wordRadius: loadedWordRadius,
+    expectedPoolImplementationAddress,
+    expectedPoolImplementationCodeHash,
+  }) => {
     const spec = specByAddress.get(poolAddress);
     const chainBlock = chain.get(Number(blockTag));
-    calls.loads.push({ id: spec.id, blockNumber: Number(blockTag) });
+    calls.loads.push({
+      id: spec.id,
+      blockNumber: Number(blockTag),
+      expectedPoolImplementationAddress,
+      expectedPoolImplementationCodeHash,
+    });
     return snapshotFor(
       spec,
       chainBlock,
@@ -101,6 +112,36 @@ function harness({ blocks, failPoolAt, swapTickAt, wordRadius } = {}) {
 }
 
 describe("concentrated-liquidity replica set", function () {
+  it("preserves reviewed proxy implementation identity during bootstrap", async function () {
+    const chain = new Map([[100, block(100, "0x100", "0x099")]]);
+    const pool = {
+      id: "proxy",
+      poolAddress: "0x0000000000000000000000000000000000000010",
+      protocol: "enosys-v3",
+      expectedPoolImplementationAddress:
+        "0x0000000000000000000000000000000000000030",
+      expectedPoolImplementationCodeHash: `0x${"12".repeat(32)}`,
+    };
+    const calls = [];
+    const replicas = new ConcentratedLiquidityReplicaSet({
+      provider: { async getBlock() { return chain.get(100); } },
+      pools: [pool],
+      async loadSnapshot(options) {
+        calls.push(options);
+        return snapshotFor(pool, chain.get(100));
+      },
+    });
+
+    await replicas.bootstrap(100);
+
+    expect(calls[0]).to.include({
+      expectedPoolImplementationAddress:
+        pool.expectedPoolImplementationAddress,
+      expectedPoolImplementationCodeHash:
+        pool.expectedPoolImplementationCodeHash,
+    });
+  });
+
   it("publishes all pools at one block and keeps old read views stable", async function () {
     const { replicas, calls } = harness();
     await replicas.bootstrap(100);

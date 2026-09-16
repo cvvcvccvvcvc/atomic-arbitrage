@@ -8,6 +8,9 @@ import {
   optimizeIchiDeposit,
   optimizeIchiToken1Deposit,
 } from "../../domain/ichiDepositOptimizer.js";
+import { optimizeTwoPoolSplit } from "../../domain/twoPoolSplitOptimizer.js";
+
+const SHARE_SCALE = 1_000_000n;
 
 function requireMarketView(view) {
   if (
@@ -179,6 +182,36 @@ export function localIchiExitFingerprint(marketView, poolId) {
   });
 }
 
+export function localIchiParallelExitFingerprint(
+  marketView,
+  splitId,
+  primaryPoolId,
+  secondaryPoolId,
+) {
+  const primary = localIchiExitFingerprint(marketView, primaryPoolId);
+  const secondary = localIchiExitFingerprint(marketView, secondaryPoolId);
+  return Object.freeze({
+    ...primary,
+    exitRouteId: splitId,
+    exitPoolId: null,
+    exitFeePips: null,
+    exitRouteFeePips: Object.freeze([
+      primary.exitFeePips,
+      secondary.exitFeePips,
+    ]),
+    exitRoutePools: Object.freeze([
+      Object.freeze({
+        id: primaryPoolId,
+        feePips: primary.exitFeePips,
+      }),
+      Object.freeze({
+        id: secondaryPoolId,
+        feePips: secondary.exitFeePips,
+      }),
+    ]),
+  });
+}
+
 /** Selects one executable single-sided ICHI candidate without RPC calls. */
 export async function planLocalIchiExitCandidate({
   marketView,
@@ -249,6 +282,172 @@ export async function planLocalIchiExitCandidate({
     quoteCapacityFailures: optimization.quoteCapacityFailures ?? 0,
     plannerLatencyMs: Number((now() - startedAtMs).toFixed(3)),
     marketFingerprint: localIchiExitFingerprint(view, poolId),
+  });
+}
+
+/** Selects a deposit and an executable millionths split across two direct exits. */
+export async function planLocalIchiParallelExitCandidate({
+  marketView,
+  depositTokenIndex = marketView?.vaultSnapshot?.depositTokenIndex ?? 1,
+  minimumDeposit,
+  maximumDeposit,
+  depositResolution,
+  minimumNetProfit = 0n,
+  fixedCostDepositToken = 0n,
+  proportionalCostBps = 0,
+  splitId,
+  primaryPoolId,
+  secondaryPoolId,
+  minimumSplitImprovement = 0n,
+  quoteCapacityFromError = null,
+  now = () => performance.now(),
+  optimize = optimizeIchiDeposit,
+  optimizeSplit = optimizeTwoPoolSplit,
+}) {
+  const view = requireMarketView(marketView);
+  if (typeof splitId !== "string" || splitId.length === 0) {
+    throw new TypeError("splitId is required");
+  }
+  if (
+    typeof primaryPoolId !== "string" ||
+    primaryPoolId.length === 0 ||
+    typeof secondaryPoolId !== "string" ||
+    secondaryPoolId.length === 0 ||
+    primaryPoolId === secondaryPoolId
+  ) {
+    throw new TypeError("two distinct split pool ids are required");
+  }
+  if (typeof minimumSplitImprovement !== "bigint" || minimumSplitImprovement < 0n) {
+    throw new TypeError("minimumSplitImprovement must be a non-negative bigint");
+  }
+  const snapshot = view.vaultSnapshot;
+  const pairedTokenAddress =
+    depositTokenIndex === 0 ? snapshot.token1 : snapshot.token0;
+  const depositTokenDecimals =
+    depositTokenIndex === 0 ? snapshot.token0Decimals : snapshot.token1Decimals;
+  const startedAtMs = now();
+  const splitCache = new Map();
+  let splitQuoteCalls = 0;
+
+  const quotePool = async (poolId, amountIn) => {
+    if (amountIn === 0n) return 0n;
+    splitQuoteCalls += 1;
+    return (await view.quoteExactInput(poolId, pairedTokenAddress, amountIn))
+      .amountOut;
+  };
+  const quoteSplit = async (totalInput) => {
+    const key = totalInput.toString();
+    if (splitCache.has(key)) return splitCache.get(key);
+    if (totalInput === 0n) {
+      const empty = Object.freeze({
+        amountOut: 0n,
+        primaryAmount: 0n,
+        secondaryAmount: 0n,
+        primarySharePpm: 1_000_000,
+        splitAccepted: false,
+        improvement: 0n,
+      });
+      splitCache.set(key, empty);
+      return empty;
+    }
+    const inputResolution =
+      totalInput > SHARE_SCALE ? totalInput / SHARE_SCALE : 1n;
+    const optimized = await optimizeSplit({
+      totalInput,
+      quoteA: (amount) => quotePool(primaryPoolId, amount),
+      quoteB: (amount) => quotePool(secondaryPoolId, amount),
+      inputResolution,
+      minimumSplitImprovement,
+    });
+    const selected = optimized.selected;
+    let primarySharePpm = Number(
+      (selected.amountA * SHARE_SCALE) / totalInput,
+    );
+    if (selected.amountA === totalInput) primarySharePpm = 1_000_000;
+    const primaryAmount =
+      (totalInput * BigInt(primarySharePpm)) / SHARE_SCALE;
+    const secondaryAmount = totalInput - primaryAmount;
+    const [primaryOutput, secondaryOutput] = await Promise.all([
+      quotePool(primaryPoolId, primaryAmount),
+      quotePool(secondaryPoolId, secondaryAmount),
+    ]);
+    const amountOut = primaryOutput + secondaryOutput;
+    const executableImprovement = amountOut - optimized.baseline.totalOutput;
+    const useSplit =
+      primaryAmount > 0n &&
+      secondaryAmount > 0n &&
+      executableImprovement > 0n &&
+      executableImprovement >= minimumSplitImprovement;
+    const final = useSplit
+      ? Object.freeze({
+          amountOut,
+          primaryAmount,
+          secondaryAmount,
+          primarySharePpm,
+          splitAccepted: true,
+          improvement: executableImprovement,
+        })
+      : Object.freeze({
+          amountOut: optimized.baseline.totalOutput,
+          primaryAmount: optimized.baseline.amountA,
+          secondaryAmount: optimized.baseline.amountB,
+          primarySharePpm:
+            optimized.baseline.amountA === totalInput ? 1_000_000 : 0,
+          splitAccepted: false,
+          improvement: 0n,
+        });
+    splitCache.set(key, final);
+    return final;
+  };
+
+  const optimization = await optimize({
+    vaultSnapshot: snapshot,
+    depositTokenIndex,
+    quotePairedTokenExit: async (amountIn) => (await quoteSplit(amountIn)).amountOut,
+    minimumDeposit,
+    maximumDeposit,
+    depositResolution,
+    fixedCostDepositToken,
+    proportionalCostBps,
+    minimumNetProfit,
+    quoteCapacityFromError,
+  });
+  const optimum = optimization.optimum;
+  if (!optimum || typeof optimum.depositAmount !== "bigint") {
+    throw new Error("local optimizer returned no candidate");
+  }
+  const selectedSplit = await quoteSplit(optimum.pairedAmount);
+  return Object.freeze({
+    candidate: Object.freeze({
+      display: formatUnits(optimum.depositAmount, depositTokenDecimals),
+      amount: optimum.depositAmount,
+    }),
+    depositTokenIndex,
+    pairedTokenAddress,
+    locallyProfitable:
+      optimization.selected !== null && selectedSplit.splitAccepted,
+    localGrossProfitBaseUnits: optimum.grossProfit,
+    localEstimatedCostBaseUnits: optimum.totalCostDepositToken,
+    localNetProfitBaseUnits: optimum.netProfit,
+    pairedTokenSoldBaseUnits: optimum.pairedAmount,
+    swapOutputBaseUnits: optimum.exitAmount,
+    primarySharePpm: selectedSplit.primarySharePpm,
+    primaryAmountBaseUnits: selectedSplit.primaryAmount,
+    secondaryAmountBaseUnits: selectedSplit.secondaryAmount,
+    splitAccepted: selectedSplit.splitAccepted,
+    splitImprovementBaseUnits: selectedSplit.improvement,
+    quoteCalls: splitQuoteCalls,
+    evaluatedCandidates: optimization.evaluatedCandidates,
+    effectiveMaximumDepositBaseUnits: optimization.boundedMaximum,
+    quoteCapacityLimited: optimization.quoteCapacityLimited ?? false,
+    quoteCapacityFailures: optimization.quoteCapacityFailures ?? 0,
+    plannerLatencyMs: Number((now() - startedAtMs).toFixed(3)),
+    marketFingerprint: localIchiParallelExitFingerprint(
+      view,
+      splitId,
+      primaryPoolId,
+      secondaryPoolId,
+    ),
   });
 }
 

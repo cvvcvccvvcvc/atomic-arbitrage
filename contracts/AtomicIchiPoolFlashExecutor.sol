@@ -13,12 +13,17 @@ import {
     IUniswapV3Pool,
     IUniswapV3FlashCallback
 } from "./interfaces/IUniswapV3Pool.sol";
+import {
+    IAlgebraIntegralPool,
+    IAlgebraFlashCallback
+} from "./interfaces/IAlgebraIntegralPool.sol";
 import {IUniswapV3SwapRouter} from "./interfaces/IUniswapV3SwapRouter.sol";
 
-/// @notice Restricted ICHI immediate-exit executor funded by one V3 pool flash.
+/// @notice Restricted ICHI immediate-exit executor funded by one supported pool flash.
 /// @dev One deployment is bound to one Vault, lender and at most two direct exits.
-contract AtomicIchiV3PoolFlashExecutor is
+contract AtomicIchiPoolFlashExecutor is
     IUniswapV3FlashCallback,
+    IAlgebraFlashCallback,
     Ownable,
     Pausable,
     ReentrancyGuard
@@ -35,13 +40,21 @@ contract AtomicIchiV3PoolFlashExecutor is
         CallbackComplete
     }
 
+    enum LenderProtocol {
+        UniswapV3,
+        AlgebraIntegral
+    }
+
     struct Configuration {
         uint256 expectedChainId;
         bytes32 expectedPrimaryExitRouterCodeHash;
         bytes32 expectedSecondaryExitRouterCodeHash;
+        bytes32 expectedLenderPoolCodeHash;
         address vaultAddress;
         uint8 depositTokenIndex;
+        LenderProtocol lenderProtocol;
         uint24 expectedLenderFee;
+        address expectedLenderPluginAddress;
         uint24 expectedPrimaryExitFee;
         uint24 expectedSecondaryExitFee;
         address sourcePoolAddress;
@@ -128,6 +141,7 @@ contract AtomicIchiV3PoolFlashExecutor is
     address public immutable sourcePool;
     uint8 public immutable depositTokenIndex;
     IUniswapV3Pool public immutable lenderPool;
+    LenderProtocol public immutable lenderProtocol;
     uint24 public immutable lenderFee;
     IUniswapV3Pool public immutable primaryExitPool;
     IUniswapV3SwapRouter public immutable primaryExitRouter;
@@ -178,8 +192,21 @@ contract AtomicIchiV3PoolFlashExecutor is
         if (
             config.lenderPoolAddress == config.sourcePoolAddress ||
             !_matchesToken(checkedLender, checkedDeposit) ||
-            checkedLender.fee() != config.expectedLenderFee
+            config.lenderPoolAddress.codehash != config.expectedLenderPoolCodeHash
         ) revert InvalidPool();
+        if (config.lenderProtocol == LenderProtocol.UniswapV3) {
+            if (
+                checkedLender.fee() != config.expectedLenderFee ||
+                config.expectedLenderPluginAddress != address(0)
+            ) revert InvalidPool();
+        } else {
+            if (
+                config.expectedLenderFee != 100 ||
+                config.expectedLenderPluginAddress == address(0) ||
+                IAlgebraIntegralPool(config.lenderPoolAddress).plugin() !=
+                config.expectedLenderPluginAddress
+            ) revert InvalidPool();
+        }
 
         ExitBinding memory primary = _validateExit(
             config.primaryExitPoolAddress,
@@ -222,6 +249,7 @@ contract AtomicIchiV3PoolFlashExecutor is
         depositToken = IERC20(checkedDeposit);
         pairedToken = IERC20(checkedPaired);
         lenderPool = checkedLender;
+        lenderProtocol = config.lenderProtocol;
         lenderFee = config.expectedLenderFee;
         primaryExitPool = primary.pool;
         primaryExitRouter = primary.router;
@@ -271,12 +299,21 @@ contract AtomicIchiV3PoolFlashExecutor is
         flashPhase = FlashPhase.Requested;
 
         bool depositIsToken0 = lenderPool.token0() == address(depositToken);
-        lenderPool.flash(
-            address(this),
-            depositIsToken0 ? amount : 0,
-            depositIsToken0 ? 0 : amount,
-            callbackData
-        );
+        if (lenderProtocol == LenderProtocol.UniswapV3) {
+            lenderPool.flash(
+                address(this),
+                depositIsToken0 ? amount : 0,
+                depositIsToken0 ? 0 : amount,
+                callbackData
+            );
+        } else {
+            IAlgebraIntegralPool(address(lenderPool)).flash(
+                address(this),
+                depositIsToken0 ? amount : 0,
+                depositIsToken0 ? 0 : amount,
+                callbackData
+            );
+        }
 
         _requirePhase(FlashPhase.CallbackComplete);
         delete activeRequestHash;
@@ -304,6 +341,28 @@ contract AtomicIchiV3PoolFlashExecutor is
         uint256 fee1,
         bytes calldata data
     ) external {
+        if (lenderProtocol != LenderProtocol.UniswapV3) {
+            revert InvalidFlashCallback(msg.sender);
+        }
+        _completeFlash(fee0, fee1, data);
+    }
+
+    function algebraFlashCallback(
+        uint256 fee0,
+        uint256 fee1,
+        bytes calldata data
+    ) external {
+        if (lenderProtocol != LenderProtocol.AlgebraIntegral) {
+            revert InvalidFlashCallback(msg.sender);
+        }
+        _completeFlash(fee0, fee1, data);
+    }
+
+    function _completeFlash(
+        uint256 fee0,
+        uint256 fee1,
+        bytes calldata data
+    ) private {
         if (msg.sender != address(lenderPool)) {
             revert InvalidFlashCallback(msg.sender);
         }

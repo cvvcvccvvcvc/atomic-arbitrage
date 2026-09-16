@@ -63,6 +63,7 @@ import { BASE_WETH_USDC_QUICKSWAP_MARKET } from "./baseWethUsdcQuickswap.js";
 import { BASE_WETH_DEGEN_MARKET } from "./baseWethDegen.js";
 import { BASE_USDC_WTCOIN_AERODROME_V2_MARKET } from "./baseUsdcWtcoinAerodromeV2.js";
 import { SONIC_REVIEW_MARKETS } from "./sonicReviewMarkets.js";
+import { FLARE_REVIEW_MARKETS } from "./flareReviewMarkets.js";
 export {
   FLARE_CHAIN_ID,
   FLARE_REVIEW_MARKETS,
@@ -125,6 +126,7 @@ export const CANONICAL_SHADOW_MARKETS = Object.freeze(
       BASE_USDC_WTCOIN_AERODROME_V2_MARKET,
       ...BSC_REVIEW_MARKETS,
       ...SONIC_REVIEW_MARKETS,
+      ...FLARE_REVIEW_MARKETS,
     ].map((market) => [market.id, market]),
   ),
 );

@@ -18,6 +18,7 @@
     "collect:shadow:canonical": "node --env-file-if-exists=.env scripts/collectCanonicalIchiShadow.js",
     "collect:shadow:bsc": "node --env-file-if-exists=.env scripts/collectCanonicalBscShadow.js",
     "collect:shadow:sonic": "node --env-file-if-exists=.env scripts/collectCanonicalSonicShadow.js",
+    "collect:shadow:flare": "node --env-file-if-exists=.env scripts/collectCanonicalFlareShadow.js",
     "collect:shadow:base-cbbtc": "SHADOW_MARKET_IDS=base-cbbtc-weth,base-weth-cbbtc node --env-file-if-exists=.env scripts/collectCanonicalIchiShadow.js",
     "collect:shadow:base-portfolio": "SHADOW_MARKET_IDS=base-cbbtc-weth,base-weth-cbbtc,base-weth-usdc,base-usdc-weth,base-weth-cbxrp,base-cbxrp-weth,base-weth-cbeth,base-usdc-cbbtc,base-cbeth-weth,base-cbbtc-usdc,base-usdc-hydx,base-weth-mcade,base-usdc-dai,base-weth-weeth,base-weth-wolf,base-weth-bnkr,base-bnkr-weth,base-weth-facy,base-facy-weth,base-usdc-kibble,base-usdc-wtcoin,base-weth-virtual,base-weth-tibbir,base-weth-cbltc,base-weth-dextf,base-weth-cbada,base-usdc-mrdn,base-vvv-usdc,base-virtual-weth,base-virtual-ceo,base-wmtx-weth,base-eurc-weth,base-kta-weth,base-wsteth-weth,base-cbdoge-weth,base-cbltc-weth,base-cbbtc-kibble,base-treble-usdc-weth,base-treble-weth-usdc,base-weth-aixbt,base-weth-usdc-quickswap,base-weth-degen,base-usdc-wtcoin-aerodrome-v2 node --env-file-if-exists=.env scripts/collectCanonicalIchiShadow.js",
     "check:base-vault-limits": "node --env-file-if-exists=.env scripts/checkBaseVaultDepositLimits.js",
@@ -36,7 +37,7 @@
     "test:flash:fork": "hardhat test mocha test/AtomicIchiPancakeMorphoExecutor.fork.js --network baseFork",
     "test:flash:fork:p99": "hardhat test mocha test/AtomicIchiPancakeMorphoExecutor.fork.js --network baseForkP99",
     "test:flash:fork:negative": "hardhat test mocha test/AtomicIchiPancakeMorphoExecutor.negative-fork.js --network baseForkNegative",
-    "test:flare:fork": "hardhat test mocha test/FlareMarketBatch.fork.js test/AtomicIchiV3PoolFlashExecutor.fork.js --network flareFork"
+    "test:flare:fork": "hardhat test mocha test/FlareMarketBatch.fork.js test/AtomicIchiPoolFlashExecutor.fork.js --network flareFork"
   },
   "repository": {
     "type": "git",

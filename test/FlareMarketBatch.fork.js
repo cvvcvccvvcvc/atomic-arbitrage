@@ -32,7 +32,7 @@ describe("Flare review batch at one fixed block", function () {
     staticNetwork: true,
   });
 
-  it("loads all four ICHI directions and factory fee policy", async function () {
+  it("loads all six ICHI directions and factory fee policy", async function () {
     const snapshots = [];
     for (const market of FLARE_REVIEW_MARKETS) {
       try {
@@ -48,7 +48,7 @@ describe("Flare review batch at one fixed block", function () {
       }
     }
 
-    expect(snapshots).to.have.length(4);
+    expect(snapshots).to.have.length(6);
     snapshots.forEach((snapshot, index) => {
       const market = FLARE_REVIEW_MARKETS[index];
       expect(snapshot).to.include({
@@ -79,7 +79,7 @@ describe("Flare review batch at one fixed block", function () {
       );
     }
 
-    expect(snapshots).to.have.length(3);
+    expect(snapshots).to.have.length(4);
     snapshots.forEach((snapshot, index) => {
       expect(snapshot.blockHash).to.equal(FIXED_HASH);
       expect(snapshot.token0.address.toLowerCase()).to.equal(
@@ -109,10 +109,12 @@ describe("Flare review batch at one fixed block", function () {
       blockTag: FIXED_BLOCK,
     });
 
-    expect(candidates).to.have.length(4);
+    expect(candidates).to.have.length(6);
     for (const market of FLARE_REVIEW_MARKETS) {
       const [candidate] = candidates.get(market.id);
-      expect(candidate.protocol).to.equal("uniswap-v3-pool");
+      expect(candidate.protocol).to.equal(
+        market.funding.candidates[0].protocol,
+      );
       expect(capacities.get(candidate.capacityKey)).to.be.greaterThan(0n);
     }
   });

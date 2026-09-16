@@ -34,12 +34,13 @@ funding и границы размера. Domain-модель и collector не 
 для конкретного Vault. В одном процессе разрешены только рынки одной сети;
 разные сети запускаются отдельными процессами с тем же кодом.
 
-Первый Flare batch содержит четыре направления двух пар: stXRP↔FXRP и
-WFLR↔USD₮0, суммарный структурный TVL фиксированного среза около `$1.213m`.
-Он пока не включён в shadow. Market descriptors используют Ankr EVM как primary,
-dRPC как fallback, две shared SparkDEX V4 source replicas, три стандартных V3
-exit pool и три независимых SparkDEX V3 flash pool. Один generic
-`AtomicIchiV3PoolFlashExecutor` связывается constructor-конфигурацией с одним
+Первый Flare batch содержит шесть направлений трёх пар: stFLR↔WFLR,
+stXRP↔FXRP и WFLR↔USD₮0, суммарный структурный TVL фиксированного среза около
+`$2.163m`. Он запускается отдельным read-only shadow-процессом. Market
+descriptors используют Ankr EVM как primary, dRPC как fallback, три shared
+SparkDEX V4 source replicas, четыре standard-V3 exit pools и четыре
+независимых SparkDEX V3/Integral flash pools. Один generic
+`AtomicIchiPoolFlashExecutor` связывается constructor-конфигурацией с одним
 Vault, lender и максимум двумя exit pool/router; новые адреса во время сделки
 передать нельзя.
 
@@ -895,23 +896,28 @@ Hydrex source pool, Pancake router и Pancake pool заданы в bytecode, а 
 требуют точного восстановления исходных WETH/share balances. Split-параметры
 появятся только после прохождения E3 и новой версии контракта.
 
-Flare использует отдельный generic `AtomicIchiV3PoolFlashExecutor`. Его
+Flare использует отдельный generic `AtomicIchiPoolFlashExecutor`. Его
 constructor принимает typed configuration, но после deployment все Vault,
 source, lender, token, exit pool и router адреса immutable. Constructor
-проверяет chain id, single-sided orientation, lender token/fee, exit token/fee,
-router code hash и несовпадение lender/source/exits. `executeFlash` принимает
+проверяет chain id, single-sided orientation, lender protocol, code hash,
+token/fee/plugin, exit token/fee, router code hash и несовпадение
+lender/source/exits. Он поддерживает два явно перечисленных callback ABI:
+Uniswap V3 и Algebra Integral с фиксированным flash fee `0,01%`; произвольный
+lender ABI не принимается. `executeFlash` принимает
 только principal, долю primary exit в millionths, строго положительный
 `minimumProfit` и deadline. Callback проверяет caller, phase, context hash,
 точный rounded-up pool fee и факт получения principal. После split executor
 возвращает `principal+fee` lender, сохраняет начальные paired/share/deposit
 balances, обнуляет allowances и переводит оператору только surplus.
 Каждый reviewed market descriptor строит этот tuple одной общей функцией; fork
-разворачивает и проверяет отдельный immutable executor для всех четырёх
+разворачивает и проверяет отдельный immutable executor для всех шести
 направлений, включая обе стороны каждой пары.
 
 Upgradeability Enosys учитывается до планирования: concentrated-liquidity
 loader проверяет одновременно proxy code hash, EIP-1967 implementation address
-и implementation code hash на том же block. Full transaction simulation
+и implementation code hash на том же block. Событие `Upgraded(address)`
+немедленно инвалидирует локальную реплику; reload повторно доказывает новую
+identity и fail-closed останавливает market при несовпадении. Full transaction simulation
 остаётся финальной границей, поэтому upgrade или любое расхождение route state
 может только отменить сделку, а не обойти balance invariant.
 
