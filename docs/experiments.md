@@ -1329,6 +1329,35 @@ submit path в профиль не добавлены.
 его отдельно небезопасно. Rebalance той же транзакции всё равно требует свежий
 coherent snapshot, поэтому это не добавляет отдельную торговую ветку.
 
+Параллельный десятиминутный transport check через BSC Chainstack обработал
+`1,344 × 7 = 9,408` observations: `0` model/route errors, `0` прибыльных
+состояний, два безопасных stream gap, один одноблочный backfill и `209` HTTP
+attempt. В этом окне не было late-log reload, наблюдавшихся через PublicNode;
+добавлять искусственную block-задержку в общий assembler поэтому не потребовалось.
+Самым близким был USDT→THE: `11.24 bps` gross на размере `17.64 USDT`, но
+после `0.0088 USDT` Aave premium оставалось лишь `$0.011` до gas. Референсный
+BSC full-cycle fork использовал `1.291m gas`, или около `$0.046` при измеренных
+`0.05 gwei`; даже без дополнительного резерва состояние отрицательно. Это cost
+estimate, а не минимальный profit threshold: итоговый gate остаётся строго
+`netProfit > 0`.
+
+Полный часовой control run `20260916T114257Z-bsc7-1h-b0ba484` завершился с
+exit `0`: `7,975` observations на каждый из семи рынков (`55,825` всего),
+`0` прибыльных состояний, `0` RPC/model/route failures. PublicNode создал `32`
+transport gap, три одноблочных backfill и около `29` общих reload на рынок;
+всего потребовалось `2,318` HTTP attempt. Три «unknown event» в старом release
+являлись уже классифицированным `RewardsCollected`; текущий decoder обрабатывает
+их как безопасную причину reload. Десятиминутный Chainstack check использовал
+примерно вдвое меньше HTTP в пересчёте на час и не встретил late logs, но
+экономического результата не изменил.
+
+При текущих `$45.1k` direct-principal TVL и Aave premium `5 bps` постоянный BSC
+shadow не запускается. Он не окупает отдельный network stream по этому окну;
+остаются суточный watcher закрытых Vault и воспроизводимые descriptors. Решение
+пересматривается после открытия крупного Vault, появления более дешёвого flash
+principal либо отдельного нового измерения, а не через постоянный платный idle
+monitoring.
+
 Отдельный cold-path registry содержит 25 BSC Vault с нулевым deposit limit и
 последним известным суммарным TVL около `$468,960`. Live-проверка на блоке
 `122,215,113` получила `25 closed / 0 attention` через primary RPC. Вся сеть
@@ -1348,6 +1377,14 @@ Linea `11 / ~$94k`, Nibiru `4 / ~$40.8k`, Ethereum `9 / ~$161.7k` и Flare
 `7 / ~$232.8k`. Порог строки равен `$1k`; дубликаты нескольких Polygon factory
 сведены по Vault address. Эти profiles пока не запускаются: сначала нужен
 явный RPC каждой сети и live-подтверждение одного batched чтения.
+
+Hot runtime новой сети запускается только при суммарном deposit-open TVL не
+меньше `$20k`; меньший открытый слой не окупает отдельные WSS, bootstrap и
+replicas и остаётся в daily Multicall watch. Это network-level gate: небольшой
+Vault внутри уже оплаченного потока не исключается автоматически. Для Ethereum
+до gas-inclusive доказательства применяется более строгий research floor
+`$50k` на один Vault; `eth_call` остаётся бесплатным preflight, но отправленный
+revert тратит gas.
 
 ## E8: Sonic review batch и canonical shadow
 

@@ -56,6 +56,12 @@ describe("Vault limit watch", function () {
     expect(vaultLimitWatchProfile("bsc").candidates).to.equal(
       BSC_VAULT_LIMIT_WATCHLIST,
     );
+    expect(vaultLimitWatchProfile("flare").providerEnvironment.rpc).to.deep.equal([
+      "FLARE_EVM_ANCR_RPC",
+      "FLARE_DRPC_RPC",
+      "FLARE_CHAINSTACK_RPC",
+      "FLARE_RPC",
+    ]);
     expect(BSC_VAULT_LIMIT_WATCHLIST).to.have.length(25);
     expect(
       BSC_VAULT_LIMIT_WATCHLIST.reduce(

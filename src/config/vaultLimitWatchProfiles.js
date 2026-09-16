@@ -82,7 +82,12 @@ const PROFILES = Object.freeze({
     id: "flare",
     chainId: 14,
     providerEnvironment: Object.freeze({
-      rpc: Object.freeze(["FLARE_CHAINSTACK_RPC", "FLARE_RPC"]),
+      rpc: Object.freeze([
+        "FLARE_EVM_ANCR_RPC",
+        "FLARE_DRPC_RPC",
+        "FLARE_CHAINSTACK_RPC",
+        "FLARE_RPC",
+      ]),
     }),
     candidates: COLD_VAULT_LIMIT_WATCHLISTS.flare,
   }),
