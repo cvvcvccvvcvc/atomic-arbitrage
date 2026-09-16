@@ -109,6 +109,7 @@ describe("Base Morpho candidate auditor", function () {
         },
       },
       executorArtifact: { abi: [], bytecode: "0x01" },
+      minimumBlockAgeMs: 0,
       async simulate({ minimumSurplusUSDC, gasLimit }) {
         calls.push({ minimumSurplusUSDC, gasLimit });
         return {
@@ -153,6 +154,7 @@ describe("Base Morpho candidate auditor", function () {
         },
       },
       executorArtifact: { abi: [], bytecode: "0x01" },
+      minimumBlockAgeMs: 0,
     });
     const result = await auditor.audit({
       spec: canonicalShadowMarket("base-usdc-weth"),
@@ -164,5 +166,40 @@ describe("Base Morpho candidate auditor", function () {
       reason: "configured-route-not-locally-profitable",
     });
     expect(requests).to.equal(0);
+  });
+
+  it("waits for canonical state propagation and retries only deployment readiness", async function () {
+    const waits = [];
+    let simulations = 0;
+    const auditor = new BaseMorphoCandidateAuditor({
+      rpcClient: { async request() { return "0xa"; } },
+      executorArtifact: { abi: [], bytecode: "0x01" },
+      wallClockMs: () => 1_000_000,
+      async wait(milliseconds) { waits.push(milliseconds); },
+      async simulate() {
+        simulations += 1;
+        if (simulations === 1) {
+          throw new Error("transient executor deployment failed in simulation");
+        }
+        return {
+          executable: true,
+          surplusUSDC: 40_000n,
+          executionGas: 1_000n,
+          simulationContext: { number: 1001, parentHash: HASH, timestamp: 1_001 },
+          marketFingerprint: exactFingerprint,
+          feeUpperBounds: {
+            l1DataFeeUpperBoundWei: 0n,
+            operatorFeeWei: 0n,
+          },
+        };
+      },
+    });
+    await auditor.audit({
+      spec: canonicalShadowMarket("base-usdc-weth"),
+      block: { number: 1000, hash: HASH, timestamp: 1_000 },
+      routePlans: routePlans(),
+    });
+    expect(waits).to.deep.equal([5_000, 1_000]);
+    expect(simulations).to.equal(3);
   });
 });

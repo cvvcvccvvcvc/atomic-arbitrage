@@ -930,6 +930,13 @@ fingerprint обязан совпасть с локальной replica. Gas lim
 ценовым reserve и округлением вверх. Вторая симуляция использует этот USDC cost
 плюс один base unit как on-chain `minimumSurplusUSDC`.
 
+Chainstack canonical stream и официальный Base simulation backend публикуют
+один block не одновременно. Read-only auditor поэтому начинает pinned simulation
+только после возраста block в 5 секунд. Если constructor всё ещё не видит
+Morpho code, ровно один readiness retry разрешён через 1 секунду. Другие RPC
+ошибки и contract reverts не повторяются. Это задержка сбора canonical evidence;
+она не входит в будущий pending decision-to-submit path.
+
 Canonical exact режим является выборочной проверкой модели. Он не подписывает и
 не отправляет транзакции, а cache неизменившегося candidate fingerprint не
 разрешён для будущего submit. Production path обязан повторить exact simulation

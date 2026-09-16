@@ -144,7 +144,10 @@ Pancake. Общий canonical collector по-прежнему выбирает �
 `eth_simulateV1` на pinned canonical block через официальный Base Flashblocks
 HTTP. Первая симуляция измеряет gas и upper bounds L1/operator fee; вторая
 использует `minimumProfit = полный gas budget в USDC + 1`. Режим не содержит
-signer и не отправляет транзакции.
+signer и не отправляет транзакции. Canonical shadow ждёт, пока block станет не
+моложе 5 секунд: Chainstack WSS может сообщить block раньше, чем официальный
+Base simulation backend опубликует его state. Только ошибка transient deploy
+получает один дополнительный retry через 1 секунду.
 
 Временное отключение deposit во Vault (`depositMax <= minimumDeposit`) является
 обычным недоступным состоянием одного рынка: collector пишет skip observation и

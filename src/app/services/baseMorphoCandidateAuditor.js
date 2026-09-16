@@ -149,6 +149,10 @@ export class BaseMorphoCandidateAuditor {
   #gasLimitMultiplierBps;
   #priceMultiplierBps;
   #refreshBlocks;
+  #minimumBlockAgeMs;
+  #readinessRetryMs;
+  #wallClockMs;
+  #wait;
   #simulate;
   #evaluate;
   #audit = null;
@@ -159,6 +163,11 @@ export class BaseMorphoCandidateAuditor {
     gasLimitMultiplierBps = 12_000n,
     priceMultiplierBps = 10_100n,
     refreshBlocks = 60,
+    minimumBlockAgeMs = 5_000,
+    readinessRetryMs = 1_000,
+    wallClockMs = () => Date.now(),
+    wait = (milliseconds) =>
+      new Promise((resolve) => setTimeout(resolve, milliseconds)),
     simulate = simulateTransientMorphoExecutor,
     evaluate = evaluatePoolFlashCandidate,
   }) {
@@ -177,11 +186,24 @@ export class BaseMorphoCandidateAuditor {
     if (!Number.isInteger(refreshBlocks) || refreshBlocks <= 0) {
       throw new TypeError("refreshBlocks must be a positive integer");
     }
+    if (!Number.isInteger(minimumBlockAgeMs) || minimumBlockAgeMs < 0) {
+      throw new TypeError("minimumBlockAgeMs must be a non-negative integer");
+    }
+    if (!Number.isInteger(readinessRetryMs) || readinessRetryMs < 0) {
+      throw new TypeError("readinessRetryMs must be a non-negative integer");
+    }
+    if (typeof wallClockMs !== "function" || typeof wait !== "function") {
+      throw new TypeError("wallClockMs and wait must be functions");
+    }
     this.#rpcClient = rpcClient;
     this.#executorArtifact = executorArtifact;
     this.#gasLimitMultiplierBps = gasLimitMultiplierBps;
     this.#priceMultiplierBps = priceMultiplierBps;
     this.#refreshBlocks = refreshBlocks;
+    this.#minimumBlockAgeMs = minimumBlockAgeMs;
+    this.#readinessRetryMs = readinessRetryMs;
+    this.#wallClockMs = wallClockMs;
+    this.#wait = wait;
     this.#simulate = simulate;
     this.#evaluate = evaluate;
   }
@@ -212,6 +234,11 @@ export class BaseMorphoCandidateAuditor {
     }
 
     const blockParameter = `0x${BigInt(block.number).toString(16)}`;
+    const readinessWaitMs = Math.max(
+      0,
+      block.timestamp * 1_000 + this.#minimumBlockAgeMs - this.#wallClockMs(),
+    );
+    if (readinessWaitMs > 0) await this.#wait(readinessWaitMs);
     const gasPriceWei = BigInt(
       await this.#rpcClient.request("eth_gasPrice", []),
     );
@@ -223,12 +250,27 @@ export class BaseMorphoCandidateAuditor {
       blockParameter,
     };
     const runSimulation = async ({ minimumProfit, gasLimit }) => {
-      const result = validateSimulation({
-        result: await this.#simulate({
+      const simulate = () =>
+        this.#simulate({
           ...common,
           minimumSurplusUSDC: minimumProfit,
           ...(gasLimit === undefined ? {} : { gasLimit }),
-        }),
+        });
+      let simulated;
+      try {
+        simulated = await simulate();
+      } catch (error) {
+        if (
+          this.#readinessRetryMs === 0 ||
+          error?.message !== "transient executor deployment failed in simulation"
+        ) {
+          throw error;
+        }
+        await this.#wait(this.#readinessRetryMs);
+        simulated = await simulate();
+      }
+      const result = validateSimulation({
+        result: simulated,
         block,
         localFingerprint,
       });
