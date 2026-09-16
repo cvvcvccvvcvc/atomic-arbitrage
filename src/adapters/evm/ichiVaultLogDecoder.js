@@ -31,6 +31,7 @@ const SOURCE_POOL_EVENTS = new Interface([
   "event Plugin(address newPluginAddress)",
   "event PluginConfig(uint8 newPluginConfig)",
   "event Skim(address indexed to, uint256 amount0, uint256 amount1)",
+  "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 price, uint128 liquidity, int24 tick)",
   "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 price, uint128 liquidity, int24 tick, uint24 overrideFee, uint24 pluginFee)",
   "event TickSpacing(int24 newTickSpacing)",
 ]);

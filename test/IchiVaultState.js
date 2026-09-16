@@ -380,6 +380,24 @@ describe("ICHI Vault state log decoder", function () {
     expect(rebalance.reason).to.contain("Rebalance");
   });
 
+  it("normalizes a standard Swap emitted by an Algebra-style source", function () {
+    const swap = decodeIchiVaultStateLog(
+      encodedLog(
+        standardPool,
+        "Swap",
+        [ADDRESSES.user, ADDRESSES.user, 1n, -2n, 123n, 456n, -7],
+        ADDRESSES.sourcePool,
+      ),
+      snapshot,
+    );
+
+    expect(swap).to.include({
+      kind: "sourceSwap",
+      sqrtPriceX96: 123n,
+      tick: -7,
+    });
+  });
+
   it("ignores fee-free burn-zero and invalidates position or beacon changes", function () {
     const burnZero = decodeIchiVaultStateLog(
       encodedLog(

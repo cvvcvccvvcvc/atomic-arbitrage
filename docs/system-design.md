@@ -472,6 +472,12 @@ view для локального выбора размера и выполняе
 Pancake calldata. Нерелевантные partial headers без нового `marketRevision` не
 запускают повторный расчёт.
 
+Algebra state ABI и event ABI определяются независимо. Source с
+`globalState/tickTable` может испускать как Integral `Swap` с полями
+`overrideFee/pluginFee`, так и стандартный семипольный V3 `Swap`; обе формы
+нормализуются в одно обновление цены, liquidity и tick. Неизвестная сигнатура
+по-прежнему закрывает текущую generation и вызывает полный reload.
+
 На max/p99 E2-blocks exact `$2k/$3k/$5k` выходы составляли `0.265–0.631 WETH`.
 Для всех них optimum остался 100% Pancake. На max block Aerodrome leg впервые
 появился около `5 WETH`: split улучшил gross output на $0.163969. Поэтому
