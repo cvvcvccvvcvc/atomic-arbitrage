@@ -1344,6 +1344,12 @@ gaps/errors/reloads/route failures и `0/192` failed HTTP calls. Редкий
 `CollectFees` остаётся корректной причиной reload, пока точный переход fee
 checkpoints не доказан отдельно.
 
+Часовой серверный run затем обнаружил вторую форму того же ABI-смешения:
+SwapX source USDC/wS испустил стандартный `Burn` без Integral-поля
+`pluginFee`. Topic и payload проверены на реальном блоке; decoder теперь
+принимает обе формы и сохраняет прежнее правило: чужой Burn не меняет Vault
+replica, Burn принадлежащей Vault позиции вызывает fail-closed reload.
+
 ## Артефакты research
 
 Тема эксперимента зарегистрирована в

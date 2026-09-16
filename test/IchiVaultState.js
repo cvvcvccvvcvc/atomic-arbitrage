@@ -313,6 +313,7 @@ describe("ICHI Vault state log decoder", function () {
     "event CommunityFee(uint16 communityFeeNew)",
   ]);
   const standardPool = new Interface([
+    "event Burn(address indexed owner, int24 indexed tickLower, int24 indexed tickUpper, uint128 amount, uint256 amount0, uint256 amount1)",
     "event Flash(address indexed sender, address indexed recipient, uint256 amount0, uint256 amount1, uint256 paid0, uint256 paid1)",
     "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick)",
   ]);
@@ -417,6 +418,15 @@ describe("ICHI Vault state log decoder", function () {
       ),
       snapshot,
     );
+    const externalStandardBurn = decodeIchiVaultStateLog(
+      encodedLog(
+        standardPool,
+        "Burn",
+        [ADDRESSES.user, -100, 100, 1n, 2n, 3n],
+        ADDRESSES.sourcePool,
+      ),
+      snapshot,
+    );
     const upgraded = decodeIchiVaultStateLog(
       encodedLog(
         beacon,
@@ -429,6 +439,7 @@ describe("ICHI Vault state log decoder", function () {
 
     expect(burnZero).to.equal(null);
     expect(burnPosition).to.include({ kind: "invalidate" });
+    expect(externalStandardBurn).to.equal(null);
     expect(upgraded).to.include({ kind: "invalidate" });
   });
 
