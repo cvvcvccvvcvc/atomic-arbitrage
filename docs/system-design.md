@@ -568,6 +568,13 @@ Funding не выбирается произвольным параметром 
 или lender появляется отдельный проверенный funding executor только после
 конкретного экономического доказательства.
 
+Pool-based flash lender обязан быть отделён и от source pool, и от всех pool в
+exit route. Во время flash callback lender держит reentrancy lock: ICHI withdraw
+может burn/collect позиции source pool, а закрывающий swap обращается к exit pool.
+Совпадение любой из этих ролей поэтому считается несовместимым ещё при сборке
+market descriptor. Ослабить это правило можно только после отдельного fork-proof
+для конкретной реализации pool.
+
 На Base Aave V3, Balancer V2/V3 и Euler EVK дают дополнительные источники.
 Aave на текущем состоянии берёт 5 bps; Balancer и unhooked Euler могут не брать
 отдельный premium, но их полезные balances обычно существенно меньше Morpho.
