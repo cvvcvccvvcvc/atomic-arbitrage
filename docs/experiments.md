@@ -1323,6 +1323,12 @@ smoke одной connection. Следующий gate — один час read-on
 он решает, оправдан ли постоянный BSC network stream. Ни executor, ни ключ, ни
 submit path в профиль не добавлены.
 
+Промежуточный batch checkpoint встретил farming-версию ICHI Vault: перед
+`Rebalance` она дважды испустила `RewardsCollected(uint256,uint256)`. Event
+добавлен в общий Vault ABI и остаётся консервативной причиной reload; игнорировать
+его отдельно небезопасно. Rebalance той же транзакции всё равно требует свежий
+coherent snapshot, поэтому это не добавляет отдельную торговую ветку.
+
 Отдельный cold-path registry содержит 25 BSC Vault с нулевым deposit limit и
 последним известным суммарным TVL около `$468,960`. Live-проверка на блоке
 `122,215,113` получила `25 closed / 0 attention` через primary RPC. Вся сеть

@@ -302,6 +302,7 @@ describe("ICHI Vault state log decoder", function () {
   const vault = new Interface([
     "event Deposit(address indexed sender, address indexed to, uint256 shares, uint256 amount0, uint256 amount1)",
     "event Rebalance(int24 tick, uint256 totalAmount0, uint256 totalAmount1, uint256 feeAmount0, uint256 feeAmount1, uint256 totalSupply)",
+    "event RewardsCollected(uint256 reward, uint256 bonusReward)",
   ]);
   const token = new Interface([
     "event Transfer(address indexed from, address indexed to, uint256 value)",
@@ -379,6 +380,21 @@ describe("ICHI Vault state log decoder", function () {
     });
     expect(rebalance).to.include({ kind: "invalidate" });
     expect(rebalance.reason).to.contain("Rebalance");
+  });
+
+  it("recognizes farming rewards and reloads the Vault conservatively", function () {
+    const rewards = decodeIchiVaultStateLog(
+      encodedLog(
+        vault,
+        "RewardsCollected",
+        [1n, 0n],
+        ADDRESSES.vault,
+      ),
+      snapshot,
+    );
+
+    expect(rewards).to.include({ kind: "invalidate" });
+    expect(rewards.reason).to.contain("RewardsCollected");
   });
 
   it("normalizes a standard Swap emitted by an Algebra-style source", function () {

@@ -13,6 +13,7 @@ const VAULT_EVENTS = new Interface([
   "event Hysteresis(address indexed sender, uint256 hysteresis)",
   "event OwnershipTransferred(address indexed previousOwner, address indexed newOwner)",
   "event Rebalance(int24 tick, uint256 totalAmount0, uint256 totalAmount1, uint256 feeAmount0, uint256 feeAmount1, uint256 totalSupply)",
+  "event RewardsCollected(uint256 reward, uint256 bonusReward)",
   "event SetAuxTwapPeriod(address sender, uint32 newAuxTwapPeriod)",
   "event SetTwapPeriod(address sender, uint32 newTwapPeriod)",
   "event Transfer(address indexed from, address indexed to, uint256 value)",
