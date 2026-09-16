@@ -31,6 +31,12 @@ Multi-venue контракт пока не реализован.
 актуальный fork engine, shadow-наблюдение на Base Flashblocks, полный E5 review и
 отдельное решение о production.
 
+Первый production-safety компонент уже отделён от sender:
+`FileActionGuard` атомарно сохраняет hash подписанной транзакции до отправки и
+fail-closed блокирует следующую action при неизвестном результате, restart или
+повреждённом состоянии. Он не содержит ключа, signer или submit path и сам по
+себе не разрешает live execution.
+
 ## Локальная проверка
 
 Требуются Node.js 22+ и архивный Base RPC. URL передаётся только локально через
@@ -197,6 +203,12 @@ submit.
   — как локальный размер соединён с одной exact simulation без блокировки WSS.
 - [`docs/decisions/0014-filtered-receipt-shadow.md`](docs/decisions/0014-filtered-receipt-shadow.md)
   — как атомарность receipt сохраняется без глобального transaction stream.
+- [`docs/decisions/0015-descriptor-driven-multi-market-shadow.md`](docs/decisions/0015-descriptor-driven-multi-market-shadow.md)
+  — как один chain process обслуживает batch рынков без per-market RPC.
+- [`docs/decisions/0016-flare-gas-inclusive-exact-gate.md`](docs/decisions/0016-flare-gas-inclusive-exact-gate.md)
+  — gas-inclusive exact simulation Flare без deploy и подписи.
+- [`docs/decisions/0017-durable-transaction-boundary.md`](docs/decisions/0017-durable-transaction-boundary.md)
+  — durable transaction identity и fail-closed restart до будущего sender.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.

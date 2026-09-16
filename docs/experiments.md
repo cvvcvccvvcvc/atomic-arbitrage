@@ -1226,6 +1226,11 @@ route failures, failed RPC и fallback. Один `canonical-reload` у
 
 До canary нужны:
 
+- durable action boundary реализована и проверена отдельно от signer/submit:
+  transaction hash сохраняется до внешнего эффекта, unknown result и restart
+  блокируют новую action, corrupt state fail-closed; production wiring всё ещё
+  отсутствует;
+
 - тесты каждого final-balance и access-control invariant;
 - fork-тесты всех разрешённых contract addresses и token orientation;
 - fuzz границ amount, decimals, rounding, split sum и deadline;

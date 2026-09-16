@@ -990,6 +990,16 @@ amount и expected block. Неизвестный receipt, replacement или res
 следующую capital action до reconciliation. Нельзя автоматически очищать guard
 по timeout.
 
+Эта граница теперь реализована отдельно от sender в `FileActionGuard`. Hash уже
+подписанной окончательной транзакции является `operationId` и записывается через
+`fsync + atomic rename` до первого сетевого эффекта. Один filesystem lease
+исключает параллельных владельцев, corrupt state закрывает execution, а смена
+identity при обновлении или очистке запрещена. Lease после crash не считается
+stale по времени или PID. Реализация пока не содержит signer, raw transaction,
+submit transport или ключ; она не меняет read-only статус runtime. Полный
+контракт и ограничения закреплены в
+[`0017-durable-transaction-boundary.md`](decisions/0017-durable-transaction-boundary.md).
+
 ## Отказы и границы атомарности
 
 | Событие | Результат | Обязательная реакция |
