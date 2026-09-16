@@ -63,6 +63,7 @@ export async function evaluatePoolFlashCandidate({
     nativeCostWei: maximumNativeGasCost,
     gasLimit,
     gasPriceWei,
+    estimate,
   });
   requireBigInt(
     "maximumGasCostDepositToken",

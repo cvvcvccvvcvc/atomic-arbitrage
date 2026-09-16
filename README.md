@@ -136,6 +136,16 @@ market fingerprint переиспользует audit не более 60 blocks;
 `exactAudit.gasProfitable=true` является shadow evidence, а не разрешением на
 submit.
 
+Base имеет отдельный read-only режим `npm run collect:shadow:base:exact` для
+единственного уже реализованного executor-маршрута `base-usdc-weth` через
+Pancake. Общий canonical collector по-прежнему выбирает лучший локальный exit,
+но exact auditor оценивает именно Pancake-кандидат и не приписывает контракту
+прибыль Aerodrome. Только локально положительное состояние вызывает
+`eth_simulateV1` на pinned canonical block через официальный Base Flashblocks
+HTTP. Первая симуляция измеряет gas и upper bounds L1/operator fee; вторая
+использует `minimumProfit = полный gas budget в USDC + 1`. Режим не содержит
+signer и не отправляет транзакции.
+
 Временное отключение deposit во Vault (`depositMax <= minimumDeposit`) является
 обычным недоступным состоянием одного рынка: collector пишет skip observation и
 продолжает остальные рынки. Некорректный тип/отрицательное значение limit и
@@ -211,6 +221,8 @@ submit.
   — gas-inclusive exact simulation Flare без deploy и подписи.
 - [`docs/decisions/0017-durable-transaction-boundary.md`](docs/decisions/0017-durable-transaction-boundary.md)
   — durable transaction identity и fail-closed restart до будущего sender.
+- [`docs/decisions/0018-base-morpho-exact-audit.md`](docs/decisions/0018-base-morpho-exact-audit.md)
+  — pinned-block gas-inclusive проверка готового Base Morpho/Pancake маршрута.
 
 Исходное исследование Vault и CEX/DEX-выходов находится в соседнем
 `research/docs/vaults/base-weth-usdc-exit-routes-20260911.md`.

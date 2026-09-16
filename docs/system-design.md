@@ -913,6 +913,29 @@ balances, обнуляет allowances и переводит оператору �
 разворачивает и проверяет отдельный immutable executor для всех шести
 направлений, включая обе стороны каждой пары.
 
+### Base canonical exact gate
+
+Base canonical shadow хранит более широкий набор exit routes, чем первый
+restricted executor. Поэтому exact gate не использует глобального локального
+победителя: для `base-usdc-weth` он отдельно находит Morpho/Pancake plan. Если
+прибылен только Aerodrome, observation остаётся полезным для будущего executor,
+но RPC exact audit не запускается и текущий контракт не считается исполнимым.
+
+Для положительного Pancake plan официальный Base Flashblocks HTTP выполняет
+transient `eth_simulateV1` на canonical block. Возвращённый simulated block
+обязан непосредственно продолжать этот block, а Vault, source и Pancake
+fingerprint обязан совпасть с локальной replica. Gas limit получает 20% reserve.
+К execution gas добавляются верхние границы L1 data и operator fee из
+`GasPriceOracle`. Общая стоимость ETH переводится в USDC по Pancake spot с 1%
+ценовым reserve и округлением вверх. Вторая симуляция использует этот USDC cost
+плюс один base unit как on-chain `minimumSurplusUSDC`.
+
+Canonical exact режим является выборочной проверкой модели. Он не подписывает и
+не отправляет транзакции, а cache неизменившегося candidate fingerprint не
+разрешён для будущего submit. Production path обязан повторить exact simulation
+на свежем pending state, сохранить signed transaction identity durable guard и
+только затем отправить те же calldata и gas bounds.
+
 До публичного deployment Flare проверяет тот же immutable executor через Ankr
 state override. Pinned-block constructor call получает config-specific runtime
 code; transient state воспроизводит operator slot и исходное состояние

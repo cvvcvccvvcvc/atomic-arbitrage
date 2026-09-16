@@ -1564,6 +1564,29 @@ USD₮0→WFLR дал `23` локально положительных observati
 20% gas reserve, но не разрешает deploy или submit: отсутствуют fresh-before-send
 coordination, durable action guard, receipt reconciliation и private transport.
 
+## E10: Base canonical exact audit готового маршрута
+
+Canonical portfolio показывает локальную экономику 43 Base markets, но
+реализованный `AtomicIchiPancakeMorphoExecutor` исполняет только
+`base-usdc-weth` через Pancake 1 bp. Режим
+`npm run collect:shadow:base:exact` сохраняет эту границу: лучший Aerodrome
+кандидат не подменяет Pancake plan, и отрицательный Pancake plan не создаёт
+exact RPC.
+
+Положительный Pancake plan проверяется transient `eth_simulateV1` на pinned
+canonical block через `https://mainnet-preconf.base.org`. Simulated context
+должен иметь canonical block своим parent, а 17 полей Vault/source/exit
+fingerprint должны совпасть с локальной replica. Первая симуляция использует
+`minimumSurplusUSDC=1`, измеряет execution gas и читает upper bounds L1 data и
+operator fee в том же bundle. После 20% gas-limit reserve и 1% WETH/USDC price
+reserve вторая симуляция получает `minimumSurplusUSDC = gas cost + 1`.
+
+30-секундный wiring smoke 16 сентября 2026 обработал `16` blocks с нулём gaps,
+errors и route failures. Все состояния были локально отрицательными, поэтому
+exact endpoint получил `0` вызовов. Это подтверждает дешёвый negative path и
+корректный запуск профиля; положительное gas-inclusive evidence требует более
+длинного ограниченного прогона.
+
 ## Артефакты research
 
 Тема эксперимента зарегистрирована в

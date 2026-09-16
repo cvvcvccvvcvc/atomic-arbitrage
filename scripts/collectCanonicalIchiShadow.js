@@ -29,6 +29,7 @@ import {
 import { loadCanonicalGapBackfill } from "../src/adapters/evm/loadCanonicalGapBackfill.js";
 import { createSharedSnapshotLoader } from "../src/app/services/sharedSnapshotLoader.js";
 import { FlarePoolFlashCandidateAuditor } from "../src/app/services/flarePoolFlashCandidateAuditor.js";
+import { BaseMorphoCandidateAuditor } from "../src/app/services/baseMorphoCandidateAuditor.js";
 import { canonicalMarketLogFilters } from "../src/adapters/evm/canonicalMarketLogFilters.js";
 import { HttpJsonRpcClient } from "../src/adapters/base/httpJsonRpcClient.js";
 import { sendWithRpcFallback } from "../src/adapters/evm/sendWithRpcFallback.js";
@@ -214,12 +215,15 @@ function exactAuditObservation(audit) {
     estimatedExecutionGas: audit.estimate?.executionGas ?? null,
     gasLimit: audit.gasLimit ?? null,
     maximumNativeGasCost: audit.maximumNativeGasCost ?? null,
+    additionalNativeCostWei: audit.additionalNativeCostWei ?? null,
+    maximumTotalNativeCost: audit.maximumTotalNativeCost ?? null,
     maximumGasCostDepositToken: audit.maximumGasCostDepositToken ?? null,
     transactionMinimumProfit: audit.transactionMinimumProfit ?? null,
     exactProfitBaseUnits: audit.exact?.profit ?? null,
     exactNetAfterMaximumGas: audit.exactNetAfterMaximumGas ?? null,
     exactBlockNumber: audit.exactBlockNumber ?? null,
     exactBlockHash: audit.exactBlockHash ?? null,
+    configuredRouteId: audit.configuredRouteId ?? null,
     runtimeHash: audit.runtimeHash ?? null,
     estimateRevert: audit.estimate?.revert ?? null,
     exactRevert: audit.exact?.revert ?? null,
@@ -391,19 +395,27 @@ const exactRpc = {
   byMethod: {},
 };
 if (exactAuditProfile !== undefined) {
-  if (exactAuditProfile !== "flare-pool-flash" || chainId !== 14) {
+  const isFlare = exactAuditProfile === "flare-pool-flash" && chainId === 14;
+  const isBase = exactAuditProfile === "base-morpho-pancake" && chainId === 8453;
+  if (!isFlare && !isBase) {
     throw new Error(
       `unsupported exact audit profile ${exactAuditProfile} for chain ${chainId}`,
     );
   }
   const exactRpcUrl = process.env.SHADOW_EXACT_RPC_URL;
   if (typeof exactRpcUrl !== "string" || !exactRpcUrl.startsWith("http")) {
-    throw new Error("SHADOW_EXACT_RPC_URL must configure the Flare Ankr HTTP endpoint");
+    throw new Error("SHADOW_EXACT_RPC_URL must configure an exact-audit HTTP endpoint");
   }
+  if (isBase && (specs.length !== 1 || specs[0].id !== "base-usdc-weth")) {
+    throw new Error("base-morpho-pancake exact audit requires only base-usdc-weth");
+  }
+  const artifactName = isFlare
+    ? "AtomicIchiPoolFlashExecutor"
+    : "AtomicIchiPancakeMorphoExecutor";
   const artifact = JSON.parse(
     readFileSync(
       new URL(
-        "../artifacts/contracts/AtomicIchiPoolFlashExecutor.sol/AtomicIchiPoolFlashExecutor.json",
+        `../artifacts/contracts/${artifactName}.sol/${artifactName}.json`,
         import.meta.url,
       ),
     ),
@@ -429,7 +441,7 @@ if (exactAuditProfile !== undefined) {
     },
   };
   exactRpc.enabled = true;
-  exactCandidateAuditor = new FlarePoolFlashCandidateAuditor({
+  const commonExactOptions = {
     rpcClient: exactRpcClient,
     executorArtifact: artifact,
     gasLimitMultiplierBps: positiveBigInt(
@@ -442,7 +454,17 @@ if (exactAuditProfile !== undefined) {
       process.env.SHADOW_EXACT_REFRESH_BLOCKS,
       60,
     ),
-  });
+  };
+  exactCandidateAuditor = isFlare
+    ? new FlarePoolFlashCandidateAuditor(commonExactOptions)
+    : new BaseMorphoCandidateAuditor({
+        ...commonExactOptions,
+        priceMultiplierBps: positiveBigInt(
+          "SHADOW_EXACT_PRICE_MULTIPLIER_BPS",
+          process.env.SHADOW_EXACT_PRICE_MULTIPLIER_BPS,
+          10_100n,
+        ),
+      });
 }
 const canonicalLogFilters = canonicalMarketLogFilters(specs);
 const durationSeconds = positiveInteger(
@@ -1013,6 +1035,7 @@ async function evaluate(runtime, block, logCount) {
         block,
         marketView,
         selected,
+        routePlans,
       });
       if (exactAudit.reused) runtime.stats.exactAuditReuses += 1;
       else if (exactAudit.auditable !== false) runtime.stats.exactAudits += 1;
