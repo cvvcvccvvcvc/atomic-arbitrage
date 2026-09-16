@@ -913,6 +913,16 @@ balances, обнуляет allowances и переводит оператору �
 разворачивает и проверяет отдельный immutable executor для всех шести
 направлений, включая обе стороны каждой пары.
 
+До публичного deployment Flare может проверять тот же immutable executor через
+Ankr state override. Первый pinned-block `eth_call` выполняет constructor и
+получает config-specific runtime code; второй временно подставляет этот code и
+constructor storage в несуществующий адрес и вызывает `executeFlash`. Только
+локально положительный кандидат получает такой exact call и последующий
+`eth_estimateGas`, поэтому отрицательные blocks не создают RPC hot path.
+Runtime hash, operator getter, storage layout и block identity обязаны
+проверяться до исполнения. dRPC остаётся canonical/fallback transport и не
+используется для override simulation.
+
 Upgradeability Enosys учитывается до планирования: concentrated-liquidity
 loader проверяет одновременно proxy code hash, EIP-1967 implementation address
 и implementation code hash на том же block. Событие `Upgraded(address)`

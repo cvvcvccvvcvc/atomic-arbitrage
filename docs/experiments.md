@@ -1513,6 +1513,28 @@ route failures и failed RPC. Он использовал `77` HTTP calls (`53 e
 короткий интервал положительных текущих состояний не было; это не является
 оценкой структурной прибыльности рынков.
 
+Flare HTTP capability probe уточнил путь к exact gate без публичного deploy.
+Ankr и dRPC вернули `-32601` на `eth_simulateV1`. Ankr при этом поддержал
+`eth_call` и `eth_estimateGas` с code/state override (`436/684 ms` на
+минимальном probe); dRPC такие запросы не маршрутизировал. Обычный Ankr
+`eth_call` выполнил реальный constructor stFLR executor за `967 ms` и вернул
+`11 315` bytes immutable runtime code. Второй вызов временно подставил этот code
+и operator storage в несуществующий адрес и за `135 ms` прошёл полный
+`flash → deposit → withdraw → exit`; текущее отрицательное состояние завершилось
+ожидаемым `Unprofitable(1000.100000000000000001,
+998.760772570794019892)` без deploy или изменения chain state.
+
+Следующий execution gate поэтому не требует постоянной RPC-нагрузки: локальная
+модель продолжает отбрасывать отрицательные blocks, а только положительный
+кандидат получает pinned-block state-override `eth_call` и затем
+`eth_estimateGas`. Реализация должна воспроизвести constructor storage, включая
+ReentrancyGuard, проверить runtime hash/operator getter, вычесть gas в единицах
+deposit token и запретить отправку при любом несовпадении. Это доказанный
+simulation transport, но ещё не production approval. Официальная Flare
+документация описывает стандартный Ethereum RPC и обычную отправку raw
+transaction; документированного private-transaction метода не найдено, поэтому
+конфиденциальная submission остаётся отдельной незакрытой границей.
+
 ## Артефакты research
 
 Тема эксперимента зарегистрирована в
