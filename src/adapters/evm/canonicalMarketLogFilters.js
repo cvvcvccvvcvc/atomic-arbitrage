@@ -5,6 +5,10 @@ import {
   CONSTANT_PRODUCT_EVENT_TOPICS,
   CONSTANT_PRODUCT_TRANSFER_FEE_TOPICS,
 } from "./constantProductLogDecoder.js";
+import {
+  BALANCER_V2_POOL_EVENT_TOPICS,
+  BALANCER_V2_VAULT_EVENT_TOPICS,
+} from "./balancerV2LogDecoder.js";
 
 const TRANSFER_TOPIC = id("Transfer(address,address,uint256)");
 
@@ -48,11 +52,15 @@ export function canonicalMarketLogFilters(specs) {
       const model = pool.model ?? "concentrated-liquidity";
       const existing = exits.get(key);
       if (existing && existing.model !== model) {
-        throw new Error(`exit pool ${pool.poolAddress} has conflicting state models`);
+        throw new Error(
+          `exit pool ${pool.poolAddress} has conflicting state models`,
+        );
       }
       exits.set(key, {
         address: pool.poolAddress,
         model,
+        vaultAddress: pool.vaultAddress ?? null,
+        poolId: pool.poolId ?? null,
         inputTransferFeeTokenAddress:
           pool.inputTransferFee?.tokenAddress ?? null,
       });
@@ -79,18 +87,42 @@ export function canonicalMarketLogFilters(specs) {
     )
     .map(({ address }) => address);
   const constantProductTransferFeeTokens = exitOnly
-    .filter(({ model, inputTransferFeeTokenAddress }) =>
-      (model === "volatile-constant-product" || model === "solidly-stable") &&
-      inputTransferFeeTokenAddress,
+    .filter(
+      ({ model, inputTransferFeeTokenAddress }) =>
+        (model === "volatile-constant-product" || model === "solidly-stable") &&
+        inputTransferFeeTokenAddress,
     )
     .map(({ inputTransferFeeTokenAddress }) => inputTransferFeeTokenAddress);
+  const balancer = exitOnly.filter(
+    ({ model }) =>
+      model === "balancer-weighted" || model === "balancer-gyro-eclp",
+  );
+  const balancerVaults = new Map();
+  for (const pool of balancer) {
+    if (!pool.vaultAddress || !pool.poolId) {
+      throw new Error(
+        `Balancer exit pool ${pool.address} must define vaultAddress and poolId`,
+      );
+    }
+    const key = pool.vaultAddress.toLowerCase();
+    if (!balancerVaults.has(key)) {
+      balancerVaults.set(key, {
+        address: pool.vaultAddress,
+        poolIds: new Map(),
+      });
+    }
+    balancerVaults.get(key).poolIds.set(pool.poolId.toLowerCase(), pool.poolId);
+  }
   const unsupported = exitOnly.find(
     ({ model }) =>
       model !== "concentrated-liquidity" &&
       model !== "volatile-constant-product" &&
-      model !== "solidly-stable",
+      model !== "solidly-stable" &&
+      model !== "balancer-weighted" &&
+      model !== "balancer-gyro-eclp",
   );
-  if (unsupported) throw new Error(`unsupported exit-pool model ${unsupported.model}`);
+  if (unsupported)
+    throw new Error(`unsupported exit-pool model ${unsupported.model}`);
   return [
     { address: [...critical.values()] },
     ...(concentratedLiquidity.length === 0
@@ -115,6 +147,18 @@ export function canonicalMarketLogFilters(specs) {
           {
             address: constantProductTransferFeeTokens,
             topics: [[...CONSTANT_PRODUCT_TRANSFER_FEE_TOPICS]],
+          },
+        ]),
+    ...[...balancerVaults.values()].map(({ address, poolIds }) => ({
+      address: [address],
+      topics: [[...BALANCER_V2_VAULT_EVENT_TOPICS], [...poolIds.values()]],
+    })),
+    ...(balancer.length === 0
+      ? []
+      : [
+          {
+            address: balancer.map(({ address }) => address),
+            topics: [[...BALANCER_V2_POOL_EVENT_TOPICS]],
           },
         ]),
     ...transfers,

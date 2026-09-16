@@ -106,6 +106,12 @@ watchdog canonical heads (по умолчанию 15 секунд). Morpho princ
 lossless `shadow.jsonl.gz`; небольшие `status.jsonl` и `errors.jsonl` остаются
 текстовыми для оперативного мониторинга.
 
+Sonic использует тот же canonical collector для всех 24 проверенных рынков:
+`npm run collect:shadow:sonic`. Его HTTP/WSS задаются
+`SONIC_CHAINSTACK_RPC` и `SONIC_CHAINSTACK_WSS`; обязательный ограниченный
+запуск задаёт `SHADOW_DURATION_SECONDS` и новую `SHADOW_OUTPUT_DIRECTORY`.
+Sonic profile остаётся read-only и не подключает executor или ключ.
+
 Временное отключение deposit во Vault (`depositMax <= minimumDeposit`) является
 обычным недоступным состоянием одного рынка: collector пишет skip observation и
 продолжает остальные рынки. Некорректный тип/отрицательное значение limit и

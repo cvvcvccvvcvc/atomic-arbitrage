@@ -577,10 +577,12 @@ market descriptor останавливает shadow вместо молчали�
 asset: Silo с нулевым premium, затем Balancer с `3 bps`, затем Aave с `5 bps`.
 Выбор учитывает фактическую capacity и округляет fee вверх; descriptor не может
 подменить deposit asset другим токеном. Первый review batch содержит `24`
-направления примерно на `$187.68k` структурного TVL. Он намеренно изолирован от
-canonical shadow: HTTP `SONIC_CHAINSTACK_RPC` используется только для общего
-fixed-block доказательства, а WSS не подключается до отдельного решения о
-постоянном Sonic portfolio.
+направления примерно на `$187.68k` структурного TVL. Они входят в отдельный
+chain-level canonical shadow: один `SONIC_CHAINSTACK_WSS` поток доставляет heads
+и отфильтрованные logs, а общий HTTP bootstrap и редкие capacity/rate refresh
+идут через `SONIC_CHAINSTACK_RPC`. Все рынки одной сети обязаны оставаться в
+одном процессе, чтобы не оплачивать одинаковые heads, pool events и bootstrap
+для каждого Vault отдельно.
 
 DEX family является частью типа exit, а не названием интерфейса Vault. На Sonic
 один Beets pool USDC/stS действительно использует Balancer V2 weighted math и
@@ -589,6 +591,14 @@ WBTC/WETH и wS/stS являются Gyro ECLP. Они котируются от
 из `@balancer-labs/balancer-maths` с live token rates и проверенными rate-provider
 identities. Weighted-формула для них запрещена; точная ECLP-модель совпала с
 Balancer V2 `queryBatchSwap` для обоих направлений каждого pool.
+
+Balancer V2 replica обновляет cash/managed balances по `Swap`,
+`PoolBalanceChanged` и `PoolBalanceManaged`, а fee — по событию конкретного
+pool. Gyro token rates перечитываются одним batch не чаще раза в 60 блоков либо
+после события pool. Локальный optimizer сначала ограничен live Vault limit и
+live flash capacity, затем двоичным поиском уменьшает размер при 30% Balancer,
+Gyro asset-bound или границе загруженного CL bitmap. Эти поиски используют
+только локальные модели и не добавляют RPC в block hot path.
 
 Нулевой или слишком малый `deposit0Max/deposit1Max` не является повреждением
 реплики: Vault может штатно запретить новые deposits. Такой рынок получает

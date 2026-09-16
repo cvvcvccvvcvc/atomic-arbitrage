@@ -88,12 +88,25 @@ export function localIchiExitFingerprint(marketView, poolId) {
           reserve0: exitPool.reserve0,
           reserve1: exitPool.reserve1,
         }
-      : {
-          model: exitPool.model ?? "concentrated-liquidity",
-          sqrtPriceX96: exitPool.sqrtPriceX96,
-          tick: exitPool.tick,
-          liquidity: exitPool.liquidity,
-        };
+      : exitPool.model === "balancer-weighted" ||
+          exitPool.model === "balancer-gyro-eclp"
+        ? {
+            model: exitPool.model,
+            balance0: exitPool.balance0,
+            balance1: exitPool.balance1,
+            ...(exitPool.model === "balancer-gyro-eclp"
+              ? {
+                  tokenRate0: exitPool.tokenRate0,
+                  tokenRate1: exitPool.tokenRate1,
+                }
+              : {}),
+          }
+        : {
+            model: exitPool.model ?? "concentrated-liquidity",
+            sqrtPriceX96: exitPool.sqrtPriceX96,
+            tick: exitPool.tick,
+            liquidity: exitPool.liquidity,
+          };
   const common = {
     vaultTotal0: vault.total0,
     vaultTotal1: vault.total1,
@@ -132,11 +145,23 @@ export function localIchiExitFingerprint(marketView, poolId) {
             exitReserve0: state.reserve0,
             exitReserve1: state.reserve1,
           }
-        : {
-            exitSqrtPriceX96: state.sqrtPriceX96,
-            exitTick: state.tick,
-            exitLiquidity: state.liquidity,
-          }),
+        : state.model === "balancer-weighted" ||
+            state.model === "balancer-gyro-eclp"
+          ? {
+              exitBalance0: state.balance0,
+              exitBalance1: state.balance1,
+              ...(state.model === "balancer-gyro-eclp"
+                ? {
+                    exitTokenRate0: state.tokenRate0,
+                    exitTokenRate1: state.tokenRate1,
+                  }
+                : {}),
+            }
+          : {
+              exitSqrtPriceX96: state.sqrtPriceX96,
+              exitTick: state.tick,
+              exitLiquidity: state.liquidity,
+            }),
     });
   }
   return Object.freeze({
@@ -184,15 +209,14 @@ export async function planLocalIchiExitCandidate({
   const pairedTokenAddress =
     depositTokenIndex === 0 ? snapshot.token1 : snapshot.token0;
   const depositTokenDecimals =
-    depositTokenIndex === 0
-      ? snapshot.token0Decimals
-      : snapshot.token1Decimals;
+    depositTokenIndex === 0 ? snapshot.token0Decimals : snapshot.token1Decimals;
   const startedAtMs = now();
   const optimization = await optimize({
     vaultSnapshot: snapshot,
     depositTokenIndex,
     quotePairedTokenExit: async (amountIn) =>
-      (await view.quoteExactInput(poolId, pairedTokenAddress, amountIn)).amountOut,
+      (await view.quoteExactInput(poolId, pairedTokenAddress, amountIn))
+        .amountOut,
     minimumDeposit,
     maximumDeposit,
     depositResolution,

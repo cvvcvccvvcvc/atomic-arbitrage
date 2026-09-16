@@ -42,8 +42,10 @@ function sameBlock(view, block) {
 
 function publicReadView(generation, configuredRoutes, depositTokenIndex) {
   const snapshot = generation.vaultView.snapshot;
-  const depositToken = depositTokenIndex === 0 ? snapshot.token0 : snapshot.token1;
-  const pairedToken = depositTokenIndex === 0 ? snapshot.token1 : snapshot.token0;
+  const depositToken =
+    depositTokenIndex === 0 ? snapshot.token0 : snapshot.token1;
+  const pairedToken =
+    depositTokenIndex === 0 ? snapshot.token1 : snapshot.token0;
   const routes = exactInputRoutes({
     routes: configuredRoutes,
     pools: generation.exitPoolsView.pools,
@@ -80,7 +82,10 @@ function failedUpdateMessage(results) {
       label: index === 0 ? "Vault" : "exit pools",
     }))
     .filter(({ result }) => result.status === "rejected")
-    .map(({ result, label }) => `${label}: ${result.reason?.message ?? result.reason}`);
+    .map(
+      ({ result, label }) =>
+        `${label}: ${result.reason?.message ?? result.reason}`,
+    );
   return failures.join("; ");
 }
 
@@ -110,7 +115,10 @@ export class IchiExitMarketReplicaSet {
     }
     this.#provider = provider;
     this.#vaultReplica = requireReplica(vaultReplica, "vaultReplica");
-    this.#exitPoolsReplica = requireReplica(exitPoolsReplica, "exitPoolsReplica");
+    this.#exitPoolsReplica = requireReplica(
+      exitPoolsReplica,
+      "exitPoolsReplica",
+    );
     if (exitRoutes !== null && !Array.isArray(exitRoutes)) {
       throw new TypeError("exitRoutes must be an array or null");
     }
@@ -129,9 +137,19 @@ export class IchiExitMarketReplicaSet {
     return this.#enqueue(() => this.#update(blockTag, "syncTo"));
   }
 
-  commitBlock({ block, logs, feePipsByPool = null }) {
+  commitBlock({
+    block,
+    logs,
+    feePipsByPool = null,
+    balancerTokenRatesByPool = null,
+  }) {
     return this.#enqueue(() =>
-      this.#commitBlock({ block, logs, feePipsByPool }),
+      this.#commitBlock({
+        block,
+        logs,
+        feePipsByPool,
+        balancerTokenRatesByPool,
+      }),
     );
   }
 
@@ -156,26 +174,37 @@ export class IchiExitMarketReplicaSet {
     );
   }
 
-  projectBlock({ block, logs, feePipsByPool = null }) {
+  projectBlock({
+    block,
+    logs,
+    feePipsByPool = null,
+    balancerTokenRatesByPool = null,
+  }) {
     if (!this.#generation) {
       throw new Error("ICHI exit-market replicas are not initialized");
     }
     if (
       Number(block?.number) !== this.#generation.blockNumber + 1 ||
       typeof block?.parentHash !== "string" ||
-      block.parentHash.toLowerCase() !== this.#generation.blockHash.toLowerCase()
+      block.parentHash.toLowerCase() !==
+        this.#generation.blockHash.toLowerCase()
     ) {
-      throw new Error("pending block does not extend the published canonical market");
+      throw new Error(
+        "pending block does not extend the published canonical market",
+      );
     }
     const vaultView = this.#vaultReplica.projectBlock({ block, logs });
     const exitPoolsView = this.#exitPoolsReplica.projectBlock({
       block,
       logs,
       feePipsByPool,
+      balancerTokenRatesByPool,
     });
     const target = requireBlock(block, "pending block identity");
     if (!sameBlock(vaultView, target) || !sameBlock(exitPoolsView, target)) {
-      throw new Error("pending market projection has mismatched child identities");
+      throw new Error(
+        "pending market projection has mismatched child identities",
+      );
     }
     return publicReadView(
       Object.freeze({
@@ -199,7 +228,10 @@ export class IchiExitMarketReplicaSet {
     if (blockTag && typeof blockTag === "object") {
       return requireBlock(blockTag, "supplied block identity");
     }
-    return requireBlock(await this.#provider.getBlock(blockTag), `block ${blockTag}`);
+    return requireBlock(
+      await this.#provider.getBlock(blockTag),
+      `block ${blockTag}`,
+    );
   }
 
   async #update(blockTag, operation) {
@@ -218,10 +250,14 @@ export class IchiExitMarketReplicaSet {
     const vaultView = this.#vaultReplica.readView();
     const exitPoolsView = this.#exitPoolsReplica.readView();
     if (!sameBlock(vaultView, target)) {
-      throw new Error("Vault replica is not at the confirmed market block identity");
+      throw new Error(
+        "Vault replica is not at the confirmed market block identity",
+      );
     }
     if (!sameBlock(exitPoolsView, target)) {
-      throw new Error("exit-pool replicas are not at the confirmed market block identity");
+      throw new Error(
+        "exit-pool replicas are not at the confirmed market block identity",
+      );
     }
     const generation = Object.freeze({
       blockNumber: target.number,
@@ -238,7 +274,7 @@ export class IchiExitMarketReplicaSet {
     });
   }
 
-  async #commitBlock({ block, logs, feePipsByPool }) {
+  async #commitBlock({ block, logs, feePipsByPool, balancerTokenRatesByPool }) {
     if (!this.#generation) {
       throw new Error("ICHI exit-market replicas are not initialized");
     }
@@ -247,7 +283,8 @@ export class IchiExitMarketReplicaSet {
     if (
       target.number !== this.#generation.blockNumber + 1 ||
       typeof block.parentHash !== "string" ||
-      block.parentHash.toLowerCase() !== this.#generation.blockHash.toLowerCase()
+      block.parentHash.toLowerCase() !==
+        this.#generation.blockHash.toLowerCase()
     ) {
       throw new Error("committed block does not extend the published market");
     }
@@ -257,6 +294,9 @@ export class IchiExitMarketReplicaSet {
         block,
         logs,
         ...(feePipsByPool === null ? {} : { feePipsByPool }),
+        ...(balancerTokenRatesByPool == null
+          ? {}
+          : { balancerTokenRatesByPool }),
       }),
     ]);
     if (results.some((result) => result.status === "rejected")) {
@@ -267,7 +307,9 @@ export class IchiExitMarketReplicaSet {
     const vaultView = this.#vaultReplica.readView();
     const exitPoolsView = this.#exitPoolsReplica.readView();
     if (!sameBlock(vaultView, target) || !sameBlock(exitPoolsView, target)) {
-      throw new Error("committed market replicas have mismatched block identities");
+      throw new Error(
+        "committed market replicas have mismatched block identities",
+      );
     }
     const generation = Object.freeze({
       blockNumber: target.number,

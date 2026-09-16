@@ -44,7 +44,9 @@ export async function optimizeIchiDeposit({
     proportionalCostBps < 0 ||
     proportionalCostBps > 10_000
   ) {
-    throw new TypeError("proportionalCostBps must be an integer between 0 and 10000");
+    throw new TypeError(
+      "proportionalCostBps must be an integer between 0 and 10000",
+    );
   }
   if (depositTokenIndex !== 0 && depositTokenIndex !== 1) {
     throw new TypeError("depositTokenIndex must be 0 or 1");
@@ -61,8 +63,12 @@ export async function optimizeIchiDeposit({
   if (minimumDeposit > maximumDeposit) {
     throw new RangeError("minimumDeposit exceeds maximumDeposit");
   }
-  const depositLimitName = depositTokenIndex === 0 ? "deposit0Max" : "deposit1Max";
-  requirePositiveBigInt(`vault ${depositLimitName}`, vaultSnapshot[depositLimitName]);
+  const depositLimitName =
+    depositTokenIndex === 0 ? "deposit0Max" : "deposit1Max";
+  requirePositiveBigInt(
+    `vault ${depositLimitName}`,
+    vaultSnapshot[depositLimitName],
+  );
   const strictMaximum = vaultSnapshot[depositLimitName] - 1n;
   let boundedMaximum =
     maximumDeposit < strictMaximum ? maximumDeposit : strictMaximum;
@@ -140,9 +146,12 @@ export async function optimizeIchiDeposit({
       if (pairedInputCapacity === null) {
         throw error;
       }
-      if (typeof pairedInputCapacity !== "bigint" || pairedInputCapacity < 0n) {
+      if (
+        pairedInputCapacity !== true &&
+        (typeof pairedInputCapacity !== "bigint" || pairedInputCapacity < 0n)
+      ) {
         throw new TypeError(
-          "quoteCapacityFromError must return a non-negative bigint or null",
+          "quoteCapacityFromError must return true, a non-negative bigint, or null",
         );
       }
       quoteCapacityFailures += 1;
@@ -160,10 +169,26 @@ export async function optimizeIchiDeposit({
       }
 
       let highestValidIndex = minimumIndex - 1n;
-      // The exit quote reports capacity in paired-token units. The Vault cycle
-      // is monotone in deposit size, so map that limit back onto the deposit
-      // grid with local Vault math instead of repeating expensive DEX quotes.
-      if (
+      if (maximumAttempt.pairedInputCapacity === true) {
+        // Some venues expose only a bounded-input error, not the exact bound.
+        // Locate it with logarithmic local quotes; no RPC is involved here.
+        let valid = minimumIndex;
+        let invalid = maximumIndex + 1n;
+        while (valid + 1n < invalid) {
+          const middle = (valid + invalid) >> 1n;
+          const attempt = await evaluateWithinCapacity(
+            middle * depositResolution,
+          );
+          if (attempt.candidate !== null) {
+            valid = middle;
+          } else {
+            invalid = middle;
+          }
+        }
+        highestValidIndex = valid;
+      } else if (
+        // An exact paired-token capacity can be mapped through the monotone
+        // Vault cycle without repeating exit quotes.
         simulateDeposit(minimumIndex * depositResolution).pairedAmount <=
         maximumAttempt.pairedInputCapacity
       ) {
@@ -204,10 +229,7 @@ export async function optimizeIchiDeposit({
     }
   }
 
-  const candidateAmounts = new Set([
-    minimumDeposit,
-    boundedMaximum,
-  ]);
+  const candidateAmounts = new Set([minimumDeposit, boundedMaximum]);
   if (minimumIndex <= maximumIndex) {
     candidateAmounts.add(minimumIndex * depositResolution);
     candidateAmounts.add(maximumIndex * depositResolution);

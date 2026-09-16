@@ -7,6 +7,10 @@ import {
   CONSTANT_PRODUCT_EVENT_TOPICS,
   CONSTANT_PRODUCT_TRANSFER_FEE_TOPICS,
 } from "../src/adapters/evm/constantProductLogDecoder.js";
+import {
+  BALANCER_V2_POOL_EVENT_TOPICS,
+  BALANCER_V2_VAULT_EVENT_TOPICS,
+} from "../src/adapters/evm/balancerV2LogDecoder.js";
 
 const address = (value) => `0x${value.toString(16).padStart(40, "0")}`;
 
@@ -80,9 +84,9 @@ describe("canonical market log filters", function () {
 
     expect(filters).to.have.length(3);
     expect(filters[0].address).to.include(shared);
-    expect(filters.some((filter) => Array.isArray(filter.topics?.[0]))).to.equal(
-      false,
-    );
+    expect(
+      filters.some((filter) => Array.isArray(filter.topics?.[0])),
+    ).to.equal(false);
   });
 
   it("subscribes a constant-product exit only to Sync", function () {
@@ -123,6 +127,32 @@ describe("canonical market log filters", function () {
     expect(filters[2]).to.deep.equal({
       address: [feeToken],
       topics: [[...CONSTANT_PRODUCT_TRANSFER_FEE_TOPICS]],
+    });
+  });
+
+  it("narrows a Balancer Vault subscription to reviewed pool ids", function () {
+    const vault = address(700);
+    const poolId = `0x${"12".repeat(32)}`;
+    const spec = market(5, {
+      exitPools: [
+        {
+          id: "beets",
+          model: "balancer-weighted",
+          poolAddress: address(505),
+          vaultAddress: vault,
+          poolId,
+        },
+      ],
+    });
+    const filters = canonicalMarketLogFilters([spec]);
+
+    expect(filters[1]).to.deep.equal({
+      address: [vault],
+      topics: [[...BALANCER_V2_VAULT_EVENT_TOPICS], [poolId]],
+    });
+    expect(filters[2]).to.deep.equal({
+      address: [spec.exitPools[0].poolAddress],
+      topics: [[...BALANCER_V2_POOL_EVENT_TOPICS]],
     });
   });
 });

@@ -4,8 +4,7 @@ const UINT256_MASK = (1n << 256n) - 1n;
 const MAX_TICK = 887272;
 const MIN_TICK = -MAX_TICK;
 const MIN_SQRT_RATIO = 4295128739n;
-const MAX_SQRT_RATIO =
-  1461446703485210103287273052203988822378723970342n;
+const MAX_SQRT_RATIO = 1461446703485210103287273052203988822378723970342n;
 const FEE_DENOMINATOR = 1_000_000n;
 
 // Integer formulations follow Uniswap V3 core TickMath, SqrtPriceMath and
@@ -52,9 +51,7 @@ export function sqrtRatioAtTick(tick) {
   }
   const absoluteTick = Math.abs(tick);
   let ratio =
-    (absoluteTick & 1) !== 0
-      ? 0xfffcb933bd6fad37aa2d162d1a594001n
-      : Q128;
+    (absoluteTick & 1) !== 0 ? 0xfffcb933bd6fad37aa2d162d1a594001n : Q128;
   const factors = [
     [0x2, 0xfff97272373d413259a46990580e213an],
     [0x4, 0xfff2e50f5f656932ef12357cf3c7fdccn],
@@ -107,7 +104,7 @@ function amount0Delta(sqrtA, sqrtB, liquidity, roundUp) {
         multiplyDivideRoundingUp(numerator1, numerator2, sqrtB),
         sqrtA,
       )
-    : ((numerator1 * numerator2) / sqrtB) / sqrtA;
+    : (numerator1 * numerator2) / sqrtB / sqrtA;
 }
 
 function amount1Delta(sqrtA, sqrtB, liquidity, roundUp) {
@@ -129,11 +126,16 @@ export function amountsForConcentratedLiquidity(
   if (typeof liquidity !== "bigint" || liquidity < 0n) {
     throw new TypeError("liquidity must be a non-negative bigint");
   }
+  if (liquidity === 0n) {
+    return { amount0: 0n, amount1: 0n };
+  }
   if (sqrtLowerX96 > sqrtUpperX96) {
     [sqrtLowerX96, sqrtUpperX96] = [sqrtUpperX96, sqrtLowerX96];
   }
   if (sqrtLowerX96 <= 0n || sqrtLowerX96 === sqrtUpperX96) {
-    throw new RangeError("liquidity price range must be positive and non-empty");
+    throw new RangeError(
+      "liquidity price range must be positive and non-empty",
+    );
   }
   if (sqrtPriceX96 <= sqrtLowerX96) {
     return {
@@ -192,7 +194,13 @@ function nextSqrtFromInput(sqrtPrice, liquidity, amountIn, zeroForOne) {
     : nextSqrtFromAmount1RoundingDown(sqrtPrice, liquidity, amountIn, true);
 }
 
-function computeSwapStep(sqrtCurrent, sqrtTarget, liquidity, amountRemaining, feePips) {
+function computeSwapStep(
+  sqrtCurrent,
+  sqrtTarget,
+  liquidity,
+  amountRemaining,
+  feePips,
+) {
   const zeroForOne = sqrtCurrent >= sqrtTarget;
   const amountRemainingLessFee =
     (amountRemaining * (FEE_DENOMINATOR - feePips)) / FEE_DENOMINATOR;
@@ -202,7 +210,12 @@ function computeSwapStep(sqrtCurrent, sqrtTarget, liquidity, amountRemaining, fe
   const sqrtNext =
     amountRemainingLessFee >= amountIn
       ? sqrtTarget
-      : nextSqrtFromInput(sqrtCurrent, liquidity, amountRemainingLessFee, zeroForOne);
+      : nextSqrtFromInput(
+          sqrtCurrent,
+          liquidity,
+          amountRemainingLessFee,
+          zeroForOne,
+        );
   const reachedTarget = sqrtNext === sqrtTarget;
   if (!reachedTarget) {
     amountIn = zeroForOne
@@ -273,14 +286,23 @@ class BoundedTickDataProvider {
  * Exact-input V3 quote with EVM-equivalent integer rounding. Pancake V3 and
  * Aerodrome Slipstream share this swap math; their adapters supply fee/state.
  */
-export async function quoteConcentratedLiquidityExactInput(snapshot, tokenInAddress, amountIn) {
+export async function quoteConcentratedLiquidityExactInput(
+  snapshot,
+  tokenInAddress,
+  amountIn,
+) {
   if (typeof amountIn !== "bigint" || amountIn < 0n) {
     throw new TypeError("amountIn must be a non-negative bigint");
   }
   const normalizedInput = tokenInAddress.toLowerCase();
   const zeroForOne = normalizedInput === snapshot.token0.address.toLowerCase();
-  if (!zeroForOne && normalizedInput !== snapshot.token1.address.toLowerCase()) {
-    throw new Error(`token ${tokenInAddress} is not in pool ${snapshot.poolAddress}`);
+  if (
+    !zeroForOne &&
+    normalizedInput !== snapshot.token1.address.toLowerCase()
+  ) {
+    throw new Error(
+      `token ${tokenInAddress} is not in pool ${snapshot.poolAddress}`,
+    );
   }
   if (amountIn === 0n) {
     return {

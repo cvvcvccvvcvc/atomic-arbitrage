@@ -160,4 +160,32 @@ describe("ICHI deposit optimizer", function () {
     expect(result.boundedMaximum).to.be.lessThan(10_000n);
     expect(Math.max(...successfulQuotes.map(Number))).to.be.at.most(1_500);
   });
+
+  it("finds an unknown local quote boundary with logarithmic exit quotes", async function () {
+    const capacityError = new Error("maximum input ratio");
+    const result = await optimizeIchiDeposit({
+      vaultSnapshot: {
+        ...vaultSnapshot(),
+        total0: 10_000n,
+        total1: 10_000n,
+        free0: 10_000n,
+        free1: 10_000n,
+      },
+      depositTokenIndex: 1,
+      quotePairedTokenExit: (amount) => {
+        if (amount > 1_500n) throw capacityError;
+        return amount;
+      },
+      minimumDeposit: 100n,
+      maximumDeposit: 10_000n,
+      depositResolution: 100n,
+      quoteCapacityFromError: (error) =>
+        error === capacityError ? true : null,
+    });
+
+    expect(result.quoteCapacityLimited).to.equal(true);
+    expect(result.quoteCapacityFailures).to.be.greaterThan(1);
+    expect(result.boundedMaximum).to.be.lessThan(10_000n);
+    expect(result.quoteCalls).to.be.lessThan(30);
+  });
 });

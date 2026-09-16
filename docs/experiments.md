@@ -25,7 +25,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
 | E7 | Переносится ли локальная модель на BSC без постоянного RPC polling? | Fixed-state и короткий live smoke пройдены; длительный PnL gate открыт | `../research/docs/experiments/bsc-wbnb-btcb-atomic-routing.md` |
-| E8 | Можно ли подключить Sonic portfolio одним review batch без запуска shadow? | 24 направления каталогизированы; все primary exits прошли fixed-block evidence | `../../research/docs/experiments/atomic-vault-search/sonic-20260916.md` |
+| E8 | Можно ли вести весь Sonic portfolio одним дешёвым canonical shadow? | 24 направления прошли fixed-block и live event-replica smoke; часовой read-only run готов к запуску | `../../research/docs/experiments/atomic-vault-search/sonic-20260916.md` |
 
 ## E1: исходный Hydrex как выход
 
@@ -1303,13 +1303,13 @@ Hydrex pool часто публикует `Fee(uint16)` вместе со `Swap`
 `Fee` теперь игнорируется только в source Vault replica; `CommunityFee`,
 plugin/config, flash/excess и события позиции по-прежнему вызывают reload.
 
-## E8: Sonic review batch без shadow
+## E8: Sonic review batch и canonical shadow
 
 Sonic batch фиксирует `24` направления с TVL от `$1k`, найденным независимым
 выходом и flash principal. Каталог содержит конкретные Vault/source identities,
-маршруты, code hashes и порядок lenders Silo → Balancer → Aave. Он экспортируется
-отдельно от `CANONICAL_SHADOW_MARKETS`; WSS и server deployment в этот этап не
-входят.
+маршруты, code hashes и порядок lenders Silo → Balancer → Aave. Весь batch
+подключён к `CANONICAL_SHADOW_MARKETS` одним chain-level процессом; collector
+никогда не отправляет транзакции.
 
 Единый fixed-block suite на Sonic block `79,286,023` через
 `SONIC_CHAINSTACK_RPC` загрузил все `24` Vault, проверил `13` независимо
@@ -1323,9 +1323,17 @@ Gyro pools; weighted approximation для них запрещена.
 
 После уточнения все `24/24` primary направления имеют поддержанную fixed-state
 модель. Для `stS↔wS` Gyro также сохранён как альтернатива уже поддержанному
-Shadow CL выходу. Постоянный Sonic shadow и использование
-`SONIC_CHAINSTACK_WSS` требуют отдельного решения после event replicas и общего
-full-transaction fork; один положительный snapshot не является production gate.
+Shadow CL выходу. Добавлены Balancer V2 event replica, live Silo/Balancer/Aave
+capacity, редкий batched Gyro rate refresh и общий локальный sizing при
+ограничениях выходной кривой.
+
+Финальный локальный 60-секундный live smoke обработал 27 последовательных блоков
+по всем 24 направлениям: `0` gaps/errors/reloads/route failures, одна WSS-сессия
+и `189` HTTP calls, из которых `144` — общий bootstrap. После bootstrap на
+каждом новом блоке сделки считаются локально; flash capacities обновились одним
+batch, а отсутствие Gyro rate events не создало дополнительных reads. Два
+рынка дошли до положительной локальной экономики, что подтверждает полный путь
+от event state до optimizer, но короткое окно не оценивает месячную прибыль.
 
 ## Артефакты research
 

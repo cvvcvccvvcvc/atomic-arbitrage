@@ -1,10 +1,13 @@
 import { ConcentratedLiquidityReplicaSet } from "./concentratedLiquidityReplicaSet.js";
 import { ConstantProductReplicaSet } from "./constantProductReplicaSet.js";
+import { BalancerV2ReplicaSet } from "./balancerV2ReplicaSet.js";
 import { MixedExitPoolReplicaSet } from "./mixedExitPoolReplicaSet.js";
 
 const CONCENTRATED_LIQUIDITY = "concentrated-liquidity";
 const CONSTANT_PRODUCT = "volatile-constant-product";
 const SOLIDLY_STABLE = "solidly-stable";
+const BALANCER_WEIGHTED = "balancer-weighted";
+const BALANCER_GYRO_ECLP = "balancer-gyro-eclp";
 
 /** Selects the reviewed local state model declared by one market's exit pools. */
 export function createExitPoolReplicaSet({
@@ -12,6 +15,8 @@ export function createExitPoolReplicaSet({
   pools,
   loadConcentratedLiquiditySnapshot,
   loadConstantProductSnapshot,
+  loadBalancerWeightedSnapshot,
+  loadBalancerGyroEclpSnapshot,
 }) {
   if (!Array.isArray(pools) || pools.length === 0) {
     throw new TypeError("pools must be a non-empty array");
@@ -42,6 +47,18 @@ export function createExitPoolReplicaSet({
         pools: modelPools,
         ...(loadConstantProductSnapshot
           ? { loadSnapshot: loadConstantProductSnapshot }
+          : {}),
+      });
+    }
+    if (model === BALANCER_WEIGHTED || model === BALANCER_GYRO_ECLP) {
+      return new BalancerV2ReplicaSet({
+        provider,
+        pools: modelPools,
+        ...(loadBalancerWeightedSnapshot
+          ? { loadBalancerWeightedSnapshot }
+          : {}),
+        ...(loadBalancerGyroEclpSnapshot
+          ? { loadBalancerGyroEclpSnapshot }
           : {}),
       });
     }

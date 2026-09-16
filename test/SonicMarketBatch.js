@@ -8,8 +8,8 @@ import { SONIC_FLASH_LENDERS } from "../src/config/sonicFlashLenders.js";
 import { exactInputRoutes } from "../src/domain/exactInputRoute.js";
 
 const EXPECTED_RANKS = Object.freeze([
-  2, 4, 6, 7, 8, 9, 10, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-  24, 25, 26, 28, 29, 30,
+  2, 4, 6, 7, 8, 9, 10, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+  28, 29, 30,
 ]);
 
 function depositAndPairedTokens(market) {
@@ -25,27 +25,36 @@ function depositAndPairedTokens(market) {
 }
 
 describe("Sonic review market batch", function () {
-  it("keeps the reviewed 24-market batch isolated from shadow runtime", function () {
+  it("exposes the reviewed 24-market batch to the Sonic shadow profile", function () {
     expect(SONIC_REVIEW_MARKETS).to.have.length(24);
     expect(Object.keys(SONIC_REVIEW_MARKETS_BY_ID)).to.have.length(24);
-    expect(SONIC_REVIEW_MARKETS.map(({ selectionRank }) => selectionRank)).to.deep.equal(
-      EXPECTED_RANKS,
-    );
+    expect(
+      SONIC_REVIEW_MARKETS.map(({ selectionRank }) => selectionRank),
+    ).to.deep.equal(EXPECTED_RANKS);
     expect(
       SONIC_REVIEW_MARKETS.reduce(
         (total, { structuralTvlUsd }) => total + structuralTvlUsd,
         0,
       ),
     ).to.be.closeTo(187_679.75, 0.001);
-    expect(SONIC_REVIEW_MARKETS.filter(({ id }) => id.includes("-equalizer-"))).to.have
-      .length(1);
+    expect(
+      SONIC_REVIEW_MARKETS.filter(({ id }) => id.includes("-equalizer-")),
+    ).to.have.length(1);
     for (const market of SONIC_REVIEW_MARKETS) {
       expect(market.chainId).to.equal(146);
       expect(market.reviewStatus).to.be.oneOf([
         "fixed-fork-reviewed",
         "exit-adapter-required",
       ]);
-      expect(market.providerEnvironment.wss).to.deep.equal([]);
+      expect(market.providerEnvironment.wss[0]).to.equal(
+        "SONIC_CHAINSTACK_WSS",
+      );
+      expect(market.sizing.minimumDeposit)
+        .to.be.a("bigint")
+        .and.greaterThan(0n);
+      expect(market.sizing.maximumDeposit).to.be.greaterThan(
+        market.sizing.minimumDeposit,
+      );
       expect(SONIC_REVIEW_MARKETS_BY_ID[market.id]).to.equal(market);
     }
   });
@@ -74,15 +83,26 @@ describe("Sonic review market batch", function () {
   });
 
   it("funds the exact deposit asset only through reviewed lender identities", function () {
-    const lendersById = new Map(SONIC_FLASH_LENDERS.map((lender) => [lender.id, lender]));
+    const lendersById = new Map(
+      SONIC_FLASH_LENDERS.map((lender) => [lender.id, lender]),
+    );
     for (const market of SONIC_REVIEW_MARKETS) {
       const { deposit } = depositAndPairedTokens(market);
-      expect(market.funding.assetAddress.toLowerCase()).to.equal(deposit.toLowerCase());
+      expect(market.funding.assetAddress.toLowerCase()).to.equal(
+        deposit.toLowerCase(),
+      );
       expect(market.funding.lenderIds).to.not.be.empty;
+      expect(market.funding.candidates.map(({ id }) => id)).to.deep.equal(
+        market.funding.lenderIds,
+      );
       for (const lenderId of market.funding.lenderIds) {
         const lender = lendersById.get(lenderId);
-        expect(lender, `${market.id} lender ${lenderId}`).to.not.equal(undefined);
-        expect(lender.assetAddress.toLowerCase()).to.equal(deposit.toLowerCase());
+        expect(lender, `${market.id} lender ${lenderId}`).to.not.equal(
+          undefined,
+        );
+        expect(lender.assetAddress.toLowerCase()).to.equal(
+          deposit.toLowerCase(),
+        );
       }
     }
   });
@@ -90,10 +110,9 @@ describe("Sonic review market batch", function () {
   it("records the reviewed curve and route coverage without approximating it", function () {
     const pools = [
       ...new Map(
-        SONIC_REVIEW_MARKETS.flatMap(({ exitPools }) => exitPools).map((pool) => [
-          pool.id,
-          pool,
-        ]),
+        SONIC_REVIEW_MARKETS.flatMap(({ exitPools }) => exitPools).map(
+          (pool) => [pool.id, pool],
+        ),
       ).values(),
     ];
     const counts = pools.reduce(
@@ -108,10 +127,17 @@ describe("Sonic review market batch", function () {
       "solidly-stable": 1,
     });
     expect(
-      SONIC_REVIEW_MARKETS.filter(({ routes }) => routes[0].poolIds.length === 2),
+      SONIC_REVIEW_MARKETS.filter(
+        ({ routes }) => routes[0].poolIds.length === 2,
+      ),
     ).to.have.length(3);
-    expect(SONIC_REVIEW_MARKETS.filter(({ routes }) => routes.length === 2)).to.have
-      .length(2);
-    expect(SONIC_REVIEW_MARKETS.every(({ reviewStatus }) => reviewStatus === "fixed-fork-reviewed")).to.equal(true);
+    expect(
+      SONIC_REVIEW_MARKETS.filter(({ routes }) => routes.length === 2),
+    ).to.have.length(2);
+    expect(
+      SONIC_REVIEW_MARKETS.every(
+        ({ reviewStatus }) => reviewStatus === "fixed-fork-reviewed",
+      ),
+    ).to.equal(true);
   });
 });

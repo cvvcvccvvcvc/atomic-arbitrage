@@ -3,13 +3,7 @@ import { createWriteStream, mkdirSync } from "node:fs";
 import path from "node:path";
 import { createGzip } from "node:zlib";
 
-import {
-  Contract,
-  FetchRequest,
-  getAddress,
-  Interface,
-  JsonRpcProvider,
-} from "ethers";
+import { FetchRequest, getAddress, Interface, JsonRpcProvider } from "ethers";
 
 import { createIchiMarketLogMatcher } from "../src/adapters/base/ichiMarketLogMatcher.js";
 import { CanonicalLogsWebSocketSource } from "../src/adapters/evm/canonicalLogsWebSocketSource.js";
@@ -23,6 +17,8 @@ import { canonicalShadowMarket } from "../src/config/markets/index.js";
 import { readMulticall3 } from "../src/adapters/evm/readMulticall3.js";
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
 import { loadConstantProductSnapshot } from "../src/adapters/evm/loadConstantProductSnapshot.js";
+import { loadBalancerWeightedSnapshot } from "../src/adapters/evm/loadBalancerWeightedSnapshot.js";
+import { loadBalancerGyroEclpSnapshot } from "../src/adapters/evm/loadBalancerGyroEclpSnapshot.js";
 import {
   constantProductFeeReader,
   requireValidFeePips,
@@ -34,12 +30,16 @@ import { sendWithRpcFallback } from "../src/adapters/evm/sendWithRpcFallback.js"
 import { configuredRpcUrls } from "../src/config/configuredRpcUrls.js";
 import { rpcEndpointRetryPlan } from "../src/config/rpcEndpointRetryPlan.js";
 import {
-  morphoPrincipal,
-  readMorphoPrincipalCapacities,
-} from "../src/adapters/evm/readMorphoPrincipalCapacities.js";
+  readFlashFundingCapacities,
+  resolveFlashFundingCandidates,
+} from "../src/adapters/evm/readFlashFundingCapacities.js";
 
-const AAVE_POOL_ABI = ["function FLASHLOAN_PREMIUM_TOTAL() view returns(uint128)"];
-const V3_POOL_FEE_INTERFACE = new Interface(["function fee() view returns(uint24)"]);
+const V3_POOL_FEE_INTERFACE = new Interface([
+  "function fee() view returns(uint24)",
+]);
+const BALANCER_GYRO_INTERFACE = new Interface([
+  "function getTokenRates() view returns(uint256 rate0,uint256 rate1)",
+]);
 const DEFAULT_QUOTE_ORIGIN = "0x1000000000000000000000000000000000000001";
 
 function positiveInteger(name, raw, fallback) {
@@ -95,6 +95,7 @@ function exitRoutes(spec, pools) {
   const depositToken = tokens[depositTokenIndex];
   const configured =
     spec.exitRoutes ??
+    spec.routes ??
     pools.map((pool) => ({
       id: pool.id,
       poolIds: [pool.id],
@@ -111,7 +112,9 @@ function exitRoutes(spec, pools) {
         throw new Error(`market ${spec.id} has an invalid exit route id`);
       }
       if (routeIds.has(route.id)) {
-        throw new Error(`market ${spec.id} has duplicate exit route ${route.id}`);
+        throw new Error(
+          `market ${spec.id} has duplicate exit route ${route.id}`,
+        );
       }
       routeIds.add(route.id);
       if (
@@ -119,13 +122,17 @@ function exitRoutes(spec, pools) {
         route.poolIds.length === 0 ||
         route.poolIds.some((poolId) => !poolIds.has(poolId))
       ) {
-        throw new Error(`market ${spec.id} route ${route.id} references unknown pools`);
+        throw new Error(
+          `market ${spec.id} route ${route.id} references unknown pools`,
+        );
       }
       if (
         !Array.isArray(route.tokenPath) ||
         route.tokenPath.length !== route.poolIds.length + 1
       ) {
-        throw new Error(`market ${spec.id} route ${route.id} has an invalid token path`);
+        throw new Error(
+          `market ${spec.id} route ${route.id} has an invalid token path`,
+        );
       }
       const directPool =
         route.poolIds.length === 1
@@ -135,8 +142,7 @@ function exitRoutes(spec, pools) {
         ...route,
         poolIds: Object.freeze([...route.poolIds]),
         tokenPath: Object.freeze([...route.tokenPath]),
-        boundToLoadedLiquidity:
-          directPool?.boundToLoadedLiquidity === true,
+        boundToLoadedLiquidity: directPool?.boundToLoadedLiquidity === true,
       });
     }),
   );
@@ -162,7 +168,10 @@ function writeLine(stream, value) {
   const next = previous.then(async () => {
     if (!stream.write(`${json(value)}\n`)) await once(stream, "drain");
   });
-  streamWriteTails.set(stream, next.catch(() => {}));
+  streamWriteTails.set(
+    stream,
+    next.catch(() => {}),
+  );
   return next;
 }
 
@@ -172,30 +181,12 @@ async function closeStream(stream, completionStream = stream) {
   await once(completionStream, "finish");
 }
 
-async function fundingCostBps(spec, provider) {
-  if (spec.funding.protocol === "morpho") {
-    if (spec.funding.expectedPremiumBps !== 0) {
-      throw new Error(`market ${spec.id} configures a non-zero Morpho premium`);
-    }
-    return 0;
-  }
-  if (spec.funding.protocol !== "aave-v3") {
-    throw new Error(`unsupported funding protocol ${spec.funding.protocol}`);
-  }
-  const pool = new Contract(spec.funding.poolAddress, AAVE_POOL_ABI, provider);
-  const observed = Number(await pool.FLASHLOAN_PREMIUM_TOTAL());
-  if (observed !== spec.funding.expectedPremiumBps) {
-    throw new Error(
-      `Aave flash premium changed for ${spec.id}: expected ${spec.funding.expectedPremiumBps}, received ${observed}`,
-    );
-  }
-  return observed;
-}
-
 function fixedCost(spec, marketCount) {
   if (process.env.SHADOW_FIXED_COST_BASE_UNITS !== undefined) {
     if (marketCount !== 1) {
-      throw new Error("SHADOW_FIXED_COST_BASE_UNITS requires exactly one market");
+      throw new Error(
+        "SHADOW_FIXED_COST_BASE_UNITS requires exactly one market",
+      );
     }
     return nonNegativeBigInt(
       "SHADOW_FIXED_COST_BASE_UNITS",
@@ -211,7 +202,9 @@ function fixedCost(spec, marketCount) {
   }
   if (spec.conservativeCost?.kind === "native-gas") {
     if ((spec.vaultSpec.expectedDepositTokenIndex ?? 1) !== 1) {
-      throw new Error(`market ${spec.id} native gas cost is not token1-denominated`);
+      throw new Error(
+        `market ${spec.id} native gas cost is not token1-denominated`,
+      );
     }
     const gasUnits = positiveBigInt(
       "SHADOW_GAS_UNITS",
@@ -232,7 +225,7 @@ function fixedCost(spec, marketCount) {
 function marketRuntime(
   spec,
   provider,
-  premiumBps,
+  fundingCandidates,
   configuredFixedCost,
   sharedPoolSnapshotLoaders,
   quoteOrigin,
@@ -267,8 +260,13 @@ function marketRuntime(
     sourcePluginBeaconAddress: spec.vaultSpec.sourcePluginBeaconAddress,
     feeAccrualFactoryAddress:
       spec.vaultSpec.feeAccrualModel?.vaultFactoryAddress,
-    tokenAddresses: [spec.vaultSpec.token0Address, spec.vaultSpec.token1Address],
-    exitPoolAddresses: pools.map((pool) => pool.poolAddress),
+    tokenAddresses: [
+      spec.vaultSpec.token0Address,
+      spec.vaultSpec.token1Address,
+    ],
+    exitPoolAddresses: pools.flatMap((pool) =>
+      [pool.poolAddress, pool.vaultAddress].filter(Boolean),
+    ),
   });
   return {
     spec,
@@ -276,9 +274,8 @@ function marketRuntime(
     routes,
     market,
     matchesLog,
-    premiumBps,
+    fundingCandidates,
     fixedCost: configuredFixedCost,
-    fundingPrincipal: morphoPrincipal(spec),
     routeErrors: new Map(),
     stats: {
       marketId: spec.id,
@@ -297,6 +294,8 @@ function marketRuntime(
       fundingCapacityBaseUnits: null,
       fundingCapacityLimited: false,
       fundingCapacitySkips: 0,
+      selectedFundingId: null,
+      selectedFundingFeeBps: null,
       vaultDepositLimitBaseUnits: null,
       vaultDepositLimitSkips: 0,
     },
@@ -321,7 +320,9 @@ if (
   process.env.SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS !== undefined &&
   specs.length !== 1
 ) {
-  throw new Error("SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS requires exactly one market");
+  throw new Error(
+    "SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS requires exactly one market",
+  );
 }
 const rpcUrls = configuredRpcUrls({ specs, kind: "rpc", scheme: "http" });
 const wssUrls = configuredRpcUrls({ specs, kind: "wss", scheme: "wss://" });
@@ -337,12 +338,15 @@ if (compressObservationsRaw !== "0" && compressObservationsRaw !== "1") {
   throw new TypeError("SHADOW_COMPRESS_OBSERVATIONS must be 0 or 1");
 }
 const compressObservations = compressObservationsRaw === "1";
-const observationFile = createWriteStream(path.join(
-  outputDirectory,
-  compressObservations ? "shadow.jsonl.gz" : "shadow.jsonl",
-), {
-  flags: "a",
-});
+const observationFile = createWriteStream(
+  path.join(
+    outputDirectory,
+    compressObservations ? "shadow.jsonl.gz" : "shadow.jsonl",
+  ),
+  {
+    flags: "a",
+  },
+);
 const observations = compressObservations ? createGzip() : observationFile;
 if (compressObservations) observations.pipe(observationFile);
 const statuses = createWriteStream(path.join(outputDirectory, "status.jsonl"), {
@@ -434,9 +438,31 @@ const sharedConstantProductSnapshotLoader = createSharedSnapshotLoader({
       multicallAddress ?? "",
     ].join(":"),
 });
+const sharedBalancerWeightedSnapshotLoader = createSharedSnapshotLoader({
+  loadSnapshot: loadBalancerWeightedSnapshot,
+  maximumConcurrency: positiveInteger(
+    "SHADOW_BOOTSTRAP_POOL_CONCURRENCY",
+    process.env.SHADOW_BOOTSTRAP_POOL_CONCURRENCY,
+    2,
+  ),
+  cacheKey: ({ poolAddress, blockTag }) =>
+    `${getAddress(poolAddress).toLowerCase()}:${String(blockTag)}`,
+});
+const sharedBalancerGyroEclpSnapshotLoader = createSharedSnapshotLoader({
+  loadSnapshot: loadBalancerGyroEclpSnapshot,
+  maximumConcurrency: positiveInteger(
+    "SHADOW_BOOTSTRAP_POOL_CONCURRENCY",
+    process.env.SHADOW_BOOTSTRAP_POOL_CONCURRENCY,
+    2,
+  ),
+  cacheKey: ({ poolAddress, blockTag }) =>
+    `${getAddress(poolAddress).toLowerCase()}:${String(blockTag)}`,
+});
 const sharedPoolSnapshotLoaders = Object.freeze({
   loadConcentratedLiquiditySnapshot: sharedConcentratedLiquiditySnapshotLoader,
   loadConstantProductSnapshot: sharedConstantProductSnapshotLoader,
+  loadBalancerWeightedSnapshot: sharedBalancerWeightedSnapshotLoader,
+  loadBalancerGyroEclpSnapshot: sharedBalancerGyroEclpSnapshotLoader,
 });
 const rpc = {
   total: 0,
@@ -464,14 +490,15 @@ provider.send = (method, params) =>
     },
   });
 
-const premiums = await Promise.all(
-  specs.map((spec) => fundingCostBps(spec, provider)),
-);
-const markets = specs.map((spec, index) =>
+const fundingCandidatesByMarket = await resolveFlashFundingCandidates({
+  provider,
+  specs,
+});
+const markets = specs.map((spec) =>
   marketRuntime(
     spec,
     provider,
-    premiums[index],
+    fundingCandidatesByMarket.get(spec.id),
     fixedCost(spec, specs.length),
     sharedPoolSnapshotLoaders,
     quoteOrigin,
@@ -491,6 +518,11 @@ const dynamicFeeEventRefreshBlocks = positiveInteger(
 const fundingCapacityRefreshBlocks = positiveInteger(
   "SHADOW_FUNDING_CAPACITY_REFRESH_BLOCKS",
   process.env.SHADOW_FUNDING_CAPACITY_REFRESH_BLOCKS,
+  60,
+);
+const balancerRateRefreshBlocks = positiveInteger(
+  "SHADOW_BALANCER_RATE_REFRESH_BLOCKS",
+  process.env.SHADOW_BALANCER_RATE_REFRESH_BLOCKS,
   60,
 );
 const maximumBackfillBlocks = positiveInteger(
@@ -518,7 +550,9 @@ for (const runtime of markets) {
         refreshOnPoolLog: false,
       };
     } else {
-      throw new Error(`unsupported fee mode ${pool.feeMode} for pool ${pool.id}`);
+      throw new Error(
+        `unsupported fee mode ${pool.feeMode} for pool ${pool.id}`,
+      );
     }
     const key = pool.poolAddress.toLowerCase();
     const existing = dynamicPools.get(key);
@@ -527,13 +561,27 @@ for (const runtime of markets) {
       (existing.pool.protocol !== pool.protocol ||
         existing.pool.feeMode !== pool.feeMode)
     ) {
-      throw new Error(`dynamic pool ${pool.poolAddress} has conflicting descriptors`);
+      throw new Error(
+        `dynamic pool ${pool.poolAddress} has conflicting descriptors`,
+      );
     }
-    if (!existing) dynamicPools.set(key, { pool, feeReader, lastReadBlock: null });
+    if (!existing)
+      dynamicPools.set(key, { pool, feeReader, lastReadBlock: null });
   }
 }
 let fundingCapacities = new Map();
 let fundingCapacityLastReadBlock = null;
+const balancerGyroPools = new Map();
+for (const runtime of markets) {
+  for (const pool of runtime.pools.filter(
+    ({ model }) => model === "balancer-gyro-eclp",
+  )) {
+    const key = pool.poolAddress.toLowerCase();
+    if (!balancerGyroPools.has(key)) {
+      balancerGyroPools.set(key, { pool, lastReadBlock: null });
+    }
+  }
+}
 
 let assembler = new CanonicalBlockAssembler();
 let generation = 0;
@@ -572,6 +620,8 @@ const stats = {
   dynamicFeePoolReads: 0,
   fundingCapacityBatches: 0,
   fundingCapacityTokenReads: 0,
+  balancerRateBatches: 0,
+  balancerRatePoolReads: 0,
 };
 
 function statusSnapshot(kind) {
@@ -609,19 +659,36 @@ async function evaluate(runtime, block, logCount) {
     maximumDepositOverride,
     runtime.spec.sizing.maximumDeposit,
   );
-  const fundingCapacity = runtime.fundingPrincipal
-    ? fundingCapacities.get(runtime.fundingPrincipal.key)
-    : null;
-  if (runtime.fundingPrincipal && fundingCapacity === undefined) {
-    throw new Error(`missing Morpho principal capacity for ${runtime.spec.id}`);
-  }
-  const maximumDeposit =
-    fundingCapacity !== null && fundingCapacity < configuredMaximumDeposit
-      ? fundingCapacity
-      : configuredMaximumDeposit;
-  runtime.stats.fundingCapacityBaseUnits = fundingCapacity;
-  runtime.stats.fundingCapacityLimited = maximumDeposit < configuredMaximumDeposit;
-  if (maximumDeposit < runtime.spec.sizing.minimumDeposit) {
+  const fundingOptions = runtime.fundingCandidates.map((candidate) => {
+    const maximumAmount = fundingCapacities.get(candidate.capacityKey);
+    if (maximumAmount === undefined) {
+      throw new Error(
+        `missing funding capacity for ${runtime.spec.id}/${candidate.id}`,
+      );
+    }
+    return Object.freeze({ ...candidate, maximumAmount });
+  });
+  const usableFunding = fundingOptions.filter(
+    ({ maximumAmount }, index, values) =>
+      maximumAmount >= runtime.spec.sizing.minimumDeposit &&
+      !values.some(
+        (other, otherIndex) =>
+          otherIndex !== index &&
+          other.feeBps <= values[index].feeBps &&
+          other.maximumAmount >= maximumAmount &&
+          (other.feeBps < values[index].feeBps ||
+            other.maximumAmount > maximumAmount),
+      ),
+  );
+  const maximumFundingCapacity = fundingOptions.reduce(
+    (maximum, { maximumAmount }) =>
+      maximumAmount > maximum ? maximumAmount : maximum,
+    0n,
+  );
+  runtime.stats.fundingCapacityBaseUnits = maximumFundingCapacity;
+  runtime.stats.fundingCapacityLimited =
+    maximumFundingCapacity < configuredMaximumDeposit;
+  if (usableFunding.length === 0) {
     runtime.stats.observations += 1;
     runtime.stats.fundingCapacitySkips += 1;
     await writeLine(observations, {
@@ -632,9 +699,17 @@ async function evaluate(runtime, block, logCount) {
       blockHash: block.hash,
       blockTimestamp: block.timestamp,
       marketLogCount: logCount,
-      fundingCapacityBaseUnits: fundingCapacity,
+      fundingCapacityBaseUnits: maximumFundingCapacity,
       configuredMaximumDepositBaseUnits: configuredMaximumDeposit,
       fundingCapacityLimited: true,
+      fundingCandidates: fundingOptions.map(
+        ({ id, protocol, feeBps, maximumAmount }) => ({
+          id,
+          protocol,
+          feeBps,
+          maximumAmount,
+        }),
+      ),
       locallyProfitable: false,
       skippedReason: "funding-capacity-below-minimum",
       evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
@@ -644,7 +719,8 @@ async function evaluate(runtime, block, logCount) {
     return;
   }
   const marketView = runtime.market.readView();
-  const depositTokenIndex = runtime.spec.vaultSpec.expectedDepositTokenIndex ?? 1;
+  const depositTokenIndex =
+    runtime.spec.vaultSpec.expectedDepositTokenIndex ?? 1;
   const vaultDepositLimit =
     depositTokenIndex === 0
       ? marketView.vaultSnapshot.deposit0Max
@@ -664,9 +740,9 @@ async function evaluate(runtime, block, logCount) {
       blockHash: block.hash,
       blockTimestamp: block.timestamp,
       marketLogCount: logCount,
-      fundingCapacityBaseUnits: fundingCapacity,
+      fundingCapacityBaseUnits: maximumFundingCapacity,
       configuredMaximumDepositBaseUnits: configuredMaximumDeposit,
-      fundingCapacityLimited: maximumDeposit < configuredMaximumDeposit,
+      fundingCapacityLimited: maximumFundingCapacity < configuredMaximumDeposit,
       vaultDepositLimitBaseUnits: vaultDepositLimit,
       locallyProfitable: false,
       skippedReason: "vault-deposit-limit-below-minimum",
@@ -676,43 +752,58 @@ async function evaluate(runtime, block, logCount) {
     });
     return;
   }
+  const combinations = runtime.routes.flatMap((route) =>
+    usableFunding.map((funding) => ({ route, funding })),
+  );
   const routeResults = await Promise.allSettled(
-    runtime.routes.map(async (route) => ({
+    combinations.map(async ({ route, funding }) => ({
       poolId: route.id,
       route,
+      funding,
       plan: await planLocalIchiExitCandidate({
         marketView,
         depositTokenIndex,
         minimumDeposit: runtime.spec.sizing.minimumDeposit,
-        maximumDeposit,
+        maximumDeposit:
+          funding.maximumAmount < configuredMaximumDeposit
+            ? funding.maximumAmount
+            : configuredMaximumDeposit,
         depositResolution: runtime.spec.sizing.depositResolution,
         minimumNetProfit: 1n,
         fixedCostDepositToken: runtime.fixedCost,
-        proportionalCostBps: runtime.premiumBps,
+        proportionalCostBps: funding.feeBps,
         poolId: route.id,
-        quoteCapacityFromError:
-          route.boundToLoadedLiquidity === true
-            ? (error) =>
-                error?.name === "IncompleteTickSnapshot"
-                  ? error.maximumAmountIn
-                  : null
-            : null,
+        quoteCapacityFromError: (error) => {
+          if (error?.name === "IncompleteTickSnapshot") {
+            return route.boundToLoadedLiquidity === true &&
+              route.poolIds.length === 1
+              ? error.maximumAmountIn
+              : true;
+          }
+          return /maximum input ratio|asset bounds exceeded|returned invalid output/iu.test(
+            String(error?.message ?? ""),
+          )
+            ? true
+            : null;
+        },
       }),
     })),
   );
   const routePlans = [];
   const routeErrors = [];
   for (let index = 0; index < routeResults.length; index += 1) {
-    const route = runtime.routes[index];
+    const { route, funding } = combinations[index];
+    const errorKey = `${route.id}:${funding.id}`;
     const result = routeResults[index];
     if (result.status === "fulfilled") {
       routePlans.push(result.value);
-      if (runtime.routeErrors.delete(route.id)) {
+      if (runtime.routeErrors.delete(errorKey)) {
         await writeLine(errors, {
           observedAt: new Date().toISOString(),
           kind: "route-quote-recovered",
           marketId: runtime.spec.id,
           poolId: route.id,
+          fundingId: funding.id,
           blockNumber: block.number,
         });
       }
@@ -721,14 +812,19 @@ async function evaluate(runtime, block, logCount) {
     const message = safeErrorMessage(result.reason);
     runtime.stats.routeQuoteFailures += 1;
     runtime.stats.lastRouteError = message;
-    routeErrors.push({ poolId: route.id, error: message });
-    if (runtime.routeErrors.get(route.id) !== message) {
-      runtime.routeErrors.set(route.id, message);
+    routeErrors.push({
+      poolId: route.id,
+      fundingId: funding.id,
+      error: message,
+    });
+    if (runtime.routeErrors.get(errorKey) !== message) {
+      runtime.routeErrors.set(errorKey, message);
       await writeLine(errors, {
         observedAt: new Date().toISOString(),
         kind: "route-quote-failed",
         marketId: runtime.spec.id,
         poolId: route.id,
+        fundingId: funding.id,
         blockNumber: block.number,
         error: message,
       });
@@ -741,10 +837,16 @@ async function evaluate(runtime, block, logCount) {
   routePlans.sort((left, right) => {
     const difference =
       right.plan.localNetProfitBaseUnits - left.plan.localNetProfitBaseUnits;
-    if (difference === 0n) return left.poolId.localeCompare(right.poolId);
+    if (difference === 0n) {
+      return `${left.poolId}:${left.funding.id}`.localeCompare(
+        `${right.poolId}:${right.funding.id}`,
+      );
+    }
     return difference > 0n ? 1 : -1;
   });
   const selected = routePlans[0];
+  runtime.stats.selectedFundingId = selected.funding.id;
+  runtime.stats.selectedFundingFeeBps = selected.funding.feeBps;
   runtime.stats.observations += 1;
   if (selected.plan.locallyProfitable) runtime.stats.profitable += 1;
   await writeLine(observations, {
@@ -755,9 +857,13 @@ async function evaluate(runtime, block, logCount) {
     blockHash: block.hash,
     blockTimestamp: block.timestamp,
     marketLogCount: logCount,
-    fundingCapacityBaseUnits: fundingCapacity,
+    fundingId: selected.funding.id,
+    fundingProtocol: selected.funding.protocol,
+    fundingFeeBps: selected.funding.feeBps,
+    fundingCapacityBaseUnits: selected.funding.maximumAmount,
     configuredMaximumDepositBaseUnits: configuredMaximumDeposit,
-    fundingCapacityLimited: maximumDeposit < configuredMaximumDeposit,
+    fundingCapacityLimited:
+      selected.funding.maximumAmount < configuredMaximumDeposit,
     exitPoolId: selected.poolId,
     exitFeePips: selected.plan.marketFingerprint.exitFeePips,
     exitRoutePoolIds: selected.route.poolIds,
@@ -782,8 +888,12 @@ async function evaluate(runtime, block, logCount) {
       0,
     ),
     evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
-    routeCandidates: routePlans.map(({ poolId, route, plan }) => ({
+    routeCandidates: routePlans.map(({ poolId, route, funding, plan }) => ({
       poolId,
+      fundingId: funding.id,
+      fundingProtocol: funding.protocol,
+      fundingFeeBps: funding.feeBps,
+      fundingCapacityBaseUnits: funding.maximumAmount,
       exitFeePips: plan.marketFingerprint.exitFeePips,
       exitRoutePoolIds: route.poolIds,
       exitRouteFeePips: plan.marketFingerprint.exitRouteFeePips,
@@ -791,8 +901,7 @@ async function evaluate(runtime, block, logCount) {
       grossProfitBaseUnits: plan.localGrossProfitBaseUnits,
       estimatedNetProfitBaseUnits: plan.localNetProfitBaseUnits,
       locallyProfitable: plan.locallyProfitable,
-      effectiveMaximumDepositBaseUnits:
-        plan.effectiveMaximumDepositBaseUnits,
+      effectiveMaximumDepositBaseUnits: plan.effectiveMaximumDepositBaseUnits,
       quoteCapacityLimited: plan.quoteCapacityLimited,
       quoteCapacityFailures: plan.quoteCapacityFailures,
     })),
@@ -811,7 +920,9 @@ function refreshedFeesFor(runtime, feesByAddress) {
 
 async function readDynamicFees(block, logs) {
   if (dynamicPools.size === 0) return new Map();
-  const logAddresses = new Set(logs.map(({ address }) => address.toLowerCase()));
+  const logAddresses = new Set(
+    logs.map(({ address }) => address.toLowerCase()),
+  );
   const due = [...dynamicPools.entries()].filter(([address, state]) => {
     const distance =
       state.lastReadBlock === null
@@ -854,15 +965,14 @@ async function readDynamicFees(block, logs) {
 }
 
 async function refreshFundingCapacities(blockNumber, force = false) {
-  if (!markets.some(({ fundingPrincipal }) => fundingPrincipal)) return;
   const distance =
     fundingCapacityLastReadBlock === null
       ? fundingCapacityRefreshBlocks
       : blockNumber - fundingCapacityLastReadBlock;
   if (!force && distance < fundingCapacityRefreshBlocks) return;
-  fundingCapacities = await readMorphoPrincipalCapacities({
+  fundingCapacities = await readFlashFundingCapacities({
     provider,
-    specs,
+    candidatesByMarket: fundingCandidatesByMarket,
     blockTag: blockNumber,
     from: quoteOrigin,
   });
@@ -871,11 +981,59 @@ async function refreshFundingCapacities(blockNumber, force = false) {
   stats.fundingCapacityTokenReads += fundingCapacities.size;
 }
 
+async function readBalancerTokenRates(block, logs, force = false) {
+  if (balancerGyroPools.size === 0) return new Map();
+  const logAddresses = new Set(
+    logs.map(({ address }) => address.toLowerCase()),
+  );
+  const logPoolIds = new Set(
+    logs.map(({ topics }) => topics?.[1]?.toLowerCase()).filter(Boolean),
+  );
+  const due = [...balancerGyroPools.values()].filter(
+    ({ pool, lastReadBlock }) => {
+      const distance =
+        lastReadBlock === null
+          ? balancerRateRefreshBlocks
+          : block.number - lastReadBlock;
+      return (
+        force ||
+        distance >= balancerRateRefreshBlocks ||
+        logAddresses.has(pool.poolAddress.toLowerCase()) ||
+        logPoolIds.has(pool.poolId.toLowerCase())
+      );
+    },
+  );
+  if (due.length === 0) return new Map();
+  const values = await readMulticall3({
+    provider,
+    blockTag: block.number,
+    from: quoteOrigin,
+    requests: due.map(({ pool }) => ({
+      target: pool.poolAddress,
+      interface: BALANCER_GYRO_INTERFACE,
+      functionName: "getTokenRates",
+      args: Object.freeze([]),
+    })),
+  });
+  const result = new Map();
+  due.forEach((state, index) => {
+    state.lastReadBlock = block.number;
+    result.set(
+      state.pool.id,
+      Object.freeze([BigInt(values[index][0]), BigInt(values[index][1])]),
+    );
+  });
+  stats.balancerRateBatches += 1;
+  stats.balancerRatePoolReads += due.length;
+  return result;
+}
+
 async function applyMarketBlock(
   runtime,
   event,
   eventGeneration,
   feesByAddress,
+  balancerTokenRatesByPool,
 ) {
   if (eventGeneration !== generation) {
     stats.staleWork += 1;
@@ -887,6 +1045,7 @@ async function applyMarketBlock(
       block: event.block,
       logs: marketLogs,
       feePipsByPool: refreshedFeesFor(runtime, feesByAddress),
+      balancerTokenRatesByPool,
     });
   } catch (error) {
     const message = safeErrorMessage(error);
@@ -913,13 +1072,20 @@ async function applyMarketBlock(
 }
 
 async function applyBlock(event, eventGeneration) {
-  const [feesByAddress] = await Promise.all([
+  const [feesByAddress, balancerTokenRatesByPool] = await Promise.all([
     readDynamicFees(event.block, event.logs),
+    readBalancerTokenRates(event.block, event.logs),
     refreshFundingCapacities(event.block.number),
   ]);
   const results = await Promise.allSettled(
     markets.map((runtime) =>
-      applyMarketBlock(runtime, event, eventGeneration, feesByAddress),
+      applyMarketBlock(
+        runtime,
+        event,
+        eventGeneration,
+        feesByAddress,
+        balancerTokenRatesByPool,
+      ),
     ),
   );
   const failures = results
@@ -941,7 +1107,8 @@ async function applyBlock(event, eventGeneration) {
 
 async function bootstrapMarkets(blockTag) {
   const block = await provider.getBlock(blockTag);
-  if (!block?.hash) throw new Error(`cannot resolve bootstrap block ${blockTag}`);
+  if (!block?.hash)
+    throw new Error(`cannot resolve bootstrap block ${blockTag}`);
   await Promise.all([
     ...markets.map(({ market }) => market.bootstrap(block.number)),
     refreshFundingCapacities(block.number, true),
@@ -956,6 +1123,8 @@ async function bootstrapMarkets(blockTag) {
     }
   }
   for (const state of dynamicPools.values()) state.lastReadBlock = block.number;
+  for (const state of balancerGyroPools.values())
+    state.lastReadBlock = block.number;
   return block;
 }
 
@@ -1048,7 +1217,8 @@ function dispatch(events, eventGeneration = generation) {
 const source = new ReconnectingWebSocketSource({
   label: `chain ${chainId} canonical stream`,
   sourceFactory: ({ failedAttempts = 0 } = {}) => {
-    const endpoint = wssRetryPlan[Math.min(failedAttempts, wssRetryPlan.length - 1)];
+    const endpoint =
+      wssRetryPlan[Math.min(failedAttempts, wssRetryPlan.length - 1)];
     return new CanonicalLogsWebSocketSource({
       url: endpoint.url,
       logFilters: canonicalLogFilters,
@@ -1070,7 +1240,8 @@ await source.start({
   onEvent(event) {
     if (!accepting) return;
     if (Number.isInteger(event.wireBytes)) stats.wireBytes += event.wireBytes;
-    if (event.stream === "canonical-head") stats.signalEvents.canonicalHead += 1;
+    if (event.stream === "canonical-head")
+      stats.signalEvents.canonicalHead += 1;
     if (event.stream === "canonical-log") stats.signalEvents.canonicalLog += 1;
     if (event.kind === "gap") {
       dispatch([{ kind: "gap", reason: event.reason }]);

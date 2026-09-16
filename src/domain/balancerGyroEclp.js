@@ -1,6 +1,7 @@
 import { GyroECLPMath } from "@balancer-labs/balancer-maths";
 
 const ONE = 10n ** 18n;
+const MAX_IN_RATIO = 300_000_000_000_000_000n;
 
 function mulDown(a, b) {
   return (a * b) / ONE;
@@ -71,7 +72,9 @@ export function quoteBalancerGyroEclpExactInput(
   const input = tokenInAddress.toLowerCase();
   const zeroForOne = input === snapshot.token0.address.toLowerCase();
   if (!zeroForOne && input !== snapshot.token1.address.toLowerCase()) {
-    throw new Error(`token ${tokenInAddress} is not in pool ${snapshot.poolAddress}`);
+    throw new Error(
+      `token ${tokenInAddress} is not in pool ${snapshot.poolAddress}`,
+    );
   }
   const fee = BigInt(snapshot.swapFeePercentage);
   if (fee < 0n || fee >= ONE) throw new RangeError(`invalid swap fee ${fee}`);
@@ -93,6 +96,12 @@ export function quoteBalancerGyroEclpExactInput(
     inputToken.decimals,
     inputRate,
   );
+  const scaledInputBalance = zeroForOne
+    ? snapshot.scaledBalance0
+    : snapshot.scaledBalance1;
+  if (scaledAmountIn > mulDown(scaledInputBalance, MAX_IN_RATIO)) {
+    throw new RangeError("Gyro ECLP swap exceeds the 30% maximum input ratio");
+  }
   const scaledAmountOut = GyroECLPMath.calcOutGivenIn(
     [snapshot.scaledBalance0, snapshot.scaledBalance1],
     scaledAmountIn,

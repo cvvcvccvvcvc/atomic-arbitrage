@@ -2,7 +2,10 @@ import { expect } from "chai";
 import { Interface } from "ethers";
 
 import { decodeConcentratedLiquidityLog } from "../src/adapters/evm/concentratedLiquidityLogDecoder.js";
-import { quoteConcentratedLiquidityExactInput } from "../src/domain/concentratedLiquidity.js";
+import {
+  amountsForConcentratedLiquidity,
+  quoteConcentratedLiquidityExactInput,
+} from "../src/domain/concentratedLiquidity.js";
 import { applyConcentratedLiquidityBlock } from "../src/domain/concentratedLiquidityState.js";
 import { optimizeTwoPoolSplit } from "../src/domain/twoPoolSplitOptimizer.js";
 
@@ -21,6 +24,13 @@ function snapshot() {
 }
 
 describe("concentrated-liquidity state", function () {
+  it("values an empty position as zero without requiring initialized bounds", function () {
+    expect(amountsForConcentratedLiquidity(0n, 0n, 0n, 0n)).to.deep.equal({
+      amount0: 0n,
+      amount1: 0n,
+    });
+  });
+
   it("applies in-range mint and burn changes to ticks and active liquidity", function () {
     const afterMint = applyConcentratedLiquidityBlock(snapshot(), {
       number: 11,
