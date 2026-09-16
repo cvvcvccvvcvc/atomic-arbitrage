@@ -1,5 +1,6 @@
 import { BASE_VAULT_LIMIT_WATCHLIST } from "./baseVaultLimitWatchlist.js";
 import { BSC_VAULT_LIMIT_WATCHLIST } from "./bscVaultLimitWatchlist.js";
+import { COLD_VAULT_LIMIT_WATCHLISTS } from "./coldVaultLimitWatchlists.js";
 
 const PROFILES = Object.freeze({
   base: Object.freeze({
@@ -28,6 +29,62 @@ const PROFILES = Object.freeze({
       ]),
     }),
     candidates: BSC_VAULT_LIMIT_WATCHLIST,
+  }),
+  hedera: Object.freeze({
+    id: "hedera",
+    chainId: 295,
+    providerEnvironment: Object.freeze({
+      rpc: Object.freeze(["HEDERA_CHAINSTACK_RPC", "HEDERA_RPC"]),
+    }),
+    candidates: COLD_VAULT_LIMIT_WATCHLISTS.hedera,
+  }),
+  celo: Object.freeze({
+    id: "celo",
+    chainId: 42220,
+    providerEnvironment: Object.freeze({
+      rpc: Object.freeze(["CELO_CHAINSTACK_RPC", "CELO_RPC"]),
+    }),
+    candidates: COLD_VAULT_LIMIT_WATCHLISTS.celo,
+  }),
+  polygon: Object.freeze({
+    id: "polygon",
+    chainId: 137,
+    providerEnvironment: Object.freeze({
+      rpc: Object.freeze(["POLYGON_CHAINSTACK_RPC", "POLYGON_RPC"]),
+    }),
+    candidates: COLD_VAULT_LIMIT_WATCHLISTS.polygon,
+  }),
+  linea: Object.freeze({
+    id: "linea",
+    chainId: 59144,
+    providerEnvironment: Object.freeze({
+      rpc: Object.freeze(["LINEA_CHAINSTACK_RPC", "LINEA_RPC"]),
+    }),
+    candidates: COLD_VAULT_LIMIT_WATCHLISTS.linea,
+  }),
+  nibiru: Object.freeze({
+    id: "nibiru",
+    chainId: 6900,
+    providerEnvironment: Object.freeze({
+      rpc: Object.freeze(["NIBIRU_CHAINSTACK_RPC", "NIBIRU_RPC"]),
+    }),
+    candidates: COLD_VAULT_LIMIT_WATCHLISTS.nibiru,
+  }),
+  ethereum: Object.freeze({
+    id: "ethereum",
+    chainId: 1,
+    providerEnvironment: Object.freeze({
+      rpc: Object.freeze(["ETHEREUM_CHAINSTACK_RPC", "ETHEREUM_RPC"]),
+    }),
+    candidates: COLD_VAULT_LIMIT_WATCHLISTS.ethereum,
+  }),
+  flare: Object.freeze({
+    id: "flare",
+    chainId: 14,
+    providerEnvironment: Object.freeze({
+      rpc: Object.freeze(["FLARE_CHAINSTACK_RPC", "FLARE_RPC"]),
+    }),
+    candidates: COLD_VAULT_LIMIT_WATCHLISTS.flare,
   }),
 });
 

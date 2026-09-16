@@ -631,6 +631,13 @@ WSS, pool replicas или block hot path. Для Ethereum первичный res
 доказательство неприбыльности. Более мелкий Vault возвращается в очередь, если
 точная gas-inclusive экономика показывает полезную сделку.
 
+Cold registry хранит только закрытые Vault с последним известным TVL от `$1k`.
+На снимке 16.09.2026 в него входят Hedera, Celo, Polygon, Linea, Nibiru,
+Ethereum и Flare в дополнение к Base/BSC. Наличие profile в коде не включает
+сетевой процесс: новый timer разрешён только после live-проверки адресов через
+явно настроенный RPC этой сети. Один timer выполняет один block read и один
+Multicall на весь registry сети.
+
 Каждый Vault с TVL от `$1k` обязан иметь один явный lifecycle status: active,
 ready, closed-limit watch, route-dependency watch, route/funding research,
 unsupported или excluded с конкретной причиной. Текущий PnL, deposit ratio и

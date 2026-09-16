@@ -1330,6 +1330,19 @@ submit path в профиль не добавлены.
 shadow для закрытых Vault не запускаются. При открытии limit рынок переходит
 только в ручной route/funding review.
 
+Общий watcher release `09fee17` развёрнут на Selectel двумя суточными timers:
+Base в `03:17 UTC`, BSC в `03:19 UTC`. Контрольные запуски на блоках Base
+`51,385,154` и BSC `122,217,038` завершились через primary endpoint со статусами
+`7 closed / 0 attention` и `25 closed / 0 attention`. Оба используют один
+block read и один Multicall на сеть.
+
+Тот же cold-path формат подготовлен для значимых закрытых Vault из глобального
+снимка: Hedera `33 / ~$3,005m`, Celo `34 / ~$209k`, Polygon `16 / ~$46.9k`,
+Linea `11 / ~$94k`, Nibiru `4 / ~$40.8k`, Ethereum `9 / ~$161.7k` и Flare
+`7 / ~$232.8k`. Порог строки равен `$1k`; дубликаты нескольких Polygon factory
+сведены по Vault address. Эти profiles пока не запускаются: сначала нужен
+явный RPC каждой сети и live-подтверждение одного batched чтения.
+
 ## E8: Sonic review batch и canonical shadow
 
 Sonic batch фиксирует `24` направления с TVL от `$1k`, найденным независимым
@@ -1385,6 +1398,11 @@ replica, Burn принадлежащей Vault позиции вызывает f
 `open-review-required`: автоматическая активация запрещена. Это сохраняет
 видимость scUSD/wstkscUSD/bUSDC/aSonUSDC очереди без отдельного WSS или пяти
 полноценных market replicas.
+
+Суточный Selectel timer выполняет эту проверку в `03:21 UTC`. Первый запуск
+release `09fee17` на Sonic block `79,294,660` подтвердил `initialized=true`,
+`paused=true`, `recoveryMode=true`, поэтому пять направлений остались в cold
+path и сигналов на review не возникло.
 
 ## Артефакты research
 

@@ -2,6 +2,7 @@ import { expect } from "chai";
 
 import { BASE_VAULT_LIMIT_WATCHLIST } from "../src/config/baseVaultLimitWatchlist.js";
 import { BSC_VAULT_LIMIT_WATCHLIST } from "../src/config/bscVaultLimitWatchlist.js";
+import { COLD_VAULT_LIMIT_WATCHLISTS } from "../src/config/coldVaultLimitWatchlists.js";
 import {
   VAULT_LIMIT_WATCH_PROFILE_IDS,
   vaultLimitWatchProfile,
@@ -38,7 +39,17 @@ describe("Vault limit watch", function () {
   });
 
   it("keeps the operational Base and BSC watchlists bounded and explicit", function () {
-    expect(VAULT_LIMIT_WATCH_PROFILE_IDS).to.deep.equal(["base", "bsc"]);
+    expect(VAULT_LIMIT_WATCH_PROFILE_IDS).to.deep.equal([
+      "base",
+      "bsc",
+      "hedera",
+      "celo",
+      "polygon",
+      "linea",
+      "nibiru",
+      "ethereum",
+      "flare",
+    ]);
     expect(vaultLimitWatchProfile("base").candidates).to.equal(
       BASE_VAULT_LIMIT_WATCHLIST,
     );
@@ -64,5 +75,32 @@ describe("Vault limit watch", function () {
         ({ automaticActivation }) => automaticActivation === false,
       ),
     ).to.equal(true);
+  });
+
+  it("accounts for every significant closed Vault in the global snapshot", function () {
+    const expected = {
+      hedera: [295, 33, 3_005_410],
+      celo: [42220, 34, 208_970],
+      polygon: [137, 16, 46_870],
+      linea: [59144, 11, 94_040],
+      nibiru: [6900, 4, 40_760],
+      ethereum: [1, 9, 161_740],
+      flare: [14, 7, 232_800],
+    };
+    for (const [network, [chainId, count, tvlUsd]] of Object.entries(expected)) {
+      const candidates = COLD_VAULT_LIMIT_WATCHLISTS[network];
+      expect(vaultLimitWatchProfile(network).chainId).to.equal(chainId);
+      expect(vaultLimitWatchProfile(network).candidates).to.equal(candidates);
+      expect(candidates).to.have.length(count);
+      expect(
+        candidates.reduce((total, market) => total + market.lastKnownTvlUsd, 0),
+      ).to.equal(tvlUsd);
+      expect(
+        new Set(candidates.map(({ vaultAddress }) => vaultAddress.toLowerCase())).size,
+      ).to.equal(count);
+      expect(candidates.every(({ automaticActivation }) => !automaticActivation)).to.equal(
+        true,
+      );
+    }
   });
 });
