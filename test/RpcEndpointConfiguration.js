@@ -6,6 +6,7 @@ import {
   isRetryableRpcError,
   sendWithRpcFallback,
 } from "../src/adapters/evm/sendWithRpcFallback.js";
+import { readLatestWithRpcFallback } from "../src/adapters/evm/readLatestWithRpcFallback.js";
 
 const specs = [
   {
@@ -141,5 +142,39 @@ describe("RPC endpoint configuration", function () {
     expect(caught).to.equal(error);
     expect(calls).to.deep.equal(["primary"]);
     expect(isRetryableRpcError(error)).to.equal(false);
+  });
+
+  it("keeps a latest-block snapshot on one fallback and closes every provider", async function () {
+    const destroyed = [];
+    const providers = {
+      primary: {
+        async getBlock() {
+          throw Object.assign(new Error("request timed out"), { code: "TIMEOUT" });
+        },
+        destroy() {
+          destroyed.push("primary");
+        },
+      },
+      fallback: {
+        async getBlock() {
+          return { number: 42, hash: "0x42" };
+        },
+        destroy() {
+          destroyed.push("fallback");
+        },
+      },
+    };
+
+    const result = await readLatestWithRpcFallback({
+      urls: ["primary", "fallback"],
+      chainId: 1,
+      providerFactory: (url) => providers[url],
+      read: async ({ provider, block }) => ({ provider, block }),
+    });
+
+    expect(result.endpointIndex).to.equal(1);
+    expect(result.value.provider).to.equal(providers.fallback);
+    expect(result.value.block.number).to.equal(42);
+    expect(destroyed).to.deep.equal(["primary", "fallback"]);
   });
 });

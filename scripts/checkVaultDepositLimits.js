@@ -1,9 +1,8 @@
-import { Interface, JsonRpcProvider } from "ethers";
+import { Interface } from "ethers";
 
-import { isRetryableRpcError } from "../src/adapters/evm/sendWithRpcFallback.js";
+import { readLatestWithRpcFallback } from "../src/adapters/evm/readLatestWithRpcFallback.js";
 import { readMulticall3 } from "../src/adapters/evm/readMulticall3.js";
 import { configuredRpcUrls } from "../src/config/configuredRpcUrls.js";
-import { rpcEndpointRetryPlan } from "../src/config/rpcEndpointRetryPlan.js";
 import { vaultLimitWatchProfile } from "../src/config/vaultLimitWatchProfiles.js";
 import { vaultLimitStatus } from "../src/domain/vaultLimitStatus.js";
 
@@ -18,56 +17,29 @@ const profile = vaultLimitWatchProfile(
   process.env.VAULT_LIMIT_WATCH_NETWORK ?? process.argv[2],
 );
 
-async function readWithFallback(urls) {
-  const providers = urls.map(
-    (url) =>
-      new JsonRpcProvider(url, profile.chainId, {
-        staticNetwork: true,
-        batchMaxCount: 1,
-      }),
-  );
-  let lastError;
-  try {
-    for (const { endpointIndex } of rpcEndpointRetryPlan(urls)) {
-      const provider = providers[endpointIndex];
-      try {
-        const block = await provider.getBlock("latest");
-        if (!block?.hash) {
-          throw new Error(`cannot resolve latest ${profile.id} block`);
-        }
-        const reads = await readMulticall3({
-          provider,
-          blockTag: Number(block.number),
-          requests: profile.candidates.flatMap((candidate) =>
-            ["allowToken0", "allowToken1", "deposit0Max", "deposit1Max"].map(
-              (functionName) => ({
-                target: candidate.vaultAddress,
-                interface: VAULT_INTERFACE,
-                functionName,
-              }),
-            ),
-          ),
-        });
-        return { block, reads, endpointIndex };
-      } catch (error) {
-        if (!isRetryableRpcError(error)) throw error;
-        lastError = error;
-      }
-    }
-  } finally {
-    for (const provider of providers) provider.destroy();
-  }
-  throw new Error(
-    `all ${profile.id} RPC attempts failed: ${lastError?.message ?? lastError}`,
-  );
-}
-
 const urls = configuredRpcUrls({
   specs: [profile],
   kind: "rpc",
   scheme: "http",
 });
-const { block, reads, endpointIndex } = await readWithFallback(urls);
+const { block, value: reads, endpointIndex } = await readLatestWithRpcFallback({
+  urls,
+  chainId: profile.chainId,
+  read: ({ provider, block }) =>
+    readMulticall3({
+      provider,
+      blockTag: Number(block.number),
+      requests: profile.candidates.flatMap((candidate) =>
+        ["allowToken0", "allowToken1", "deposit0Max", "deposit1Max"].map(
+          (functionName) => ({
+            target: candidate.vaultAddress,
+            interface: VAULT_INTERFACE,
+            functionName,
+          }),
+        ),
+      ),
+    }),
+});
 const markets = profile.candidates.map((candidate, index) => {
   const offset = index * 4;
   return vaultLimitStatus({

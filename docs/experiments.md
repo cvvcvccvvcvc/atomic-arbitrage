@@ -1377,6 +1377,15 @@ SwapX source USDC/wS испустил стандартный `Burn` без Integ
 принимает обе формы и сохраняет прежнее правило: чужой Burn не меняет Vault
 replica, Burn принадлежащей Vault позиции вызывает fail-closed reload.
 
+Пять дополнительных wrapper-направлений с последним известным суммарным TVL
+около `$105,439` зависят от одного Balancer V3 Stable pool
+`0x54Ca…884A`. Они не входят в hot shadow, пока pool paused или recovery mode.
+Команда `npm run check:sonic-route-dependencies` читает полный dynamic state
+этого pool одним fixed-block Multicall и создаёт только
+`open-review-required`: автоматическая активация запрещена. Это сохраняет
+видимость scUSD/wstkscUSD/bUSDC/aSonUSDC очереди без отдельного WSS или пяти
+полноценных market replicas.
+
 ## Артефакты research
 
 Тема эксперимента зарегистрирована в
