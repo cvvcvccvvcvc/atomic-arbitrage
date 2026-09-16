@@ -1,18 +1,18 @@
 import { expect } from "chai";
 import {
   Contract,
-  Interface,
   JsonRpcProvider,
   ZeroAddress,
-  keccak256,
 } from "ethers";
 
+import { loadBalancerGyroEclpSnapshot } from "../src/adapters/evm/loadBalancerGyroEclpSnapshot.js";
 import { loadBalancerWeightedSnapshot } from "../src/adapters/evm/loadBalancerWeightedSnapshot.js";
 import { loadConcentratedLiquiditySnapshot } from "../src/adapters/evm/loadConcentratedLiquiditySnapshot.js";
 import { loadConstantProductSnapshot } from "../src/adapters/evm/loadConstantProductSnapshot.js";
 import { loadIchiVaultSnapshot } from "../src/adapters/evm/loadIchiVaultSnapshot.js";
 import { loadStandardV3IchiVaultSnapshot } from "../src/adapters/evm/loadStandardV3IchiVaultSnapshot.js";
 import { SONIC_REVIEW_MARKETS } from "../src/config/markets/sonicReviewMarkets.js";
+import { quoteBalancerGyroEclpExactInput } from "../src/domain/balancerGyroEclp.js";
 import { quoteBalancerWeightedExactInput } from "../src/domain/balancerWeighted.js";
 
 const FIXED_BLOCK = 79_286_023;
@@ -22,14 +22,7 @@ const SONIC_RPC =
   "https://rpc.soniclabs.com";
 const BALANCER_VAULT_ABI = [
   "function queryBatchSwap(uint8 kind,tuple(bytes32 poolId,uint256 assetInIndex,uint256 assetOutIndex,uint256 amount,bytes userData)[] swaps,address[] assets,tuple(address sender,bool fromInternalBalance,address recipient,bool toInternalBalance) funds) returns(int256[] assetDeltas)",
-  "function getPoolTokens(bytes32 poolId) view returns(address[] tokens,uint256[] balances,uint256 lastChangeBlock)",
 ];
-const BALANCER_POOL_ABI = [
-  "function getPoolId() view returns(bytes32)",
-  "function getVault() view returns(address)",
-  "function getSwapFeePercentage() view returns(uint256)",
-];
-const GYRO_INTERFACE = new Interface(["function getECLPParams() view"]);
 
 async function concurrentMap(values, concurrency, action) {
   const results = new Array(values.length);
@@ -181,46 +174,60 @@ describe("Sonic review batch at one fixed block", function () {
     }
   });
 
-  it("identifies both Gyro ECLP exits without substituting weighted math", async function () {
+  it("matches both Gyro ECLP exits exactly in both directions", async function () {
     const pools = uniqueExitPools().filter(
       ({ model }) => model === "balancer-gyro-eclp",
     );
     const checked = await concurrentMap(pools, 2, async (spec) => {
-      const pool = new Contract(spec.poolAddress, BALANCER_POOL_ABI, provider);
+      const snapshot = await loadBalancerGyroEclpSnapshot({
+        provider,
+        ...spec,
+        blockTag: FIXED_BLOCK,
+      });
       const vault = new Contract(spec.vaultAddress, BALANCER_VAULT_ABI, provider);
-      const options = { blockTag: FIXED_BLOCK };
-      const [code, poolId, vaultAddress, fee, state, eclpParams] =
-        await Promise.all([
-          provider.getCode(spec.poolAddress, FIXED_BLOCK),
-          pool.getPoolId(options),
-          pool.getVault(options),
-          pool.getSwapFeePercentage(options),
-          vault.getPoolTokens(spec.poolId, options),
-          provider.call(
+      const directions = await Promise.all(
+        [
+          [snapshot.token0, snapshot.token1, snapshot.balance0 / 1_000n],
+          [snapshot.token1, snapshot.token0, snapshot.balance1 / 1_000n],
+        ].map(async ([tokenIn, tokenOut, amountIn]) => {
+          const local = quoteBalancerGyroEclpExactInput(
+            snapshot,
+            tokenIn.address,
+            amountIn,
+          );
+          const deltas = await vault.queryBatchSwap.staticCall(
+            0,
+            [
+              {
+                poolId: spec.poolId,
+                assetInIndex: 0,
+                assetOutIndex: 1,
+                amount: amountIn,
+                userData: "0x",
+              },
+            ],
+            [tokenIn.address, tokenOut.address],
             {
-              to: spec.poolAddress,
-              data: GYRO_INTERFACE.encodeFunctionData("getECLPParams"),
+              sender: ZeroAddress,
+              fromInternalBalance: false,
+              recipient: ZeroAddress,
+              toInternalBalance: false,
             },
-            FIXED_BLOCK,
-          ),
-        ]);
-      return { spec, code, poolId, vaultAddress, fee, state, eclpParams };
+            { blockTag: FIXED_BLOCK },
+          );
+          return { local, amountIn, deltas };
+        }),
+      );
+      return { snapshot, directions };
     });
 
     expect(checked).to.have.length(2);
-    for (const { spec, code, poolId, vaultAddress, fee, state, eclpParams } of checked) {
-      expect(keccak256(code).toLowerCase()).to.equal(
-        spec.expectedPoolCodeHash.toLowerCase(),
-      );
-      expect(poolId.toLowerCase()).to.equal(spec.poolId.toLowerCase());
-      expect(vaultAddress.toLowerCase()).to.equal(spec.vaultAddress.toLowerCase());
-      expect(BigInt(fee)).to.equal(BigInt(spec.feePips) * 10n ** 12n);
-      expect(state.tokens.map((address) => address.toLowerCase())).to.deep.equal([
-        spec.token0.address.toLowerCase(),
-        spec.token1.address.toLowerCase(),
-      ]);
-      expect(state.balances.every((balance) => BigInt(balance) > 0n)).to.equal(true);
-      expect(eclpParams.length).to.be.greaterThan(2);
+    for (const { snapshot, directions } of checked) {
+      expect(snapshot.blockNumber).to.equal(FIXED_BLOCK);
+      for (const { local, amountIn, deltas } of directions) {
+        expect(BigInt(deltas[0])).to.equal(amountIn);
+        expect(local.amountOut).to.equal(-BigInt(deltas[1]));
+      }
     }
   });
 });

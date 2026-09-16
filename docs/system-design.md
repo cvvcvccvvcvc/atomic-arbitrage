@@ -585,9 +585,10 @@ fixed-block доказательства, а WSS не подключается �
 DEX family является частью типа exit, а не названием интерфейса Vault. На Sonic
 один Beets pool USDC/stS действительно использует Balancer V2 weighted math и
 локально совпадает с `queryBatchSwap` с контрактными округлениями. Beets
-WBTC/WETH и wS/stS являются Gyro ECLP. Они не котируются weighted-формулой:
-identity, fee и balances проверены, но до ECLP adapter соответствующие primary
-маршруты остаются `exit-adapter-required`.
+WBTC/WETH и wS/stS являются Gyro ECLP. Они котируются отдельной BigInt-моделью
+из `@balancer-labs/balancer-maths` с live token rates и проверенными rate-provider
+identities. Weighted-формула для них запрещена; точная ECLP-модель совпала с
+Balancer V2 `queryBatchSwap` для обоих направлений каждого pool.
 
 Нулевой или слишком малый `deposit0Max/deposit1Max` не является повреждением
 реплики: Vault может штатно запретить новые deposits. Такой рынок получает

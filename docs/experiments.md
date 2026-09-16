@@ -25,7 +25,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E5 | Выполняются ли contract safety invariants? | Частично в работе | tests, static review, независимый review |
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
 | E7 | Переносится ли локальная модель на BSC без постоянного RPC polling? | Fixed-state и короткий live smoke пройдены; длительный PnL gate открыт | `../research/docs/experiments/bsc-wbnb-btcb-atomic-routing.md` |
-| E8 | Можно ли подключить Sonic portfolio одним review batch без запуска shadow? | 24 направления каталогизированы; fixed-block source/exit evidence пройдено, два Gyro primary ждут adapter | `../../research/docs/experiments/atomic-vault-search/sonic-20260916.md` |
+| E8 | Можно ли подключить Sonic portfolio одним review batch без запуска shadow? | 24 направления каталогизированы; все primary exits прошли fixed-block evidence | `../../research/docs/experiments/atomic-vault-search/sonic-20260916.md` |
 
 ## E1: исходный Hydrex как выход
 
@@ -1317,14 +1317,14 @@ Sonic batch фиксирует `24` направления с TVL от `$1k`, н
 weighted quote совпал с Balancer V2 `queryBatchSwap` в обе стороны. Отдельная
 проверка обнаружила, что Beets WBTC/WETH и wS/stS являются Gyro ECLP, хотя
 первичный каталог называл их 50/50 weighted. Их code hash, pool id, Vault, fee,
-token order, balances и ECLP interface подтверждены; weighted approximation для
-них запрещена.
+token order, balances, token rates, rate providers и ECLP params подтверждены.
+Отдельная BigInt-модель совпала с `queryBatchSwap` в обоих направлениях обоих
+Gyro pools; weighted approximation для них запрещена.
 
-После уточнения `22/24` primary направлений имеют поддержанную fixed-state
-модель. `WETH→WBTC` и `WBTC→WETH` остаются `exit-adapter-required` до точной
-Gyro ECLP модели. Для `stS↔wS` Gyro является только альтернативой уже
-поддержанному Shadow CL выходу. Постоянный Sonic shadow и использование
-`SONIC_CHAINSTACK_WSS` требуют отдельного решения после ECLP adapter и общего
+После уточнения все `24/24` primary направления имеют поддержанную fixed-state
+модель. Для `stS↔wS` Gyro также сохранён как альтернатива уже поддержанному
+Shadow CL выходу. Постоянный Sonic shadow и использование
+`SONIC_CHAINSTACK_WSS` требуют отдельного решения после event replicas и общего
 full-transaction fork; один положительный snapshot не является production gate.
 
 ## Артефакты research

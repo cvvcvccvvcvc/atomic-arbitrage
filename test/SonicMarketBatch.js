@@ -112,10 +112,6 @@ describe("Sonic review market batch", function () {
     ).to.have.length(3);
     expect(SONIC_REVIEW_MARKETS.filter(({ routes }) => routes.length === 2)).to.have
       .length(2);
-    expect(
-      SONIC_REVIEW_MARKETS.filter(
-        ({ reviewStatus }) => reviewStatus === "exit-adapter-required",
-      ),
-    ).to.have.length(2);
+    expect(SONIC_REVIEW_MARKETS.every(({ reviewStatus }) => reviewStatus === "fixed-fork-reviewed")).to.equal(true);
   });
 });
