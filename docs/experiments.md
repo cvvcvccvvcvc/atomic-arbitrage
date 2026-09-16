@@ -1243,6 +1243,11 @@ route failures, failed RPC и fallback. Один `canonical-reload` у
 Executor остаётся non-upgradeable. Любое изменение адресов или новый venue —
 новая версия и повтор E2/E5, а не скрытая конфигурационная замена.
 
+Первый Slither-run и точечная triage всех 14 результатов записаны в
+[`e5-static-analysis.md`](e5-static-analysis.md). Глобальные detectors не
+отключены; повторный run должен оставаться пустым. Это объясняет автоматические
+findings, но не заменяет независимый review.
+
 ## E6: canary
 
 Canary начинается только после E2–E5 и отдельного решения о production. Первый

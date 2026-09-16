@@ -160,6 +160,9 @@ contract AtomicIchiPoolFlashExecutor is
         _;
     }
 
+    // One constructor owns the complete immutable trust boundary. Splitting the
+    // checks into helpers would not reduce reachable conditions or review scope.
+    // slither-disable-next-line cyclomatic-complexity
     constructor(
         address initialOwner,
         address initialOperator,
@@ -217,6 +220,9 @@ contract AtomicIchiPoolFlashExecutor is
             checkedPaired
         );
         bool checkedHasSecondary = config.secondaryExitPoolAddress != address(0);
+        // Solidity zero-initializes the absent optional binding; constructor
+        // validation below rejects every partially populated alternative.
+        // slither-disable-next-line uninitialized-local
         ExitBinding memory secondary;
         if (checkedHasSecondary) {
             if (config.secondaryExitRouterAddress == address(0)) revert InvalidRoute();
@@ -276,6 +282,10 @@ contract AtomicIchiPoolFlashExecutor is
         _unpause();
     }
 
+    // The lender call must reenter through one reviewed callback. nonReentrant
+    // blocks the public entry, while lender identity, phase and request hash
+    // bind that callback. Starting balances are intentionally compared after it.
+    // slither-disable-start reentrancy-balance,reentrancy-no-eth,reentrancy-benign
     function executeFlash(
         uint256 amount,
         uint32 primarySharePpm,
@@ -335,6 +345,7 @@ contract AtomicIchiPoolFlashExecutor is
             _requireZeroAllowance(pairedToken, address(secondaryExitRouter));
         }
     }
+    // slither-disable-end reentrancy-balance,reentrancy-no-eth,reentrancy-benign
 
     function uniswapV3FlashCallback(
         uint256 fee0,
@@ -358,6 +369,10 @@ contract AtomicIchiPoolFlashExecutor is
         _completeFlash(fee0, fee1, data);
     }
 
+    // Route calls occur only after the callback phase changes to Executing;
+    // another lender callback therefore fails before reaching an external call.
+    // The event is emitted only after every route invariant has passed.
+    // slither-disable-start reentrancy-no-eth,reentrancy-events
     function _completeFlash(
         uint256 fee0,
         uint256 fee1,
@@ -385,6 +400,7 @@ contract AtomicIchiPoolFlashExecutor is
             result.profit
         );
     }
+    // slither-disable-end reentrancy-no-eth,reentrancy-events
 
     function _executeRoute(
         FlashRequest memory request,
@@ -453,6 +469,10 @@ contract AtomicIchiPoolFlashExecutor is
         }
     }
 
+    // Balance deltas deliberately bracket the immutable Vault call and verify
+    // its reported outputs. The enclosing public entry is nonReentrant and the
+    // callback phase is already Executing.
+    // slither-disable-start reentrancy-balance
     function _depositAndWithdraw(
         uint256 amount,
         StartingBalances memory starting
@@ -480,6 +500,7 @@ contract AtomicIchiPoolFlashExecutor is
         if (pairedAfter <= starting.paired) revert NoPairedTokenReceived();
         pairedReceived = pairedAfter - starting.paired;
     }
+    // slither-disable-end reentrancy-balance
 
     function _swap(
         IUniswapV3SwapRouter router,
@@ -487,6 +508,9 @@ contract AtomicIchiPoolFlashExecutor is
         uint256 amount,
         uint256 deadline
     ) private returns (uint256 output) {
+        // Equality to zero selects the intentional empty side of a split; it is
+        // not an authorization, price, or accounting equality.
+        // slither-disable-next-line incorrect-equality
         if (amount == 0) return 0;
         pairedToken.forceApprove(address(router), amount);
         output = router.exactInputSingle(
@@ -515,6 +539,8 @@ contract AtomicIchiPoolFlashExecutor is
         if (!hasSecondaryExit && primarySharePpm != SHARE_SCALE) {
             revert InvalidShare(primarySharePpm);
         }
+        // Timestamp is only an expiry guard and cannot increase executor profit.
+        // slither-disable-next-line timestamp
         if (block.timestamp > deadline) {
             revert DeadlineExpired(deadline, block.timestamp);
         }

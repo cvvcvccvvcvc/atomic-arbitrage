@@ -171,6 +171,8 @@ submit.
   сравнение owned-capital и Morpho funding на тех же fork-состояниях.
 - [`docs/e3-local-routing-results.md`](docs/e3-local-routing-results.md) — точность
   локальной V3-модели, split-результат и latency.
+- [`docs/e5-static-analysis.md`](docs/e5-static-analysis.md) — полный Slither
+  результат и узкая triage каждого предупреждения pool-flash executor.
 - [`docs/decisions/0001-separate-repository.md`](docs/decisions/0001-separate-repository.md)
   — почему проект отделён от CEX–DEX бота.
 - [`docs/decisions/0002-restricted-executor.md`](docs/decisions/0002-restricted-executor.md)
