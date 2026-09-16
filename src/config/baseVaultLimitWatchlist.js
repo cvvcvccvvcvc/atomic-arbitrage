@@ -1,27 +1,4 @@
-function candidate({
-  id,
-  direction,
-  vaultAddress,
-  depositTokenIndex,
-  sourceFeeBps,
-  lastKnownTvlUsd,
-  routeStatus,
-}) {
-  if (depositTokenIndex !== 0 && depositTokenIndex !== 1) {
-    throw new TypeError(`invalid deposit token index for ${id}`);
-  }
-  return Object.freeze({
-    id,
-    direction,
-    vaultAddress,
-    depositTokenIndex,
-    sourceFeeBps,
-    lastKnownTvlUsd,
-    routeStatus,
-    validationStatus: "discovered",
-    automaticActivation: false,
-  });
-}
+import { vaultLimitWatchCandidate as candidate } from "./vaultLimitWatchCandidate.js";
 
 /**
  * Closed Base Vaults worth re-screening when their single-sided deposit limit

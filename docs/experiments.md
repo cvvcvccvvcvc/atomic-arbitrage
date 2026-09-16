@@ -1156,10 +1156,12 @@ adapter для wtCOIN. На fixed fork локальная Hydrex quote совп�
 router до base unit. Общий Base expansion fork проверил `31` market cases, а
 полный planner/shadow/executor/quote suite завершился с `246` passing tests.
 
-Закрытые Vault вынесены из hot path в отдельный observational registry. Команда
-`npm run check:base-vault-limits` читает `allowToken0/1` и оба deposit limits
-семи Vault одним Multicall3. Live-проверка на блоке `51,360,932` получила семь
-статусов `closed` и ноль сигналов, требующих внимания. Переход в
+Закрытые Vault вынесены из hot path в отдельный observational registry. Общий
+network-profile watcher читает `allowToken0/1` и оба deposit limits всех
+кандидатов одним Multicall3 на сеть. Команда `npm run check:base-vault-limits`
+проверяет семь Base Vault, а `npm run check:bsc-vault-limits` — 25 BSC Vault.
+Live-проверка Base на блоке `51,360,932` получила семь статусов `closed` и ноль
+сигналов, требующих внимания. Переход в
 `open-review-required` не активирует рынок автоматически: сначала обязательны
 проверка descriptor, route, funding и fixed-fork цикла.
 
@@ -1320,6 +1322,13 @@ failures. Bootstrap занял `8.38 s`; весь run использовал `81
 smoke одной connection. Следующий gate — один час read-only shadow всего batch;
 он решает, оправдан ли постоянный BSC network stream. Ни executor, ни ключ, ни
 submit path в профиль не добавлены.
+
+Отдельный cold-path registry содержит 25 BSC Vault с нулевым deposit limit и
+последним известным суммарным TVL около `$468,960`. Live-проверка на блоке
+`122,215,113` получила `25 closed / 0 attention` через primary RPC. Вся сеть
+потребовала один block read и один Multicall3; WSS, pool replicas и постоянный
+shadow для закрытых Vault не запускаются. При открытии limit рынок переходит
+только в ручной route/funding review.
 
 ## E8: Sonic review batch и canonical shadow
 
