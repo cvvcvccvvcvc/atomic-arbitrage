@@ -1,4 +1,4 @@
-import { Contract, getAddress, Interface } from "ethers";
+import { Contract, getAddress, Interface, isHexString, keccak256 } from "ethers";
 
 import { morphoPrincipal } from "./readMorphoPrincipalCapacities.js";
 import { readMulticall3 } from "./readMulticall3.js";
@@ -18,6 +18,11 @@ const BALANCER_VAULT_ABI = [
 ];
 const BALANCER_COLLECTOR_ABI = [
   "function getFlashLoanFeePercentage() view returns(uint256)",
+];
+const V3_POOL_ABI = [
+  "function token0() view returns(address)",
+  "function token1() view returns(address)",
+  "function fee() view returns(uint24)",
 ];
 const ONE_18 = 10n ** 18n;
 
@@ -128,6 +133,56 @@ function fixedCandidate(lender) {
   });
 }
 
+async function resolveV3PoolCandidate({ provider, lender, assetAddress, blockTag }) {
+  const lenderAddress = getAddress(lender.lenderAddress);
+  const expectedHash = String(lender.expectedPoolCodeHash).toLowerCase();
+  if (!isHexString(expectedHash, 32)) {
+    throw new TypeError(`${lender.id} expectedPoolCodeHash must be a 32-byte hash`);
+  }
+  if (
+    !Number.isInteger(lender.expectedFeePips) ||
+    lender.expectedFeePips < 0 ||
+    lender.expectedFeePips % 100 !== 0
+  ) {
+    throw new TypeError(
+      `${lender.id} expectedFeePips must be a non-negative whole basis-point fee`,
+    );
+  }
+  const pool = new Contract(lenderAddress, V3_POOL_ABI, provider);
+  const [token0, token1, fee, code] = await Promise.all([
+    pool.token0({ blockTag }),
+    pool.token1({ blockTag }),
+    pool.fee({ blockTag }),
+    provider.getCode(lenderAddress, blockTag),
+  ]);
+  const tokens = [getAddress(token0), getAddress(token1)];
+  if (!tokens.includes(assetAddress)) {
+    throw new Error(`${lender.id} does not contain funding asset ${assetAddress}`);
+  }
+  if (Number(fee) !== lender.expectedFeePips) {
+    throw new Error(
+      `V3 flash fee changed for ${lender.id}: expected ${lender.expectedFeePips}, received ${fee}`,
+    );
+  }
+  if (keccak256(code).toLowerCase() !== expectedHash) {
+    throw new Error(`V3 flash pool code hash mismatch for ${lender.id}`);
+  }
+  return Object.freeze({
+    id: lender.id,
+    protocol: "uniswap-v3-pool",
+    lenderAddress,
+    assetAddress,
+    feeBps: lender.expectedFeePips / 100,
+    capacityKey: capacityKey("uniswap-v3-pool", lenderAddress, assetAddress),
+    capacityRequest: Object.freeze({
+      target: assetAddress,
+      interface: TOKEN_INTERFACE,
+      functionName: "balanceOf",
+      args: Object.freeze([lenderAddress]),
+    }),
+  });
+}
+
 /** Resolves reviewed lender identities once; mutable capacities are read separately. */
 export async function resolveFlashFundingCandidates({
   provider,
@@ -139,6 +194,7 @@ export async function resolveFlashFundingCandidates({
   }
   const aaveCache = new Map();
   const validatedBalancer = new Set();
+  const v3PoolCache = new Map();
   const result = new Map();
   for (const spec of specs) {
     const assetAddress = depositToken(spec);
@@ -208,6 +264,20 @@ export async function resolveFlashFundingCandidates({
           );
         }
         candidates.push(await aaveCache.get(key));
+      } else if (lender.protocol === "uniswap-v3-pool") {
+        const key = `${lender.lenderAddress.toLowerCase()}:${assetAddress.toLowerCase()}`;
+        if (!v3PoolCache.has(key)) {
+          v3PoolCache.set(
+            key,
+            resolveV3PoolCandidate({
+              provider,
+              lender,
+              assetAddress,
+              blockTag,
+            }),
+          );
+        }
+        candidates.push(await v3PoolCache.get(key));
       } else {
         if (lender.protocol === "balancer-v2") {
           const key = lender.lenderAddress.toLowerCase();

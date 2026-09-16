@@ -64,6 +64,13 @@ import { BASE_WETH_DEGEN_MARKET } from "./baseWethDegen.js";
 import { BASE_USDC_WTCOIN_AERODROME_V2_MARKET } from "./baseUsdcWtcoinAerodromeV2.js";
 import { SONIC_REVIEW_MARKETS } from "./sonicReviewMarkets.js";
 export {
+  FLARE_CHAIN_ID,
+  FLARE_REVIEW_MARKETS,
+  FLARE_REVIEW_MARKETS_BY_ID,
+  FLARE_TOKENS,
+  flareExecutorConfiguration,
+} from "./flareReviewMarkets.js";
+export {
   SONIC_CHAIN_ID,
   SONIC_REVIEW_MARKETS,
   SONIC_REVIEW_MARKETS_BY_ID,

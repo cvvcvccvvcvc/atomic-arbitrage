@@ -7,6 +7,7 @@ interface IICHIVault {
     function pool() external view returns (address);
     function allowToken0() external view returns (bool);
     function allowToken1() external view returns (bool);
+    function deposit0Max() external view returns (uint256);
     function deposit1Max() external view returns (uint256);
 
     function deposit(

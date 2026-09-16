@@ -38,6 +38,16 @@ export default defineConfig({
       type: "edr-simulated",
       chainType: "op",
     },
+    flareFork: {
+      type: "edr-simulated",
+      chainType: "l1",
+      chainId: 14,
+      throwOnTransactionFailures: false,
+      forking: {
+        url: configVariable("FLARE_EVM_ANCR_RPC"),
+        blockNumber: 69_914_622,
+      },
+    },
     baseFork: {
       type: "edr-simulated",
       chainType: "op",

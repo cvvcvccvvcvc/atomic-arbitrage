@@ -34,6 +34,42 @@ const TOKEN_ABI = ["function decimals() view returns (uint8)"];
 const standardPoolInterface = new Interface(STANDARD_POOL_ABI);
 const algebraPoolInterface = new Interface(ALGEBRA_POOL_ABI);
 const tokenInterface = new Interface(TOKEN_ABI);
+export const EIP1967_IMPLEMENTATION_SLOT =
+  "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+
+export async function loadEip1967ImplementationIdentity({
+  provider,
+  poolAddress,
+  blockTag,
+  expectedImplementationAddress,
+  expectedImplementationCodeHash,
+}) {
+  const expectedAddress = getAddress(expectedImplementationAddress);
+  const expectedHash = String(expectedImplementationCodeHash).toLowerCase();
+  if (!isHexString(expectedHash, 32)) {
+    throw new TypeError(
+      "expectedPoolImplementationCodeHash must be a 32-byte hash",
+    );
+  }
+  const raw = await provider.getStorage(
+    getAddress(poolAddress),
+    EIP1967_IMPLEMENTATION_SLOT,
+    blockTag,
+  );
+  const actualAddress = getAddress(`0x${raw.slice(-40)}`);
+  if (actualAddress !== expectedAddress) {
+    throw new Error(
+      `concentrated-liquidity pool implementation mismatch: expected ${expectedAddress}, received ${actualAddress}`,
+    );
+  }
+  const actualHash = keccak256(
+    await provider.getCode(actualAddress, blockTag),
+  ).toLowerCase();
+  if (actualHash !== expectedHash) {
+    throw new Error("concentrated-liquidity pool implementation code hash mismatch");
+  }
+  return Object.freeze({ address: actualAddress, codeHash: actualHash });
+}
 
 function populatedBits(bitmap) {
   const bits = [];
@@ -55,6 +91,8 @@ export async function loadConcentratedLiquiditySnapshot({
   quoteOrigin,
   wordRadius = 1,
   expectedPoolCodeHash = null,
+  expectedPoolImplementationAddress = null,
+  expectedPoolImplementationCodeHash = null,
   multicallAddress = MULTICALL3_ADDRESS,
 }) {
   if (!Number.isInteger(wordRadius) || wordRadius < 0) {
@@ -77,6 +115,13 @@ export async function loadConcentratedLiquiditySnapshot({
     expectedPoolCodeHash === null
       ? null
       : String(expectedPoolCodeHash).toLowerCase();
+  const hasImplementationAddress = expectedPoolImplementationAddress !== null;
+  const hasImplementationHash = expectedPoolImplementationCodeHash !== null;
+  if (hasImplementationAddress !== hasImplementationHash) {
+    throw new TypeError(
+      "expectedPoolImplementationAddress and expectedPoolImplementationCodeHash must be provided together",
+    );
+  }
   if (algebraStyle && !isHexString(normalizedCodeHash ?? "", 32)) {
     throw new TypeError(
       "Algebra pools require expectedPoolCodeHash as a 32-byte hash",
@@ -88,11 +133,20 @@ export async function loadConcentratedLiquiditySnapshot({
     functionName,
     args,
   });
-  const [network, code, poolReads] = await Promise.all([
+  const [network, code, implementationIdentity, poolReads] = await Promise.all([
     provider.getNetwork(),
     normalizedCodeHash === null
       ? Promise.resolve(null)
       : provider.getCode(checkedPoolAddress, resolvedTag),
+    hasImplementationAddress
+      ? loadEip1967ImplementationIdentity({
+          provider,
+          poolAddress: checkedPoolAddress,
+          blockTag: resolvedTag,
+          expectedImplementationAddress: expectedPoolImplementationAddress,
+          expectedImplementationCodeHash: expectedPoolImplementationCodeHash,
+        })
+      : Promise.resolve(null),
     readMulticall3({
       provider,
       requests: [
@@ -186,6 +240,8 @@ export async function loadConcentratedLiquiditySnapshot({
     protocol,
     chainId: Number(network.chainId),
     poolAddress: checkedPoolAddress,
+    poolImplementationAddress: implementationIdentity?.address ?? null,
+    poolImplementationCodeHash: implementationIdentity?.codeHash ?? null,
     quoteOrigin: checkedOrigin,
     blockNumber: block.number,
     blockHash: block.hash,

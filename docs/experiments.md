@@ -1447,6 +1447,51 @@ release `09fee17` на Sonic block `79,294,660` подтвердил `initialize
 `paused=true`, `recoveryMode=true`, поэтому пять направлений остались в cold
 path и сигналов на review не возникло.
 
+## E9: Flare fixed-state batch и pool-flash executor
+
+Flare batch собран на block `69,914,622`, hash
+`0x1baca7f32015715063f1b4ddc77113d52a9baadaf47032109ebb13aa2884ff13`.
+Четыре направления stXRP↔FXRP и WFLR↔USD₮0 имеют суммарный структурный TVL
+около `$1.213m`. Один fixed-block suite через `FLARE_EVM_ANCR_RPC` загрузил все
+четыре Vault, три уникальных exit pool и все asset-specific flash capacities.
+Он подтвердил `lastFee=5 bps` у обоих SparkDEX V4 sources и ICHI factory
+`baseFee=20%`. Проверка верифицированного legacy Vault показала более важную
+границу: deposit делает `burn(0)`, но не collect, поэтому 100% accrued LP fees
+остаются в `tokensOwed` и входят в mint denominator. Будущие collect/rebalance
+распределят 20%, однако немедленный deposit→withdraw старые fees не получает.
+Отдельный fork-тест сопоставил локальную котировку с реальными Deposit/Withdraw
+для WFLR→USD₮0 с ошибкой менее `1000 ppm` по shares и обоим token amounts.
+
+Оба Enosys exits являются EIP-1967 proxy. Snapshot требует proxy code hash,
+implementation `0x23F0…A88E` и implementation code hash
+`0x02d3…e18d`. Продажа выполняется через фиксированный Enosys standard-V3
+router; угадывать pool callback ABI не требуется. Низкокомиссионный SparkDEX
+V3 exit и Enosys могут использоваться одновременно через split в millionths.
+
+Fork suite выполнил ненулевой полный цикл
+`Spark V3 flash → ICHI deposit → withdraw → 50/50 Spark+Enosys exit → repay`.
+Перед этим он развернул immutable executor из descriptor каждого из четырёх
+направлений и тем самым проверил реальные Vault, lender, token order, router
+code hash и fee bindings обеих сторон каждой пары.
+Для детерминированного положительного случая тест предварительно сдвинул цену
+Spark exit на fork; это проверка исполнения, а не свидетельство live-profit.
+Principal `100,000 WFLR`, flash fee `50 WFLR`, индуцированный surplus
+`17,990.403361585998127036 WFLR`, gas `2,095,194`. После сделки executor имел
+нулевые WFLR/USD₮0/share balances и нулевые Vault/router allowances, lender
+получил principal плюс fee. Отдельный случай с недостижимым minimum profit
+reverted всю цепочку.
+
+Команда воспроизведения:
+
+```text
+npm run test:flare:fork
+```
+
+Flare descriptors экспортированы отдельно и намеренно не добавлены в
+`CANONICAL_SHADOW_MARKETS`. Следующая стадия — короткий shadow только после
+оценки RPC budget и runtime upgrade-log policy; текущий batch не отправляет
+транзакции и не расходует WSS.
+
 ## Артефакты research
 
 Тема эксперимента зарегистрирована в

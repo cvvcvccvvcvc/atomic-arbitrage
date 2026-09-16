@@ -181,6 +181,7 @@ export async function loadIchiVaultSnapshot({
   sourcePluginBeaconAddress = null,
   expectedSourcePluginImplementationAddress = null,
   expectedSourcePluginCodeHash = null,
+  expectedSourcePoolCodeHash = null,
   expectedToken0Decimals = 18,
   expectedToken1Decimals = 6,
   expectedDepositTokenIndex = 1,
@@ -221,11 +222,21 @@ export async function loadIchiVaultSnapshot({
   const normalizedSourcePluginCodeHash = hasDirectCodeHash
     ? String(expectedSourcePluginCodeHash).toLowerCase()
     : null;
+  const normalizedSourcePoolCodeHash =
+    expectedSourcePoolCodeHash === null
+      ? null
+      : String(expectedSourcePoolCodeHash).toLowerCase();
   if (
     normalizedSourcePluginCodeHash !== null &&
     !isHexString(normalizedSourcePluginCodeHash, 32)
   ) {
     throw new TypeError("expectedSourcePluginCodeHash must be a 32-byte hash");
+  }
+  if (
+    normalizedSourcePoolCodeHash !== null &&
+    !isHexString(normalizedSourcePoolCodeHash, 32)
+  ) {
+    throw new TypeError("expectedSourcePoolCodeHash must be a 32-byte hash");
   }
   for (const [label, value] of [
     ["expectedToken0Decimals", expectedToken0Decimals],
@@ -309,7 +320,7 @@ export async function loadIchiVaultSnapshot({
     }
   }
 
-  const [reads, pluginIdentityEvidence, network] = await Promise.all([
+  const [reads, pluginIdentityEvidence, sourcePoolCode, network] = await Promise.all([
     readMulticall3({
       provider,
       blockTag: resolvedTag,
@@ -322,12 +333,21 @@ export async function loadIchiVaultSnapshot({
       : includeOracleHistory
         ? provider.getCode(sourcePlugin, resolvedTag)
         : Promise.resolve(null),
+    normalizedSourcePoolCodeHash === null
+      ? Promise.resolve(null)
+      : provider.getCode(sourcePool, resolvedTag),
     provider.getNetwork(),
   ]);
 
   requireAddress("Vault token0", reads[0][0], token0);
   requireAddress("Vault token1", reads[1][0], token1);
   requireAddress("Vault pool", reads[2][0], sourcePool);
+  if (
+    normalizedSourcePoolCodeHash !== null &&
+    keccak256(sourcePoolCode).toLowerCase() !== normalizedSourcePoolCodeHash
+  ) {
+    throw new Error("source pool code hash mismatch");
+  }
   const allowsToken0 = Boolean(reads[3][0]);
   const allowsToken1 = Boolean(reads[4][0]);
   if (
@@ -450,6 +470,7 @@ export async function loadIchiVaultSnapshot({
     blockTimestamp,
     vaultAddress: vault,
     sourcePoolAddress: sourcePool,
+    sourcePoolCodeHash: normalizedSourcePoolCodeHash,
     sourcePluginAddress: sourcePlugin,
     sourcePluginBeaconAddress: sourcePluginBeacon,
     sourcePluginImplementationAddress: expectedSourcePluginImplementation,

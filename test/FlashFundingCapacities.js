@@ -1,7 +1,10 @@
 import { expect } from "chai";
-import { Interface } from "ethers";
+import { Interface, keccak256 } from "ethers";
 
-import { readFlashFundingCapacities } from "../src/adapters/evm/readFlashFundingCapacities.js";
+import {
+  readFlashFundingCapacities,
+  resolveFlashFundingCandidates,
+} from "../src/adapters/evm/readFlashFundingCapacities.js";
 
 describe("flash funding capacities", function () {
   it("deduplicates shared lender capacity reads across markets", async function () {
@@ -35,5 +38,79 @@ describe("flash funding capacities", function () {
     expect(observed.blockTag).to.equal(101);
     expect(observed.requests).to.deep.equal([request]);
     expect(result.get("shared")).to.equal(123n);
+  });
+
+  it("validates a reviewed V3 flash pool and reads its token balance", async function () {
+    const asset = "0x0000000000000000000000000000000000000011";
+    const other = "0x0000000000000000000000000000000000000022";
+    const pool = "0x0000000000000000000000000000000000000033";
+    const code = "0x60006000";
+    const calls = [];
+    const iface = new Interface([
+      "function token0() view returns(address)",
+      "function token1() view returns(address)",
+      "function fee() view returns(uint24)",
+    ]);
+    const provider = {
+      async call(transaction) {
+        calls.push(transaction);
+        const selector = transaction.data.slice(0, 10);
+        if (selector === iface.getFunction("token0").selector) {
+          return iface.encodeFunctionResult("token0", [asset]);
+        }
+        if (selector === iface.getFunction("token1").selector) {
+          return iface.encodeFunctionResult("token1", [other]);
+        }
+        return iface.encodeFunctionResult("fee", [500]);
+      },
+      async getCode(address, blockTag) {
+        expect(address).to.equal(pool);
+        expect(blockTag).to.equal(123);
+        return code;
+      },
+    };
+    const candidates = await resolveFlashFundingCandidates({
+      provider,
+      blockTag: 123,
+      specs: [
+        {
+          id: "market",
+          vaultSpec: {
+            expectedDepositTokenIndex: 0,
+            token0Address: asset,
+            token1Address: other,
+          },
+          funding: {
+            protocol: "selector",
+            candidates: [
+              {
+                id: "pool-flash",
+                protocol: "uniswap-v3-pool",
+                lenderAddress: pool,
+                assetAddress: asset,
+                expectedFeePips: 500,
+                expectedPoolCodeHash: keccak256(code),
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(calls).to.have.length(3);
+    expect(candidates.get("market")[0]).to.include({
+      id: "pool-flash",
+      protocol: "uniswap-v3-pool",
+      lenderAddress: pool,
+      assetAddress: asset,
+      feeBps: 5,
+    });
+    expect(candidates.get("market")[0].capacityRequest).to.include({
+      target: asset,
+      functionName: "balanceOf",
+    });
+    expect(candidates.get("market")[0].capacityRequest.args).to.deep.equal([
+      pool,
+    ]);
   });
 });

@@ -1,4 +1,10 @@
-import { Interface, getAddress, toBeHex, zeroPadValue } from "ethers";
+import {
+  Interface,
+  ZeroAddress,
+  getAddress,
+  toBeHex,
+  zeroPadValue,
+} from "ethers";
 
 import { calculateAlgebraNftFeeAccrual } from "../../domain/algebraNftFeeAccrual.js";
 import {
@@ -10,6 +16,11 @@ import { MULTICALL3_ADDRESS, readMulticall3 } from "./readMulticall3.js";
 
 const VAULT_INTERFACE = new Interface([
   "function ichiVaultFactory() view returns(address)",
+  "function ammFeeRecipient() view returns(address)",
+]);
+const FACTORY_INTERFACE = new Interface([
+  "function ammFee() view returns(uint256)",
+  "function baseFee() view returns(uint256)",
 ]);
 const POOL_INTERFACE = new Interface([
   "function positions(bytes32 key) view returns(uint256 liquidity, uint256 feeGrowthInside0LastX128, uint256 feeGrowthInside1LastX128, uint128 tokensOwed0, uint128 tokensOwed1)",
@@ -85,38 +96,45 @@ export function applyAlgebraLegacyFeeEvidence(snapshot, feeAccrual, evidence) {
     totalFeeGrowth1Token: evidence.totalFeeGrowth1Token,
     ticks: evidence.ticks,
     positions: feeAccrual.positions,
-    ammFee: 0n,
-    baseFee: 0n,
-    hasAmmFeeRecipient: false,
+    ammFee: feeAccrual.ammFee,
+    baseFee: feeAccrual.baseFee,
+    hasAmmFeeRecipient: feeAccrual.hasAmmFeeRecipient,
   });
-  const withFees = (position, positionFees) =>
+  // Legacy address-position Vaults only poke each position with burn(0)
+  // before valuing a deposit. The poke crystallizes pending growth into the
+  // pool's tokensOwed fields; it neither collects nor distributes those fees.
+  // The full gross amount therefore belongs in the share-price denominator,
+  // while an immediate withdraw only receives principal from its own burn.
+  const withGrossFees = (position, positionFees) =>
     Object.freeze({
       ...position,
       tokensOwed0: positionFees.grossFee0,
       tokensOwed1: positionFees.grossFee1,
     });
-  const basePosition = withFees(
+  const basePosition = withGrossFees(
     snapshot.basePosition,
     calculation.positionFees[0],
   );
-  const limitPosition = withFees(
+  const limitPosition = withGrossFees(
     snapshot.limitPosition,
     calculation.positionFees[1],
   );
   const base = principal(basePosition, snapshot.sqrtPriceX96);
   const limit = principal(limitPosition, snapshot.sqrtPriceX96);
+  const free0 = feeAccrual.rawFree0;
+  const free1 = feeAccrual.rawFree1;
   return Object.freeze({
     ...snapshot,
-    free0: feeAccrual.rawFree0,
-    free1: feeAccrual.rawFree1,
+    free0,
+    free1,
     total0:
-      feeAccrual.rawFree0 +
+      free0 +
       base.amount0 +
       limit.amount0 +
       basePosition.tokensOwed0 +
       limitPosition.tokensOwed0,
     total1:
-      feeAccrual.rawFree1 +
+      free1 +
       base.amount1 +
       limit.amount1 +
       basePosition.tokensOwed1 +
@@ -127,6 +145,8 @@ export function applyAlgebraLegacyFeeEvidence(snapshot, feeAccrual, evidence) {
       ...feeAccrual,
       grossFee0: calculation.grossFee0,
       grossFee1: calculation.grossFee1,
+      retainedFee0: calculation.retainedFee0,
+      retainedFee1: calculation.retainedFee1,
     }),
     feeAccrualDirty: false,
   });
@@ -156,6 +176,9 @@ export async function loadAlgebraLegacyFeeAccrual({
     multicallAddress,
     requests: [
       request(snapshot.vaultAddress, VAULT_INTERFACE, "ichiVaultFactory"),
+      request(snapshot.vaultAddress, VAULT_INTERFACE, "ammFeeRecipient"),
+      request(model.vaultFactoryAddress, FACTORY_INTERFACE, "ammFee"),
+      request(model.vaultFactoryAddress, FACTORY_INTERFACE, "baseFee"),
       ...keys.map((key) =>
         request(snapshot.sourcePoolAddress, POOL_INTERFACE, "positions", [key]),
       ),
@@ -167,12 +190,15 @@ export async function loadAlgebraLegacyFeeAccrual({
     );
   }
   const positions = expectedPositions.map((position, index) =>
-    rawPosition(keys[index], setup[index + 1], position),
+    rawPosition(keys[index], setup[index + 4], position),
   );
   const feeAccrual = Object.freeze({
     ...model,
     rawFree0: snapshot.free0,
     rawFree1: snapshot.free1,
+    ammFee: BigInt(setup[2][0]),
+    baseFee: BigInt(setup[3][0]),
+    hasAmmFeeRecipient: getAddress(setup[1][0]) !== ZeroAddress,
     positions: Object.freeze(positions),
   });
   const evidence = await loadAlgebraPoolFeeEvidence({

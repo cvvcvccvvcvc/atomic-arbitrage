@@ -34,6 +34,15 @@ funding и границы размера. Domain-модель и collector не 
 для конкретного Vault. В одном процессе разрешены только рынки одной сети;
 разные сети запускаются отдельными процессами с тем же кодом.
 
+Первый Flare batch содержит четыре направления двух пар: stXRP↔FXRP и
+WFLR↔USD₮0, суммарный структурный TVL фиксированного среза около `$1.213m`.
+Он пока не включён в shadow. Market descriptors используют Ankr EVM как primary,
+dRPC как fallback, две shared SparkDEX V4 source replicas, три стандартных V3
+exit pool и три независимых SparkDEX V3 flash pool. Один generic
+`AtomicIchiV3PoolFlashExecutor` связывается constructor-конфигурацией с одним
+Vault, lender и максимум двумя exit pool/router; новые адреса во время сделки
+передать нельзя.
+
 Следующий Base descriptor — WETH-deposit Vault `0x07e7…89ad` той же Hydrex
 WETH/USDC пары. Paired USDC сравнивается одновременно через Pancake 1 bp,
 Aerodrome 0.8 bp и Uniswap 30 bp; каждый pool получает собственный оптимальный
@@ -185,10 +194,14 @@ VIRTUAL→CEO. Это единственный оставшийся прямой
 Legacy ICHI хранит Algebra positions по ключу
 `vaultAddress << 48 | uint24(tickLower) << 24 | uint24(tickUpper)`, без NFT.
 Перед расчётом shares Vault синхронизирует накопленный fee growth, поэтому он
-входит в mint denominator. Немедленный withdraw сжигает пропорциональную
-liquidity, но не забирает ранее накопленные `tokensOwed`; эти суммы не входят в
-немедленный exit. Отдельный address-position fee adapter воспроизводит именно
-эту асимметрию, а общий dispatcher сохраняет прежний NFT adapter для Trebleswap.
+входит в mint denominator. Address-position adapter читает `ammFeeRecipient`,
+`ammFee` и `baseFee`, но deposit этой версии не собирает LP fees: два вызова
+`burn(0)` только переносят новый growth в `tokensOwed`. Поэтому весь gross fee
+входит в mint denominator, остаётся привязанным к старым позициям и не попадает
+в немедленный withdraw нового depositor. Factory cuts применятся позднее при
+явном `collectFees` или rebalance; на Flare тогда удерживается `baseFee=20%`.
+Общий dispatcher сохраняет отдельный NFT adapter для Trebleswap, где deposit
+действительно собирает позиции и модель free balance отличается.
 
 CEO берёт текущий `totalSellTaxBasisPoints` только когда получатель отмечен как
 liquidity pool. Snapshot проверяет, что фиксированный Uniswap V2 pair признан
@@ -575,6 +588,14 @@ exit route. Во время flash callback lender держит reentrancy lock: 
 market descriptor. Ослабить это правило можно только после отдельного fork-proof
 для конкретной реализации pool.
 
+На Flare отдельные SparkDEX V3 pools дают стандартный
+`uniswapV3FlashCallback`. Lender identity проверяется по token pair, fee и
+runtime code hash, а live capacity равна ERC-20 `balanceOf(pool)`. Для первого
+batch fee составляет 5 bps для stXRP, FXRP и WFLR и 1 bp для USD₮0. Source
+SparkDEX V4 pool не используется как lender из-за его lock. Enosys pool не
+поддерживает `flash()` и используется только через фиксированный standard-V3
+router.
+
 На Base Aave V3, Balancer V2/V3 и Euler EVK дают дополнительные источники.
 Aave на текущем состоянии берёт 5 bps; Balancer и unhooked Euler могут не брать
 отдельный premium, но их полезные balances обычно существенно меньше Morpho.
@@ -873,6 +894,26 @@ Hydrex source pool, Pancake router и Pancake pool заданы в bytecode, а 
 фиксированного Base Morpho. Оба продают весь WETH через один Pancake route и
 требуют точного восстановления исходных WETH/share balances. Split-параметры
 появятся только после прохождения E3 и новой версии контракта.
+
+Flare использует отдельный generic `AtomicIchiV3PoolFlashExecutor`. Его
+constructor принимает typed configuration, но после deployment все Vault,
+source, lender, token, exit pool и router адреса immutable. Constructor
+проверяет chain id, single-sided orientation, lender token/fee, exit token/fee,
+router code hash и несовпадение lender/source/exits. `executeFlash` принимает
+только principal, долю primary exit в millionths, строго положительный
+`minimumProfit` и deadline. Callback проверяет caller, phase, context hash,
+точный rounded-up pool fee и факт получения principal. После split executor
+возвращает `principal+fee` lender, сохраняет начальные paired/share/deposit
+balances, обнуляет allowances и переводит оператору только surplus.
+Каждый reviewed market descriptor строит этот tuple одной общей функцией; fork
+разворачивает и проверяет отдельный immutable executor для всех четырёх
+направлений, включая обе стороны каждой пары.
+
+Upgradeability Enosys учитывается до планирования: concentrated-liquidity
+loader проверяет одновременно proxy code hash, EIP-1967 implementation address
+и implementation code hash на том же block. Full transaction simulation
+остаётся финальной границей, поэтому upgrade или любое расхождение route state
+может только отменить сделку, а не обойти balance invariant.
 
 Концептуальный typed input:
 
