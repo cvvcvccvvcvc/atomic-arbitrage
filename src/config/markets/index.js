@@ -2,7 +2,7 @@ import {
   BASE_CBBTC_WETH_MARKET,
   BASE_WETH_CBBTC_MARKET,
 } from "./baseCbbtcWeth.js";
-import { BSC_WBNB_BTCB_MARKET } from "./bscWbnbBtcb.js";
+import { BSC_REVIEW_MARKETS } from "./bscReviewMarkets.js";
 import {
   BASE_CBXRP_WETH_MARKET,
   BASE_WETH_CBXRP_MARKET,
@@ -116,7 +116,7 @@ export const CANONICAL_SHADOW_MARKETS = Object.freeze(
       BASE_WETH_USDC_QUICKSWAP_MARKET,
       BASE_WETH_DEGEN_MARKET,
       BASE_USDC_WTCOIN_AERODROME_V2_MARKET,
-      BSC_WBNB_BTCB_MARKET,
+      ...BSC_REVIEW_MARKETS,
       ...SONIC_REVIEW_MARKETS,
     ].map((market) => [market.id, market]),
   ),

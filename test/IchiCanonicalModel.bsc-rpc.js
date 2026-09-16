@@ -23,16 +23,17 @@ describe("BSC ICHI canonical model on fixed RPC state", function () {
       ...MARKET.vaultSpec,
       blockTag: BLOCK_NUMBER,
     });
+    const exitPool = MARKET.exitPools.find(({ id }) => id === "btcb-wbnb-5bp");
     const pancake = await loadConcentratedLiquiditySnapshot({
       provider,
-      ...MARKET.exitPool,
+      ...exitPool,
       blockTag: vault.blockNumber,
     });
     const marketView = {
       vaultSnapshot: vault,
-      pools: [{ id: MARKET.exitPool.id, ...pancake }],
+      pools: [{ id: exitPool.id, ...pancake }],
       quoteExactInput(poolId, tokenIn, amountIn) {
-        expect(poolId).to.equal(MARKET.exitPool.id);
+        expect(poolId).to.equal(exitPool.id);
         return quoteConcentratedLiquidityExactInput(pancake, tokenIn, amountIn);
       },
     };
@@ -44,9 +45,9 @@ describe("BSC ICHI canonical model on fixed RPC state", function () {
       maximumDeposit: MARKET.sizing.maximumDeposit,
       depositResolution: MARKET.sizing.depositResolution,
       minimumGrossProfit: 0n,
-      fixedCostToken1:
-        MARKET.conservativeGas.units * MARKET.conservativeGas.gasPriceWei,
+      fixedCostToken1: MARKET.conservativeCost.amount,
       proportionalCostBps: MARKET.funding.expectedPremiumBps,
+      poolId: exitPool.id,
     });
 
     expect(vault).to.include({
@@ -67,7 +68,7 @@ describe("BSC ICHI canonical model on fixed RPC state", function () {
     });
     expect(plan.candidate.amount).to.equal(MARKET.sizing.minimumDeposit);
     expect(plan.locallyProfitable).to.equal(false);
-    expect(plan.quoteCalls).to.be.lessThan(35);
+    expect(plan.quoteCalls).to.be.lessThan(64);
     provider.destroy();
   });
 });

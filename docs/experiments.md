@@ -1303,6 +1303,24 @@ Hydrex pool часто публикует `Fee(uint16)` вместе со `Swap`
 `Fee` теперь игнорируется только в source Vault replica; `CommunityFee`,
 plugin/config, flash/excess и события позиции по-прежнему вызывают reload.
 
+16 сентября BSC descriptor расширен одним общим batch до семи открытых
+направлений с прямым Aave principal и структурным TVL около `$45,118.41`:
+WBNB→BTCB, обе WBNB→USDT Vault, USDT→ETH, BTCB→WBNB, USDT→THE и ETH→WBNB.
+Они используют пять уникальных source pools и десять уникальных exits; общие
+pool snapshots загружаются один раз. Для четырёх concentrated-liquidity pair
+groups одновременно моделируются реальные Pancake V3 1/5 bp exits, а USDT→THE
+сравнивает Thena V2 20 bp и Uniswap V3 30 bp. Текущий PnL не использовался как
+фильтр рынка.
+
+Локальный двухминутный portfolio smoke на блоках `122212880–122213164`
+обработал `284 × 7 = 1,988` observations: `0` gaps, reloads, errors и route
+failures. Bootstrap занял `8.38 s`; весь run использовал `81` HTTP RPC attempt,
+обычные блоки считались локально. Бесплатный dRPC WSS в предыдущей попытке
+достиг free-plan limit после 57 блоков, тогда как PublicNode завершил полный
+smoke одной connection. Следующий gate — один час read-only shadow всего batch;
+он решает, оправдан ли постоянный BSC network stream. Ни executor, ни ключ, ни
+submit path в профиль не добавлены.
+
 ## E8: Sonic review batch и canonical shadow
 
 Sonic batch фиксирует `24` направления с TVL от `$1k`, найденным независимым
