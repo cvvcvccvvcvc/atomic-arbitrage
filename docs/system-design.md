@@ -913,15 +913,28 @@ balances, обнуляет allowances и переводит оператору �
 разворачивает и проверяет отдельный immutable executor для всех шести
 направлений, включая обе стороны каждой пары.
 
-До публичного deployment Flare может проверять тот же immutable executor через
-Ankr state override. Первый pinned-block `eth_call` выполняет constructor и
-получает config-specific runtime code; второй временно подставляет этот code и
-constructor storage в несуществующий адрес и вызывает `executeFlash`. Только
-локально положительный кандидат получает такой exact call и последующий
-`eth_estimateGas`, поэтому отрицательные blocks не создают RPC hot path.
-Runtime hash, operator getter, storage layout и block identity обязаны
-проверяться до исполнения. dRPC остаётся canonical/fallback transport и не
+До публичного deployment Flare проверяет тот же immutable executor через Ankr
+state override. Pinned-block constructor call получает config-specific runtime
+code; transient state воспроизводит operator slot и исходное состояние
+`ReentrancyGuard`. Подготовка проверяет, что synthetic address пуст, а getter
+возвращает ожидаемого operator. Только локально положительный кандидат получает
+`eth_estimateGas`. Затем gas limit округляется вверх с 20% reserve и переводится
+в deposit token; полный exact `eth_call` выполняется только если локальный
+surplus покрывает эту сумму. В exact calldata `minimumProfit` равен максимальной
+стоимости gas плюс один base unit, поэтому успешный call обязан оставить
+положительный net при заданных gas caps. Runtime hash и canonical block hash
+фиксируются в результате. dRPC остаётся canonical/fallback transport и не
 используется для override simulation.
+
+WFLR-denominated gas не требует ценового RPC, когда deposit token — WFLR. Если
+WFLR является paired token, его стоимость берётся из локальной исполнимой quote
+того же reviewed exit; для split выбирается более высокая из двух оценок, чтобы
+не занизить расход. stXRP/FXRP используют FLR/USD и XRP/USD из официального
+FtsoV2, адрес которого разрешается через FlareContractRegistry на pinned block;
+stXRP дополнительно проходит через локальную FXRP→stXRP quote. Feed timestamp
+обязан быть не старше 120 секунд и не может находиться в будущем относительно
+block. Shadow может переиспользовать неизменившийся exact result до 60 blocks,
+но production submit обязан выполнить свежий audit и не использует этот cache.
 
 Upgradeability Enosys учитывается до планирования: concentrated-liquidity
 loader проверяет одновременно proxy code hash, EIP-1967 implementation address

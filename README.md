@@ -120,6 +120,16 @@ WFLR/USD₮0 оптимизируются локально как одиночн
 эта дополнительная проверка не создаёт hot-path RPC. Shadow остаётся read-only;
 положительное локальное значение до gas не разрешает публичную транзакцию.
 
+Отдельный read-only режим `npm run collect:shadow:flare:exact` добавляет редкий
+gas-inclusive audit локально положительных кандидатов. Он использует Ankr state
+override, но не содержит signer и не отправляет транзакции. Неизменившийся
+market fingerprint переиспользует audit не более 60 blocks; затем gas price и
+полный executor повторно проверяются. Для WFLR gas оценивается напрямую или по
+локальной исполнимой exit quote, для XRP-направлений — через официальный FtsoV2,
+разрешённый из FlareContractRegistry на том же pinned block. Поле
+`exactAudit.gasProfitable=true` является shadow evidence, а не разрешением на
+submit.
+
 Временное отключение deposit во Vault (`depositMax <= minimumDeposit`) является
 обычным недоступным состоянием одного рынка: collector пишет skip observation и
 продолжает остальные рынки. Некорректный тип/отрицательное значение limit и

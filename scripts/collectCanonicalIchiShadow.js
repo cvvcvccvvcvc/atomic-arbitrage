@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { createWriteStream, mkdirSync } from "node:fs";
+import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createGzip } from "node:zlib";
 
@@ -28,7 +28,9 @@ import {
 } from "../src/adapters/evm/constantProductFeeReader.js";
 import { loadCanonicalGapBackfill } from "../src/adapters/evm/loadCanonicalGapBackfill.js";
 import { createSharedSnapshotLoader } from "../src/app/services/sharedSnapshotLoader.js";
+import { FlarePoolFlashCandidateAuditor } from "../src/app/services/flarePoolFlashCandidateAuditor.js";
 import { canonicalMarketLogFilters } from "../src/adapters/evm/canonicalMarketLogFilters.js";
+import { HttpJsonRpcClient } from "../src/adapters/base/httpJsonRpcClient.js";
 import { sendWithRpcFallback } from "../src/adapters/evm/sendWithRpcFallback.js";
 import { configuredRpcUrls } from "../src/config/configuredRpcUrls.js";
 import { rpcEndpointRetryPlan } from "../src/config/rpcEndpointRetryPlan.js";
@@ -200,6 +202,30 @@ function safeErrorMessage(error) {
   );
 }
 
+function exactAuditObservation(audit) {
+  if (!audit) return null;
+  return {
+    auditable: audit.auditable ?? true,
+    executable: audit.executable,
+    gasProfitable: audit.gasProfitable,
+    reason: audit.reason,
+    reused: audit.reused,
+    gasPriceWei: audit.gasPriceWei ?? null,
+    estimatedExecutionGas: audit.estimate?.executionGas ?? null,
+    gasLimit: audit.gasLimit ?? null,
+    maximumNativeGasCost: audit.maximumNativeGasCost ?? null,
+    maximumGasCostDepositToken: audit.maximumGasCostDepositToken ?? null,
+    transactionMinimumProfit: audit.transactionMinimumProfit ?? null,
+    exactProfitBaseUnits: audit.exact?.profit ?? null,
+    exactNetAfterMaximumGas: audit.exactNetAfterMaximumGas ?? null,
+    exactBlockNumber: audit.exactBlockNumber ?? null,
+    exactBlockHash: audit.exactBlockHash ?? null,
+    runtimeHash: audit.runtimeHash ?? null,
+    estimateRevert: audit.estimate?.revert ?? null,
+    exactRevert: audit.exact?.revert ?? null,
+  };
+}
+
 const streamWriteTails = new WeakMap();
 
 function writeLine(stream, value) {
@@ -339,6 +365,11 @@ function marketRuntime(
       selectedFundingFeeBps: null,
       vaultDepositLimitBaseUnits: null,
       vaultDepositLimitSkips: 0,
+      exactAudits: 0,
+      exactAuditReuses: 0,
+      exactGasProfitable: 0,
+      exactAuditFailures: 0,
+      lastExactAuditError: null,
     },
   };
 }
@@ -351,6 +382,68 @@ if (chainIds.size !== 1) {
   throw new Error("one canonical shadow process can only monitor one chain");
 }
 const chainId = specs[0].chainId;
+const exactAuditProfile = process.env.SHADOW_EXACT_AUDIT_PROFILE;
+let exactCandidateAuditor = null;
+const exactRpc = {
+  enabled: false,
+  total: 0,
+  failed: 0,
+  byMethod: {},
+};
+if (exactAuditProfile !== undefined) {
+  if (exactAuditProfile !== "flare-pool-flash" || chainId !== 14) {
+    throw new Error(
+      `unsupported exact audit profile ${exactAuditProfile} for chain ${chainId}`,
+    );
+  }
+  const exactRpcUrl = process.env.SHADOW_EXACT_RPC_URL;
+  if (typeof exactRpcUrl !== "string" || !exactRpcUrl.startsWith("http")) {
+    throw new Error("SHADOW_EXACT_RPC_URL must configure the Flare Ankr HTTP endpoint");
+  }
+  const artifact = JSON.parse(
+    readFileSync(
+      new URL(
+        "../artifacts/contracts/AtomicIchiPoolFlashExecutor.sol/AtomicIchiPoolFlashExecutor.json",
+        import.meta.url,
+      ),
+    ),
+  );
+  const exactHttpClient = new HttpJsonRpcClient({
+    url: exactRpcUrl,
+    timeoutMs: positiveInteger(
+      "SHADOW_EXACT_RPC_TIMEOUT_MS",
+      process.env.SHADOW_EXACT_RPC_TIMEOUT_MS,
+      15_000,
+    ),
+  });
+  const exactRpcClient = {
+    async request(method, params, options) {
+      exactRpc.total += 1;
+      exactRpc.byMethod[method] = (exactRpc.byMethod[method] ?? 0) + 1;
+      try {
+        return await exactHttpClient.request(method, params, options);
+      } catch (error) {
+        exactRpc.failed += 1;
+        throw error;
+      }
+    },
+  };
+  exactRpc.enabled = true;
+  exactCandidateAuditor = new FlarePoolFlashCandidateAuditor({
+    rpcClient: exactRpcClient,
+    executorArtifact: artifact,
+    gasLimitMultiplierBps: positiveBigInt(
+      "SHADOW_EXACT_GAS_LIMIT_MULTIPLIER_BPS",
+      process.env.SHADOW_EXACT_GAS_LIMIT_MULTIPLIER_BPS,
+      12_000n,
+    ),
+    refreshBlocks: positiveInteger(
+      "SHADOW_EXACT_REFRESH_BLOCKS",
+      process.env.SHADOW_EXACT_REFRESH_BLOCKS,
+      60,
+    ),
+  });
+}
 const canonicalLogFilters = canonicalMarketLogFilters(specs);
 const durationSeconds = positiveInteger(
   "SHADOW_DURATION_SECONDS",
@@ -678,6 +771,7 @@ function statusSnapshot(kind) {
     ...stats,
     markets: markets.map(({ stats: marketStats }) => ({ ...marketStats })),
     rpc: { ...rpc, byMethod: { ...rpc.byMethod } },
+    exactRpc: { ...exactRpc, byMethod: { ...exactRpc.byMethod } },
     assembler: assembler.status(),
   };
 }
@@ -911,6 +1005,40 @@ async function evaluate(runtime, block, logCount) {
   runtime.stats.selectedFundingFeeBps = selected.funding.feeBps;
   runtime.stats.observations += 1;
   if (selected.plan.locallyProfitable) runtime.stats.profitable += 1;
+  let exactAudit = null;
+  if (exactCandidateAuditor && selected.plan.locallyProfitable) {
+    try {
+      exactAudit = await exactCandidateAuditor.audit({
+        spec: runtime.spec,
+        block,
+        marketView,
+        selected,
+      });
+      if (exactAudit.reused) runtime.stats.exactAuditReuses += 1;
+      else if (exactAudit.auditable !== false) runtime.stats.exactAudits += 1;
+      if (exactAudit.gasProfitable) runtime.stats.exactGasProfitable += 1;
+      runtime.stats.lastExactAuditError = null;
+    } catch (error) {
+      const message = safeErrorMessage(error);
+      runtime.stats.exactAuditFailures += 1;
+      runtime.stats.lastExactAuditError = message;
+      exactAudit = Object.freeze({
+        auditable: true,
+        executable: false,
+        gasProfitable: false,
+        reason: "exact-audit-failed",
+        reused: false,
+        error: message,
+      });
+      await writeLine(errors, {
+        observedAt: new Date().toISOString(),
+        kind: "exact-audit-failed",
+        marketId: runtime.spec.id,
+        blockNumber: block.number,
+        error: message,
+      });
+    }
+  }
   await writeLine(observations, {
     observedAt: new Date().toISOString(),
     sendsTransactions: false,
@@ -942,6 +1070,7 @@ async function evaluate(runtime, block, logCount) {
     estimatedCostBaseUnits: selected.plan.localEstimatedCostBaseUnits,
     estimatedNetProfitBaseUnits: selected.plan.localNetProfitBaseUnits,
     locallyProfitable: selected.plan.locallyProfitable,
+    exactAudit: exactAuditObservation(exactAudit),
     quoteCalls: routePlans.reduce((sum, { plan }) => sum + plan.quoteCalls, 0),
     quoteCapacityLimited: selected.plan.quoteCapacityLimited,
     quoteCapacityFailures: routePlans.reduce(

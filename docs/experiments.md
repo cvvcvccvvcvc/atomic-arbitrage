@@ -26,6 +26,7 @@ range, chain id, адреса, RPC class без ключа, параметры, 
 | E6 | Даёт ли canary положительный realised net PnL? | Заблокирован E2–E5 | receipts и reconciliation |
 | E7 | Переносится ли локальная модель на BSC без постоянного RPC polling? | Fixed-state и короткий live smoke пройдены; длительный PnL gate открыт | `../research/docs/experiments/bsc-wbnb-btcb-atomic-routing.md` |
 | E8 | Можно ли вести весь Sonic portfolio одним дешёвым canonical shadow? | 24 направления прошли fixed-block и live event-replica smoke; часовой read-only run готов к запуску | `../../research/docs/experiments/atomic-vault-search/sonic-20260916.md` |
+| E9 | Можно ли безопасно моделировать Flare portfolio и полный pool-flash executor? | Шесть рынков и gas-inclusive exact shadow подтверждены; submit gate закрыт | [`decisions/0016-flare-gas-inclusive-exact-gate.md`](decisions/0016-flare-gas-inclusive-exact-gate.md) |
 
 ## E1: исходный Hydrex как выход
 
@@ -1524,16 +1525,34 @@ Ankr и dRPC вернули `-32601` на `eth_simulateV1`. Ankr при этом
 ожидаемым `Unprofitable(1000.100000000000000001,
 998.760772570794019892)` без deploy или изменения chain state.
 
-Следующий execution gate поэтому не требует постоянной RPC-нагрузки: локальная
-модель продолжает отбрасывать отрицательные blocks, а только положительный
-кандидат получает pinned-block state-override `eth_call` и затем
-`eth_estimateGas`. Реализация должна воспроизвести constructor storage, включая
-ReentrancyGuard, проверить runtime hash/operator getter, вычесть gas в единицах
-deposit token и запретить отправку при любом несовпадении. Это доказанный
-simulation transport, но ещё не production approval. Официальная Flare
-документация описывает стандартный Ethereum RPC и обычную отправку raw
-transaction; документированного private-transaction метода не найдено, поэтому
-конфиденциальная submission остаётся отдельной незакрытой границей.
+Такой execution gate не требует постоянной RPC-нагрузки: локальная модель
+отбрасывает отрицательные blocks, а только положительный кандидат получает
+pinned-block state-override `eth_estimateGas`. Exact `eth_call` нужен лишь после
+проверки стоимости gas. Официальная Flare документация описывает стандартный
+Ethereum RPC и обычную отправку raw transaction; документированного
+private-transaction метода не найдено, поэтому конфиденциальная submission
+остаётся отдельной незакрытой границей.
+
+Gas-inclusive gate реализован после capability probe. Transient preparation
+проверяет пустой synthetic address, воспроизводит operator и ReentrancyGuard
+storage и сохраняет runtime hash. На кандидате первым выполняется
+`eth_estimateGas` с `minimumProfit=1`; 20% gas reserve оценивается по текущему
+`eth_gasPrice`. Если локальный surplus не покрывает cost, profit-call не
+запускается. Иначе второй `eth_call` использует `minimumProfit = gas cost + 1`.
+WFLR оценивается напрямую или локальной exit quote; XRP-направления получают
+FLR/USD и XRP/USD из FtsoV2 через официальный FlareContractRegistry с проверкой
+timestamp на том же block.
+
+90-секундный exact smoke 16 сентября 2026 обработал `85` blocks и `510` market
+observations без gaps, model errors, route errors или exact failures. Рынок
+USD₮0→WFLR дал `23` локально положительных observations: `4` изменившихся
+состояния потребовали gas estimate, ещё `19` переиспользовали тот же fingerprint.
+Два уникальных состояния прошли gas gate. В первом local и exact profit совпали
+на `8 624` base units, максимальный gas cost составил `7 175`, net floor —
+`1 449` base units. Во втором совпали `16 533`, `6 919` и `9 614` base units.
+Произвольного profit floor нет. Это подтверждает executable positive state после
+20% gas reserve, но не разрешает deploy или submit: отсутствуют fresh-before-send
+coordination, durable action guard, receipt reconciliation и private transport.
 
 ## Артефакты research
 
