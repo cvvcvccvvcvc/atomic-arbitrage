@@ -1,18 +1,24 @@
 import { once } from "node:events";
 import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { createGzip } from "node:zlib";
 
 import { FetchRequest, getAddress, Interface, JsonRpcProvider } from "ethers";
 
 import { createIchiMarketLogMatcher } from "../src/adapters/base/ichiMarketLogMatcher.js";
 import { CanonicalLogsWebSocketSource } from "../src/adapters/evm/canonicalLogsWebSocketSource.js";
+import { CanonicalLogsHttpPollingSource } from "../src/adapters/evm/canonicalLogsHttpPollingSource.js";
 import { ReconnectingWebSocketSource } from "../src/adapters/evm/reconnectingWebSocketSource.js";
+import { bootstrapCanonicalMarketBatch } from "../src/app/services/bootstrapCanonicalMarketBatch.js";
 import { CanonicalBlockAssembler } from "../src/app/services/canonicalBlockAssembler.js";
+import { executeOpportunityBatch } from "../src/app/services/executionOpportunityOrchestrator.js";
 import { createExitPoolReplicaSet } from "../src/app/services/createExitPoolReplicaSet.js";
 import { IchiExitMarketReplicaSet } from "../src/app/services/ichiExitMarketReplicaSet.js";
 import { IchiVaultReplica } from "../src/app/services/ichiVaultReplica.js";
+import { LatestOnlyAsyncRunner } from "../src/app/services/latestOnlyAsyncRunner.js";
 import {
+  planLocalIchiEntrySwapCandidate,
   planLocalIchiExitCandidate,
   planLocalIchiParallelExitCandidate,
 } from "../src/app/services/planLocalIchiPancakeCandidate.js";
@@ -30,15 +36,43 @@ import { loadCanonicalGapBackfill } from "../src/adapters/evm/loadCanonicalGapBa
 import { createSharedSnapshotLoader } from "../src/app/services/sharedSnapshotLoader.js";
 import { FlarePoolFlashCandidateAuditor } from "../src/app/services/flarePoolFlashCandidateAuditor.js";
 import { BaseMorphoCandidateAuditor } from "../src/app/services/baseMorphoCandidateAuditor.js";
+import { BscPoolFlashCandidateAuditor } from "../src/app/services/bscPoolFlashCandidateAuditor.js";
+import { SonicPoolFlashCandidateAuditor } from "../src/app/services/sonicPoolFlashCandidateAuditor.js";
+import { CitreaPoolFlashCandidateAuditor } from "../src/app/services/citreaPoolFlashCandidateAuditor.js";
+import { InkPoolFlashCandidateAuditor } from "../src/app/services/inkPoolFlashCandidateAuditor.js";
+import { CanonicalMorphoV3CandidateAuditor } from "../src/app/services/canonicalMorphoV3CandidateAuditor.js";
+import {
+  priceBaseExecutionGas,
+  supportsBaseExecutionGasPricing,
+} from "../src/adapters/base/priceBaseExecutionGas.js";
+import {
+  priceDirectWrappedNativeExecutionGas,
+  priceReviewedWrappedNativeExecutionGas,
+  supportsDirectWrappedNativeGasPricing,
+  supportsReviewedWrappedNativeGasPricing,
+} from "../src/adapters/evm/priceDirectWrappedNativeExecutionGas.js";
+import {
+  morphoV3ExecutorArtifactName,
+  morphoV3ExecutorConfiguration,
+  supportsMorphoV3Candidate,
+} from "../src/config/morphoV3ExecutorBindings.js";
 import { canonicalMarketLogFilters } from "../src/adapters/evm/canonicalMarketLogFilters.js";
 import { HttpJsonRpcClient } from "../src/adapters/base/httpJsonRpcClient.js";
+import {
+  createManifestDeployedExecutorPreparer,
+  parseExecutorDeploymentManifest,
+} from "../src/adapters/evm/manifestDeployedExecutor.js";
 import { sendWithRpcFallback } from "../src/adapters/evm/sendWithRpcFallback.js";
-import { configuredRpcUrls } from "../src/config/configuredRpcUrls.js";
+import {
+  configuredExplicitRpcUrls,
+  configuredRpcUrls,
+} from "../src/config/configuredRpcUrls.js";
 import { rpcEndpointRetryPlan } from "../src/config/rpcEndpointRetryPlan.js";
 import {
   readFlashFundingCapacities,
   resolveFlashFundingCandidates,
 } from "../src/adapters/evm/readFlashFundingCapacities.js";
+import { isIchiDepositTemporarilyBlocked } from "../src/domain/ichiImmediateExit.js";
 
 const V3_POOL_FEE_INTERFACE = new Interface([
   "function fee() view returns(uint24)",
@@ -52,6 +86,14 @@ function positiveInteger(name, raw, fallback) {
   const value = raw === undefined ? fallback : Number(raw);
   if (!Number.isInteger(value) || value <= 0) {
     throw new TypeError(`${name} must be a positive integer`);
+  }
+  return value;
+}
+
+function nonNegativeInteger(name, raw, fallback) {
+  const value = raw === undefined ? fallback : Number(raw);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new TypeError(`${name} must be a non-negative integer`);
   }
   return value;
 }
@@ -87,11 +129,14 @@ function marketIds(raw) {
 }
 
 function exitPools(spec) {
-  const pools = spec.exitPools ?? (spec.exitPool ? [spec.exitPool] : []);
+  const configured = spec.exitPools ?? (spec.exitPool ? [spec.exitPool] : []);
+  const pools = [...configured, ...(spec.auxiliaryPools ?? [])];
   if (!Array.isArray(pools) || pools.length === 0) {
     throw new Error(`market ${spec.id} must define at least one exit pool`);
   }
-  return pools;
+  return [
+    ...new Map(pools.map((pool) => [pool.poolAddress.toLowerCase(), pool])).values(),
+  ];
 }
 
 function exitRoutes(spec, pools) {
@@ -99,10 +144,12 @@ function exitRoutes(spec, pools) {
   const tokens = [spec.vaultSpec.token0Address, spec.vaultSpec.token1Address];
   const pairedToken = tokens[1 - depositTokenIndex];
   const depositToken = tokens[depositTokenIndex];
+  const exitPoolSpecs =
+    spec.exitPools ?? (spec.exitPool ? [spec.exitPool] : []);
   const configured =
     spec.exitRoutes ??
     spec.routes ??
-    pools.map((pool) => ({
+    exitPoolSpecs.map((pool) => ({
       id: pool.id,
       poolIds: [pool.id],
       tokenPath: [pairedToken, depositToken],
@@ -214,6 +261,7 @@ function exactAuditObservation(audit) {
     gasPriceWei: audit.gasPriceWei ?? null,
     estimatedExecutionGas: audit.estimate?.executionGas ?? null,
     gasLimit: audit.gasLimit ?? null,
+    gasLimitSource: audit.gasLimitSource ?? null,
     maximumNativeGasCost: audit.maximumNativeGasCost ?? null,
     additionalNativeCostWei: audit.additionalNativeCostWei ?? null,
     maximumTotalNativeCost: audit.maximumTotalNativeCost ?? null,
@@ -224,7 +272,12 @@ function exactAuditObservation(audit) {
     exactBlockNumber: audit.exactBlockNumber ?? null,
     exactBlockHash: audit.exactBlockHash ?? null,
     configuredRouteId: audit.configuredRouteId ?? null,
+    executorMode: audit.executorMode ?? null,
+    executorAddress: audit.executorAddress ?? null,
     runtimeHash: audit.runtimeHash ?? null,
+    preparationLatencyMs: audit.preparationLatencyMs ?? null,
+    estimateRpcLatencyMs: audit.estimate?.rpcLatencyMs ?? null,
+    exactRpcLatencyMs: audit.exact?.rpcLatencyMs ?? null,
     estimateRevert: audit.estimate?.revert ?? null,
     exactRevert: audit.exact?.revert ?? null,
   };
@@ -369,6 +422,7 @@ function marketRuntime(
       selectedFundingFeeBps: null,
       vaultDepositLimitBaseUnits: null,
       vaultDepositLimitSkips: 0,
+      vaultDepositGuardSkips: 0,
       exactAudits: 0,
       exactAuditReuses: 0,
       exactGasProfitable: 0,
@@ -386,64 +440,136 @@ if (chainIds.size !== 1) {
   throw new Error("one canonical shadow process can only monitor one chain");
 }
 const chainId = specs[0].chainId;
+const canonicalTransport =
+  process.env.SHADOW_CANONICAL_TRANSPORT ??
+  ((specs[0].providerEnvironment?.wss ?? []).length > 0 ? "wss" : "http-poll");
+if (canonicalTransport !== "wss" && canonicalTransport !== "http-poll") {
+  throw new Error("SHADOW_CANONICAL_TRANSPORT must be wss or http-poll");
+}
+const multicallAddresses = specs.map(
+  ({ vaultSpec }) => vaultSpec.multicallAddress,
+);
+if (!multicallAddresses.every((value) => Object.is(value, multicallAddresses[0]))) {
+  throw new Error("all markets must use the same Multicall3 transport");
+}
+const multicallAddress = multicallAddresses[0];
 const exactAuditProfile = process.env.SHADOW_EXACT_AUDIT_PROFILE;
 let exactCandidateAuditor = null;
+let exactRpcClient = null;
+let executorDeploymentManifest = null;
+let executionOpportunityHandler = null;
+let executionRunner = null;
 const exactRpc = {
   enabled: false,
   total: 0,
   failed: 0,
+  fallbackSuccesses: 0,
+  lastEndpointIndex: null,
+  configuredEndpoints: 0,
   byMethod: {},
 };
 if (exactAuditProfile !== undefined) {
   const isFlare = exactAuditProfile === "flare-pool-flash" && chainId === 14;
   const isBase = exactAuditProfile === "base-morpho-pancake" && chainId === 8453;
-  if (!isFlare && !isBase) {
+  const isBsc = exactAuditProfile === "bsc-aave-pancake" && chainId === 56;
+  const isSonic = exactAuditProfile === "sonic-silo-shadow" && chainId === 146;
+  const isCitrea =
+    exactAuditProfile === "citrea-algebra-path" && chainId === 4_114;
+  const isInk = exactAuditProfile === "ink-pool-flash" && chainId === 57_073;
+  const isCanonicalMorphoV3 =
+    exactAuditProfile === "canonical-morpho-v3" &&
+    (chainId === 1 || chainId === 8453 || chainId === 999);
+  if (
+    !isFlare &&
+    !isBase &&
+    !isBsc &&
+    !isSonic &&
+    !isCitrea &&
+    !isInk &&
+    !isCanonicalMorphoV3
+  ) {
     throw new Error(
       `unsupported exact audit profile ${exactAuditProfile} for chain ${chainId}`,
     );
   }
-  const exactRpcUrl = process.env.SHADOW_EXACT_RPC_URL;
-  if (typeof exactRpcUrl !== "string" || !exactRpcUrl.startsWith("http")) {
-    throw new Error("SHADOW_EXACT_RPC_URL must configure an exact-audit HTTP endpoint");
-  }
+  const exactRpcUrls = configuredExplicitRpcUrls({
+    primaryName: "SHADOW_EXACT_RPC_URL",
+    fallbackName: "SHADOW_EXACT_RPC_FALLBACK_URLS",
+    scheme: "http",
+  });
   if (isBase && (specs.length !== 1 || specs[0].id !== "base-usdc-weth")) {
     throw new Error("base-morpho-pancake exact audit requires only base-usdc-weth");
   }
-  const artifactName = isFlare
+  const artifactName = isFlare || isBsc || isSonic || isCitrea
     ? "AtomicIchiPoolFlashExecutor"
-    : "AtomicIchiPancakeMorphoExecutor";
-  const artifact = JSON.parse(
-    readFileSync(
-      new URL(
-        `../artifacts/contracts/${artifactName}.sol/${artifactName}.json`,
-        import.meta.url,
+    : isCanonicalMorphoV3
+      ? "AtomicIchiMorphoV3Executor"
+      : "AtomicIchiPancakeMorphoExecutor";
+  const artifactNames = isCanonicalMorphoV3 && chainId === 999
+    ? [
+        "AtomicIchiMorphoV3HyperRouterExecutor",
+        "AtomicIchiMorphoV3HyperSolidlyExecutor",
+        "AtomicIchiMorphoV3HyperAlgebraExecutor",
+        "AtomicIchiMorphoV3HyperAlgebraTwoHopExecutor",
+      ]
+    : [artifactName];
+  const artifacts = new Map(
+    artifactNames.map((name) => [
+      name,
+      JSON.parse(
+        readFileSync(
+          new URL(
+            `../artifacts/contracts/${name}.sol/${name}.json`,
+            import.meta.url,
+          ),
+        ),
       ),
-    ),
+    ]),
   );
-  const exactHttpClient = new HttpJsonRpcClient({
-    url: exactRpcUrl,
-    timeoutMs: positiveInteger(
+  const artifact = artifacts.get(artifactNames[0]);
+  const artifactNameForCandidate = isCanonicalMorphoV3 && chainId === 999
+    ? morphoV3ExecutorArtifactName
+    : null;
+  const exactTimeoutMs = positiveInteger(
       "SHADOW_EXACT_RPC_TIMEOUT_MS",
       process.env.SHADOW_EXACT_RPC_TIMEOUT_MS,
       15_000,
-    ),
-  });
-  const exactRpcClient = {
+    );
+  const exactHttpClients = exactRpcUrls.map(
+    (url) => new HttpJsonRpcClient({ url, timeoutMs: exactTimeoutMs }),
+  );
+  const exactAttemptPlan = rpcEndpointRetryPlan(exactRpcUrls);
+  exactRpcClient = {
     async request(method, params, options) {
-      exactRpc.total += 1;
-      exactRpc.byMethod[method] = (exactRpc.byMethod[method] ?? 0) + 1;
-      try {
-        return await exactHttpClient.request(method, params, options);
-      } catch (error) {
-        exactRpc.failed += 1;
-        throw error;
-      }
+      return sendWithRpcFallback({
+        method,
+        params,
+        attemptPlan: exactAttemptPlan,
+        senders: exactHttpClients.map(
+          (client) => (rpcMethod, rpcParams) =>
+            client.request(rpcMethod, rpcParams, options),
+        ),
+        onAttempt({ endpointIndex, failed }) {
+          exactRpc.total += 1;
+          exactRpc.byMethod[method] = (exactRpc.byMethod[method] ?? 0) + 1;
+          exactRpc.lastEndpointIndex = endpointIndex;
+          if (failed) exactRpc.failed += 1;
+          else if (endpointIndex !== 0) exactRpc.fallbackSuccesses += 1;
+        },
+      });
     },
   };
   exactRpc.enabled = true;
+  exactRpc.configuredEndpoints = exactRpcUrls.length;
   const commonExactOptions = {
     rpcClient: exactRpcClient,
     executorArtifact: artifact,
+    ...(artifactNameForCandidate === null
+      ? {}
+      : {
+          executorArtifactForCandidate: (input) =>
+            artifacts.get(artifactNameForCandidate(input)),
+        }),
     gasLimitMultiplierBps: positiveBigInt(
       "SHADOW_EXACT_GAS_LIMIT_MULTIPLIER_BPS",
       process.env.SHADOW_EXACT_GAS_LIMIT_MULTIPLIER_BPS,
@@ -455,19 +581,93 @@ if (exactAuditProfile !== undefined) {
       60,
     ),
   };
+  const manifestFile = process.env.SHADOW_EXECUTOR_MANIFEST_FILE;
+  if (manifestFile !== undefined) {
+    const manifest = parseExecutorDeploymentManifest(
+      JSON.parse(readFileSync(path.resolve(manifestFile), "utf8")),
+      chainId,
+    );
+    executorDeploymentManifest = manifest;
+    commonExactOptions.prepare = createManifestDeployedExecutorPreparer({
+      manifest,
+      ...(artifactNameForCandidate === null
+        ? { artifactName }
+        : { artifactNameForCandidate }),
+    });
+  }
+  const priceMultiplierBps = positiveBigInt(
+    "SHADOW_EXACT_PRICE_MULTIPLIER_BPS",
+    process.env.SHADOW_EXACT_PRICE_MULTIPLIER_BPS,
+    10_100n,
+  );
+  const wrappedNativeAddress =
+    chainId === 1
+      ? "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+      : "0x5555555555555555555555555555555555555555";
   exactCandidateAuditor = isFlare
     ? new FlarePoolFlashCandidateAuditor(commonExactOptions)
-    : new BaseMorphoCandidateAuditor({
-        ...commonExactOptions,
-        priceMultiplierBps: positiveBigInt(
-          "SHADOW_EXACT_PRICE_MULTIPLIER_BPS",
-          process.env.SHADOW_EXACT_PRICE_MULTIPLIER_BPS,
-          10_100n,
-        ),
-      });
+    : isBsc
+      ? new BscPoolFlashCandidateAuditor({
+          ...commonExactOptions,
+          priceMultiplierBps,
+        })
+      : isSonic
+        ? new SonicPoolFlashCandidateAuditor({
+            ...commonExactOptions,
+            priceMultiplierBps,
+          })
+        : isCitrea
+          ? new CitreaPoolFlashCandidateAuditor({
+              ...commonExactOptions,
+              priceMultiplierBps,
+            })
+        : isInk
+          ? new InkPoolFlashCandidateAuditor({
+              ...commonExactOptions,
+              priceMultiplierBps,
+            })
+        : isCanonicalMorphoV3
+          ? new CanonicalMorphoV3CandidateAuditor({
+              ...commonExactOptions,
+              configurationForCandidate: morphoV3ExecutorConfiguration,
+              isCandidateSupported: (input) =>
+                supportsMorphoV3Candidate(input) &&
+                (chainId === 8453
+                  ? supportsBaseExecutionGasPricing(input)
+                  : supportsDirectWrappedNativeGasPricing({
+                        ...input,
+                        wrappedNativeAddress,
+                      }) ||
+                    supportsReviewedWrappedNativeGasPricing({
+                      spec: input.spec,
+                      wrappedNativeAddress,
+                    })),
+              priceNativeCost: (input) =>
+                chainId === 8453
+                  ? priceBaseExecutionGas({ ...input, priceMultiplierBps })
+                  : supportsDirectWrappedNativeGasPricing({
+                        spec: input.spec,
+                        selected: input.selected,
+                        wrappedNativeAddress,
+                      })
+                    ? priceDirectWrappedNativeExecutionGas({
+                        ...input,
+                        wrappedNativeAddress,
+                        priceMultiplierBps,
+                      })
+                    : priceReviewedWrappedNativeExecutionGas({
+                        ...input,
+                        wrappedNativeAddress,
+                        priceMultiplierBps,
+                      }),
+            })
+          : new BaseMorphoCandidateAuditor({
+              ...commonExactOptions,
+              priceMultiplierBps,
+            });
 }
 const canonicalLogFilters = canonicalMarketLogFilters(specs);
-const durationSeconds = positiveInteger(
+const durationSeconds = nonNegativeInteger(
   "SHADOW_DURATION_SECONDS",
   process.env.SHADOW_DURATION_SECONDS,
   3_600,
@@ -481,9 +681,13 @@ if (
   );
 }
 const rpcUrls = configuredRpcUrls({ specs, kind: "rpc", scheme: "http" });
-const wssUrls = configuredRpcUrls({ specs, kind: "wss", scheme: "wss://" });
+const wssUrls =
+  canonicalTransport === "wss"
+    ? configuredRpcUrls({ specs, kind: "wss", scheme: "wss://" })
+    : Object.freeze([]);
 const rpcRetryPlan = rpcEndpointRetryPlan(rpcUrls);
-const wssRetryPlan = rpcEndpointRetryPlan(wssUrls);
+const wssRetryPlan =
+  canonicalTransport === "wss" ? rpcEndpointRetryPlan(wssUrls) : [];
 const outputDirectory = path.resolve(
   process.env.SHADOW_OUTPUT_DIRECTORY ??
     `runs/${specs.map(({ id }) => id).join("+")}`,
@@ -522,7 +726,12 @@ const rpcProviders = rpcUrls.map((url) => {
   request.timeout = rpcTimeoutMs;
   return new JsonRpcProvider(request, chainId, {
     staticNetwork: true,
-    batchMaxCount: 1,
+    batchMaxCount: positiveInteger(
+      "SHADOW_RPC_BATCH_MAX_COUNT",
+      process.env.SHADOW_RPC_BATCH_MAX_COUNT,
+      1,
+    ),
+    batchStallTime: 10,
   });
 });
 const provider = rpcProviders[0];
@@ -632,8 +841,22 @@ const rpc = {
   fallbackSuccesses: 0,
   lastEndpointIndex: null,
   configuredEndpoints: rpcUrls.length,
+  httpPayloads: 0,
+  httpBatchItems: 0,
+  maximumHttpBatchItems: 0,
   byMethod: {},
 };
+await Promise.all(
+  rpcProviders.map((rpcProvider) =>
+    rpcProvider.on("debug", (event) => {
+      if (event.action !== "sendRpcPayload") return;
+      const count = Array.isArray(event.payload) ? event.payload.length : 1;
+      rpc.httpPayloads += 1;
+      rpc.httpBatchItems += count;
+      rpc.maximumHttpBatchItems = Math.max(rpc.maximumHttpBatchItems, count);
+    }),
+  ),
+);
 const rpcSenders = rpcProviders.map((rpcProvider) =>
   rpcProvider.send.bind(rpcProvider),
 );
@@ -651,6 +874,9 @@ provider.send = (method, params) =>
       else if (endpointIndex !== 0) rpc.fallbackSuccesses += 1;
     },
   });
+const executionRpcClient = Object.freeze({
+  request: (method, params) => provider.send(method, params),
+});
 
 const fundingCandidatesByMarket = await resolveFlashFundingCandidates({
   provider,
@@ -667,10 +893,12 @@ const markets = specs.map((spec) =>
   ),
 );
 const maximumDepositOverride = process.env.SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS;
+const maximumPrincipalOverride =
+  process.env.SHADOW_MAXIMUM_PRINCIPAL_BASE_UNITS;
 const dynamicFeeRefreshBlocks = positiveInteger(
   "SHADOW_DYNAMIC_FEE_REFRESH_BLOCKS",
   process.env.SHADOW_DYNAMIC_FEE_REFRESH_BLOCKS,
-  60,
+  1,
 );
 const dynamicFeeEventRefreshBlocks = positiveInteger(
   "SHADOW_DYNAMIC_FEE_EVENT_REFRESH_BLOCKS",
@@ -691,6 +919,11 @@ const maximumBackfillBlocks = positiveInteger(
   "SHADOW_MAXIMUM_BACKFILL_BLOCKS",
   process.env.SHADOW_MAXIMUM_BACKFILL_BLOCKS,
   16,
+);
+const bootstrapMaximumAttempts = positiveInteger(
+  "SHADOW_BOOTSTRAP_MAXIMUM_ATTEMPTS",
+  process.env.SHADOW_BOOTSTRAP_MAXIMUM_ATTEMPTS,
+  3,
 );
 const dynamicPools = new Map();
 for (const runtime of markets) {
@@ -758,6 +991,7 @@ const stats = {
   sendsTransactions: false,
   compressedObservations: compressObservations,
   chainId,
+  canonicalTransport,
   marketIds: specs.map(({ id }) => id),
   blocks: 0,
   gaps: 0,
@@ -778,12 +1012,21 @@ const stats = {
   backfills: 0,
   backfilledBlocks: 0,
   backfillFailures: 0,
+  executionCandidates: 0,
+  executionAttempts: 0,
+  executionSubmissions: 0,
+  executionReconciliations: 0,
+  lastExecutionResult: null,
   dynamicFeeBatches: 0,
   dynamicFeePoolReads: 0,
   fundingCapacityBatches: 0,
   fundingCapacityTokenReads: 0,
   balancerRateBatches: 0,
   balancerRatePoolReads: 0,
+  providerLateCanonicalLogs: 0,
+  maximumProviderLateCanonicalLogMs: 0,
+  bootstrapAttempts: 0,
+  bootstrapRetries: 0,
 };
 
 function statusSnapshot(kind) {
@@ -794,6 +1037,7 @@ function statusSnapshot(kind) {
     markets: markets.map(({ stats: marketStats }) => ({ ...marketStats })),
     rpc: { ...rpc, byMethod: { ...rpc.byMethod } },
     exactRpc: { ...exactRpc, byMethod: { ...exactRpc.byMethod } },
+    executionRunner: executionRunner?.status() ?? null,
     assembler: assembler.status(),
   };
 }
@@ -817,10 +1061,26 @@ function enqueue(operation) {
 
 async function evaluate(runtime, block, logCount) {
   const startedAtMs = performance.now();
-  const configuredMaximumDeposit = positiveBigInt(
-    "SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS",
-    maximumDepositOverride,
-    runtime.spec.sizing.maximumDeposit,
+  const entrySwap = runtime.spec.strategy?.kind === "entry-swap";
+  if (runtime.spec.strategy !== undefined && !entrySwap) {
+    throw new Error(`unsupported strategy ${runtime.spec.strategy?.kind}`);
+  }
+  const minimumFunding = entrySwap
+    ? runtime.spec.sizing.minimumPrincipal
+    : runtime.spec.sizing.minimumDeposit;
+  const configuredMaximumFunding = positiveBigInt(
+    entrySwap
+      ? "SHADOW_MAXIMUM_PRINCIPAL_BASE_UNITS"
+      : "SHADOW_MAXIMUM_DEPOSIT_BASE_UNITS",
+    entrySwap ? maximumPrincipalOverride : maximumDepositOverride,
+    entrySwap
+      ? runtime.spec.sizing.maximumPrincipal
+      : runtime.spec.sizing.maximumDeposit,
+  );
+  positiveBigInt(
+    entrySwap ? "market minimum principal" : "market minimum deposit",
+    undefined,
+    minimumFunding,
   );
   const fundingOptions = runtime.fundingCandidates.map((candidate) => {
     const maximumAmount = fundingCapacities.get(candidate.capacityKey);
@@ -833,7 +1093,7 @@ async function evaluate(runtime, block, logCount) {
   });
   const usableFunding = fundingOptions.filter(
     ({ maximumAmount }, index, values) =>
-      maximumAmount >= runtime.spec.sizing.minimumDeposit &&
+      maximumAmount >= minimumFunding &&
       !values.some(
         (other, otherIndex) =>
           otherIndex !== index &&
@@ -850,20 +1110,25 @@ async function evaluate(runtime, block, logCount) {
   );
   runtime.stats.fundingCapacityBaseUnits = maximumFundingCapacity;
   runtime.stats.fundingCapacityLimited =
-    maximumFundingCapacity < configuredMaximumDeposit;
+    maximumFundingCapacity < configuredMaximumFunding;
   if (usableFunding.length === 0) {
     runtime.stats.observations += 1;
     runtime.stats.fundingCapacitySkips += 1;
     await writeLine(observations, {
       observedAt: new Date().toISOString(),
-      sendsTransactions: false,
+      sendsTransactions: stats.sendsTransactions,
       marketId: runtime.spec.id,
       blockNumber: block.number,
       blockHash: block.hash,
       blockTimestamp: block.timestamp,
       marketLogCount: logCount,
       fundingCapacityBaseUnits: maximumFundingCapacity,
-      configuredMaximumDepositBaseUnits: configuredMaximumDeposit,
+      configuredMaximumDepositBaseUnits: entrySwap
+        ? null
+        : configuredMaximumFunding,
+      configuredMaximumPrincipalBaseUnits: entrySwap
+        ? configuredMaximumFunding
+        : null,
       fundingCapacityLimited: true,
       fundingCandidates: fundingOptions.map(
         ({ id, protocol, feeBps, maximumAmount }) => ({
@@ -892,23 +1157,61 @@ async function evaluate(runtime, block, logCount) {
     throw new Error(`invalid Vault deposit limit for ${runtime.spec.id}`);
   }
   runtime.stats.vaultDepositLimitBaseUnits = vaultDepositLimit;
-  if (vaultDepositLimit <= runtime.spec.sizing.minimumDeposit) {
+  if (
+    vaultDepositLimit <=
+    (entrySwap ? 1n : runtime.spec.sizing.minimumDeposit)
+  ) {
     runtime.stats.observations += 1;
     runtime.stats.vaultDepositLimitSkips += 1;
     await writeLine(observations, {
       observedAt: new Date().toISOString(),
-      sendsTransactions: false,
+      sendsTransactions: stats.sendsTransactions,
       marketId: runtime.spec.id,
       blockNumber: block.number,
       blockHash: block.hash,
       blockTimestamp: block.timestamp,
       marketLogCount: logCount,
       fundingCapacityBaseUnits: maximumFundingCapacity,
-      configuredMaximumDepositBaseUnits: configuredMaximumDeposit,
-      fundingCapacityLimited: maximumFundingCapacity < configuredMaximumDeposit,
+      configuredMaximumDepositBaseUnits: entrySwap
+        ? null
+        : configuredMaximumFunding,
+      configuredMaximumPrincipalBaseUnits: entrySwap
+        ? configuredMaximumFunding
+        : null,
+      fundingCapacityLimited:
+        maximumFundingCapacity < configuredMaximumFunding,
       vaultDepositLimitBaseUnits: vaultDepositLimit,
       locallyProfitable: false,
       skippedReason: "vault-deposit-limit-below-minimum",
+      evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
+      routeCandidates: [],
+      routeErrors: [],
+    });
+    return;
+  }
+  if (isIchiDepositTemporarilyBlocked(marketView.vaultSnapshot)) {
+    runtime.stats.observations += 1;
+    runtime.stats.vaultDepositGuardSkips += 1;
+    await writeLine(observations, {
+      observedAt: new Date().toISOString(),
+      sendsTransactions: stats.sendsTransactions,
+      marketId: runtime.spec.id,
+      blockNumber: block.number,
+      blockHash: block.hash,
+      blockTimestamp: block.timestamp,
+      marketLogCount: logCount,
+      fundingCapacityBaseUnits: maximumFundingCapacity,
+      configuredMaximumDepositBaseUnits: entrySwap
+        ? null
+        : configuredMaximumFunding,
+      configuredMaximumPrincipalBaseUnits: entrySwap
+        ? configuredMaximumFunding
+        : null,
+      fundingCapacityLimited:
+        maximumFundingCapacity < configuredMaximumFunding,
+      vaultDepositLimitBaseUnits: vaultDepositLimit,
+      locallyProfitable: false,
+      skippedReason: "ichi-deposit-temporarily-blocked",
       evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
       routeCandidates: [],
       routeErrors: [],
@@ -920,31 +1223,51 @@ async function evaluate(runtime, block, logCount) {
   );
   const routeResults = await Promise.allSettled(
     combinations.map(async ({ route, funding }) => {
+      const maximumFunding =
+        funding.maximumAmount < configuredMaximumFunding
+          ? funding.maximumAmount
+          : configuredMaximumFunding;
+      const capacityClassifier = (error) => {
+        if (error?.name === "IncompleteTickSnapshot") {
+          return route.boundToLoadedLiquidity === true &&
+            route.poolIds.length === 1
+            ? error.maximumAmountIn
+            : true;
+        }
+        return /maximum input ratio|asset bounds exceeded|returned invalid output|strictly below deposit[01]Max/iu.test(
+          String(error?.message ?? ""),
+        )
+          ? true
+          : null;
+      };
+      if (entrySwap) {
+        if (route.kind === "parallel-split") {
+          throw new Error("entry-swap does not support parallel routes");
+        }
+        const plan = await planLocalIchiEntrySwapCandidate({
+          marketView,
+          depositTokenIndex,
+          minimumPrincipal: runtime.spec.sizing.minimumPrincipal,
+          maximumPrincipal: maximumFunding,
+          principalResolution: runtime.spec.sizing.principalResolution,
+          minimumNetProfit: 1n,
+          fixedCostPrincipal: runtime.fixedCost,
+          proportionalCostBps: funding.feeBps,
+          poolId: route.id,
+          quoteCapacityFromError: capacityClassifier,
+        });
+        return { poolId: route.id, route, funding, plan };
+      }
       const common = {
         marketView,
         depositTokenIndex,
         minimumDeposit: runtime.spec.sizing.minimumDeposit,
-        maximumDeposit:
-          funding.maximumAmount < configuredMaximumDeposit
-            ? funding.maximumAmount
-            : configuredMaximumDeposit,
+        maximumDeposit: maximumFunding,
         depositResolution: runtime.spec.sizing.depositResolution,
         minimumNetProfit: 1n,
         fixedCostDepositToken: runtime.fixedCost,
         proportionalCostBps: funding.feeBps,
-        quoteCapacityFromError: (error) => {
-          if (error?.name === "IncompleteTickSnapshot") {
-            return route.boundToLoadedLiquidity === true &&
-              route.poolIds.length === 1
-              ? error.maximumAmountIn
-              : true;
-          }
-          return /maximum input ratio|asset bounds exceeded|returned invalid output/iu.test(
-            String(error?.message ?? ""),
-          )
-            ? true
-            : null;
-        },
+        quoteCapacityFromError: capacityClassifier,
       };
       const plan =
         route.kind === "parallel-split"
@@ -1028,7 +1351,12 @@ async function evaluate(runtime, block, logCount) {
   runtime.stats.observations += 1;
   if (selected.plan.locallyProfitable) runtime.stats.profitable += 1;
   let exactAudit = null;
-  if (exactCandidateAuditor && selected.plan.locallyProfitable) {
+  const executionPipelineOwnsPreflight = executionOpportunityHandler !== null;
+  if (
+    exactCandidateAuditor &&
+    selected.plan.locallyProfitable &&
+    !executionPipelineOwnsPreflight
+  ) {
     try {
       exactAudit = await exactCandidateAuditor.audit({
         spec: runtime.spec,
@@ -1064,7 +1392,7 @@ async function evaluate(runtime, block, logCount) {
   }
   await writeLine(observations, {
     observedAt: new Date().toISOString(),
-    sendsTransactions: false,
+    sendsTransactions: stats.sendsTransactions,
     marketId: runtime.spec.id,
     blockNumber: block.number,
     blockHash: block.hash,
@@ -1074,18 +1402,34 @@ async function evaluate(runtime, block, logCount) {
     fundingProtocol: selected.funding.protocol,
     fundingFeeBps: selected.funding.feeBps,
     fundingCapacityBaseUnits: selected.funding.maximumAmount,
-    configuredMaximumDepositBaseUnits: configuredMaximumDeposit,
+    configuredMaximumDepositBaseUnits: entrySwap
+      ? null
+      : configuredMaximumFunding,
+    configuredMaximumPrincipalBaseUnits: entrySwap
+      ? configuredMaximumFunding
+      : null,
     fundingCapacityLimited:
-      selected.funding.maximumAmount < configuredMaximumDeposit,
+      selected.funding.maximumAmount < configuredMaximumFunding,
+    strategyKind: selected.plan.strategyKind ?? "direct-deposit",
     exitPoolId: selected.poolId,
     exitFeePips: selected.plan.marketFingerprint.exitFeePips,
     exitRoutePoolIds: selected.route.poolIds,
     exitRouteFeePips: selected.plan.marketFingerprint.exitRouteFeePips,
     candidateDepositBaseUnits: selected.plan.candidate.amount,
     candidateDeposit: selected.plan.candidate.display,
+    candidatePrincipalBaseUnits: selected.plan.principal?.amount ?? null,
+    candidatePrincipal: selected.plan.principal?.display ?? null,
     depositTokenIndex: selected.plan.depositTokenIndex,
-    pairedTokenSoldBaseUnits: selected.plan.pairedTokenSoldBaseUnits,
-    swapOutputBaseUnits: selected.plan.swapOutputBaseUnits,
+    pairedTokenSoldBaseUnits: selected.plan.pairedTokenSoldBaseUnits ?? null,
+    swapOutputBaseUnits: selected.plan.swapOutputBaseUnits ?? null,
+    entrySwapInputBaseUnits: selected.plan.entrySwapInputBaseUnits ?? null,
+    entrySwapOutputBaseUnits: selected.plan.entrySwapOutputBaseUnits ?? null,
+    returnedPrincipalBaseUnits:
+      selected.plan.returnedPrincipalBaseUnits ?? null,
+    residualDepositSoldBaseUnits:
+      selected.plan.residualDepositSoldBaseUnits ?? null,
+    residualSwapOutputBaseUnits:
+      selected.plan.residualSwapOutputBaseUnits ?? null,
     primarySharePpm: selected.plan.primarySharePpm ?? null,
     splitImprovementBaseUnits:
       selected.plan.splitImprovementBaseUnits ?? null,
@@ -1115,16 +1459,30 @@ async function evaluate(runtime, block, logCount) {
       exitRoutePoolIds: route.poolIds,
       exitRouteFeePips: plan.marketFingerprint.exitRouteFeePips,
       candidateDepositBaseUnits: plan.candidate.amount,
+      candidatePrincipalBaseUnits: plan.principal?.amount ?? null,
       grossProfitBaseUnits: plan.localGrossProfitBaseUnits,
       estimatedNetProfitBaseUnits: plan.localNetProfitBaseUnits,
       locallyProfitable: plan.locallyProfitable,
       effectiveMaximumDepositBaseUnits: plan.effectiveMaximumDepositBaseUnits,
+      effectiveMaximumPrincipalBaseUnits:
+        plan.effectiveMaximumPrincipalBaseUnits ?? null,
       quoteCapacityLimited: plan.quoteCapacityLimited,
       quoteCapacityFailures: plan.quoteCapacityFailures,
       primarySharePpm: plan.primarySharePpm ?? null,
       splitImprovementBaseUnits: plan.splitImprovementBaseUnits ?? null,
     })),
     routeErrors,
+  });
+  if (!selected.plan.locallyProfitable) return null;
+  if (!executionPipelineOwnsPreflight && exactAudit?.gasProfitable !== true) {
+    return null;
+  }
+  return Object.freeze({
+    marketId: runtime.spec.id,
+    spec: runtime.spec,
+    marketView,
+    selected,
+    routePlans,
   });
 }
 
@@ -1159,6 +1517,7 @@ async function readDynamicFees(block, logs) {
     provider,
     blockTag: block.number,
     from: quoteOrigin,
+    multicallAddress,
     requests: due.map(([, { pool, feeReader }]) => ({
       target: feeReader.target,
       interface: feeReader.interface,
@@ -1194,6 +1553,7 @@ async function refreshFundingCapacities(blockNumber, force = false) {
     candidatesByMarket: fundingCandidatesByMarket,
     blockTag: blockNumber,
     from: quoteOrigin,
+    multicallAddress,
   });
   fundingCapacityLastReadBlock = blockNumber;
   stats.fundingCapacityBatches += 1;
@@ -1227,6 +1587,7 @@ async function readBalancerTokenRates(block, logs, force = false) {
     provider,
     blockTag: block.number,
     from: quoteOrigin,
+    multicallAddress,
     requests: due.map(({ pool }) => ({
       target: pool.poolAddress,
       interface: BALANCER_GYRO_INTERFACE,
@@ -1287,7 +1648,7 @@ async function applyMarketBlock(
   runtime.stats.lastBlock = event.block.number;
   runtime.stats.marketLogs += marketLogs.length;
   if (marketLogs.length > 0) runtime.stats.marketLogBlocks += 1;
-  await evaluate(runtime, event.block, marketLogs.length);
+  return evaluate(runtime, event.block, marketLogs.length);
 }
 
 async function applyBlock(event, eventGeneration) {
@@ -1320,27 +1681,32 @@ async function applyBlock(event, eventGeneration) {
         .join("; "),
     );
   }
+  if (executionOpportunityHandler !== null) {
+    const opportunities = results.map((result) =>
+      result.status === "fulfilled" ? result.value : null,
+    );
+    stats.executionCandidates += opportunities.filter(Boolean).length;
+    if (!executionRunner?.trigger(opportunities)) {
+      throw new Error("execution runner rejected a canonical block");
+    }
+  }
   stats.blocks += 1;
   stats.lastBlock = event.block.number;
 }
 
 async function bootstrapMarkets(blockTag) {
-  const block = await provider.getBlock(blockTag);
-  if (!block?.hash)
-    throw new Error(`cannot resolve bootstrap block ${blockTag}`);
-  await Promise.all([
-    ...markets.map(({ market }) => market.bootstrap(block.number)),
-    refreshFundingCapacities(block.number, true),
-  ]);
-  for (const { spec, market } of markets) {
-    const status = market.status();
-    if (
-      status.blockNumber !== block.number ||
-      status.blockHash.toLowerCase() !== block.hash.toLowerCase()
-    ) {
-      throw new Error(`market ${spec.id} bootstrapped at a different block`);
-    }
-  }
+  const { block } = await bootstrapCanonicalMarketBatch({
+    resolveBlock: (tag) => provider.getBlock(tag),
+    markets: markets.map(({ spec, market }) => ({ id: spec.id, market })),
+    refreshSharedState: (blockNumber) =>
+      refreshFundingCapacities(blockNumber, true),
+    blockTag,
+    maximumAttempts: bootstrapMaximumAttempts,
+    onAttempt({ attempt }) {
+      stats.bootstrapAttempts += 1;
+      if (attempt > 1) stats.bootstrapRetries += 1;
+    },
+  });
   for (const state of dynamicPools.values()) state.lastReadBlock = block.number;
   for (const state of balancerGyroPools.values())
     state.lastReadBlock = block.number;
@@ -1434,13 +1800,30 @@ function dispatch(events, eventGeneration = generation) {
 }
 
 const source = new ReconnectingWebSocketSource({
-  label: `chain ${chainId} canonical stream`,
+  label: `chain ${chainId} canonical ${canonicalTransport}`,
   sourceFactory: ({ failedAttempts = 0 } = {}) => {
+    if (canonicalTransport === "http-poll") {
+      return new CanonicalLogsHttpPollingSource({
+        provider,
+        logFilters: canonicalLogFilters,
+        pollIntervalMs: positiveInteger(
+          "SHADOW_HTTP_POLL_INTERVAL_MS",
+          process.env.SHADOW_HTTP_POLL_INTERVAL_MS,
+          1_000,
+        ),
+        maximumCatchUpBlocks: maximumBackfillBlocks,
+      });
+    }
     const endpoint =
       wssRetryPlan[Math.min(failedAttempts, wssRetryPlan.length - 1)];
     return new CanonicalLogsWebSocketSource({
       url: endpoint.url,
       logFilters: canonicalLogFilters,
+      headEmissionDelayMs: nonNegativeInteger(
+        "SHADOW_CANONICAL_HEAD_DELAY_MS",
+        process.env.SHADOW_CANONICAL_HEAD_DELAY_MS,
+        0,
+      ),
       maximumHeadSilenceMs: positiveInteger(
         "SHADOW_MAXIMUM_HEAD_SILENCE_MS",
         process.env.SHADOW_MAXIMUM_HEAD_SILENCE_MS,
@@ -1451,71 +1834,168 @@ const source = new ReconnectingWebSocketSource({
   maximumReconnectAttempts: positiveInteger(
     "SHADOW_MAXIMUM_RECONNECT_ATTEMPTS",
     process.env.SHADOW_MAXIMUM_RECONNECT_ATTEMPTS,
-    wssRetryPlan.length - 1,
+    (canonicalTransport === "wss" ? wssRetryPlan : rpcRetryPlan).length - 1,
   ),
 });
 
-await source.start({
-  onEvent(event) {
-    if (!accepting) return;
-    if (Number.isInteger(event.wireBytes)) stats.wireBytes += event.wireBytes;
-    if (event.stream === "canonical-head")
-      stats.signalEvents.canonicalHead += 1;
-    if (event.stream === "canonical-log") stats.signalEvents.canonicalLog += 1;
-    if (event.kind === "gap") {
-      dispatch([{ kind: "gap", reason: event.reason }]);
-      return;
+export async function runCanonicalIchiShadow({
+  executionHandlerFactory = null,
+} = {}) {
+  if (
+    executionHandlerFactory !== null &&
+    typeof executionHandlerFactory !== "function"
+  ) {
+    throw new TypeError("executionHandlerFactory must be a function or null");
+  }
+  if (executionHandlerFactory !== null) {
+    if (dynamicPools.size > 0 && dynamicFeeRefreshBlocks !== 1) {
+      throw new Error(
+        "execution handoff requires SHADOW_DYNAMIC_FEE_REFRESH_BLOCKS=1 for dynamic-fee exits",
+      );
     }
-    dispatch(assembler.acceptEvent(event));
-  },
-  onConnection(connection) {
-    stats.connections += 1;
-    stats.connectionEpoch = connection.epoch;
-    stats.connectionEndpointIndex =
-      wssRetryPlan[
-        Math.min(connection.failedAttempts, wssRetryPlan.length - 1)
-      ].endpointIndex;
-  },
-  onDisconnect(error) {
-    fail(error);
-  },
-});
+    if (
+      exactCandidateAuditor === null ||
+      exactRpcClient === null ||
+      executorDeploymentManifest === null
+    ) {
+      throw new Error(
+        "execution handoff requires a deployed-executor manifest and exact-audit profile",
+      );
+    }
+    executionOpportunityHandler = await executionHandlerFactory(
+      Object.freeze({
+        chainId,
+        specs: Object.freeze([...specs]),
+        exactCandidateAuditor,
+        executorDeploymentManifest,
+        executionRpcClient,
+      }),
+    );
+    if (
+      !executionOpportunityHandler ||
+      typeof executionOpportunityHandler.executeBatch !== "function" ||
+      typeof executionOpportunityHandler.reconcilePending !== "function"
+    ) {
+      throw new TypeError("executionHandlerFactory must return an execution handler");
+    }
+    stats.sendsTransactions = true;
+    executionRunner = new LatestOnlyAsyncRunner({
+      async worker(opportunities) {
+        if (executionOpportunityHandler === null) return;
+        const executionResults = await executeOpportunityBatch({
+          handler: executionOpportunityHandler,
+          opportunities,
+        });
+        stats.executionAttempts += executionResults.filter(
+          ({ marketId }) => marketId !== null,
+        ).length;
+        for (const { marketId, result } of executionResults) {
+          if (result.kind === "submitted") stats.executionSubmissions += 1;
+          if (result.kind === "reconciliation") {
+            stats.executionReconciliations += 1;
+          }
+          stats.lastExecutionResult = Object.freeze({
+            marketId,
+            kind: result.kind,
+            reason: result.reason ?? null,
+          });
+        }
+      },
+      async onError(error) {
+        executionOpportunityHandler = null;
+        await writeLine(errors, {
+          observedAt: new Date().toISOString(),
+          kind: "execution-failed",
+          error: safeErrorMessage(error),
+        });
+        fail(error);
+      },
+    });
+  }
 
-const bootstrapStartedAtMs = performance.now();
-const initial = await bootstrapMarkets("latest");
-dispatch(assembler.anchor({ number: initial.number, hash: initial.hash }));
-stats.bootstrapLatencyMs = Number(
-  (performance.now() - bootstrapStartedAtMs).toFixed(3),
-);
-stats.initialBlock = initial.number;
+  await source.start({
+    onEvent(event) {
+      if (!accepting) return;
+      if (Number.isInteger(event.wireBytes)) stats.wireBytes += event.wireBytes;
+      if (event.stream === "canonical-head") {
+        stats.signalEvents.canonicalHead += 1;
+      }
+      if (event.stream === "canonical-log") {
+        stats.signalEvents.canonicalLog += 1;
+      }
+      if (Number.isFinite(event.lateAfterChildHeadMs)) {
+        stats.providerLateCanonicalLogs += 1;
+        stats.maximumProviderLateCanonicalLogMs = Math.max(
+          stats.maximumProviderLateCanonicalLogMs,
+          event.lateAfterChildHeadMs,
+        );
+      }
+      if (event.kind === "gap") {
+        dispatch([{ kind: "gap", reason: event.reason }]);
+        return;
+      }
+      dispatch(assembler.acceptEvent(event));
+    },
+    onConnection(connection) {
+      stats.connections += 1;
+      stats.connectionEpoch = connection.epoch;
+      stats.connectionEndpointIndex =
+        canonicalTransport === "http-poll"
+          ? rpc.lastEndpointIndex
+          : wssRetryPlan[
+              Math.min(connection.failedAttempts, wssRetryPlan.length - 1)
+            ].endpointIndex;
+    },
+    onDisconnect(error) {
+      fail(error);
+    },
+  });
 
-const statusTimer = setInterval(() => {
-  enqueue(() => writeLine(statuses, statusSnapshot("periodic")));
-}, 60_000);
+  const bootstrapStartedAtMs = performance.now();
+  const initial = await bootstrapMarkets("latest");
+  dispatch(assembler.anchor({ number: initial.number, hash: initial.hash }));
+  stats.bootstrapLatencyMs = Number(
+    (performance.now() - bootstrapStartedAtMs).toFixed(3),
+  );
+  stats.initialBlock = initial.number;
 
-const timeout = setTimeout(
-  () => stopResolve({ kind: "finished" }),
-  durationSeconds * 1_000,
-);
-const onSignal = (signal) => stopResolve({ kind: "stopped", signal });
-process.once("SIGINT", onSignal);
-process.once("SIGTERM", onSignal);
-const outcome = await stop;
-accepting = false;
-clearTimeout(timeout);
-clearInterval(statusTimer);
-source.stop();
-await work;
-for (const rpcProvider of rpcProviders) rpcProvider.destroy();
-stats.finishedAt = new Date().toISOString();
-await writeLine(statuses, {
-  ...statusSnapshot(outcome.kind),
-  signal: outcome.signal ?? null,
-});
-await Promise.all([
-  closeStream(observations, observationFile),
-  closeStream(statuses),
-  closeStream(errors),
-]);
-console.log(json(statusSnapshot(outcome.kind)));
-if (outcome.kind === "failed") process.exitCode = 2;
+  const statusTimer = setInterval(() => {
+    enqueue(() => writeLine(statuses, statusSnapshot("periodic")));
+  }, 60_000);
+
+  const timeout =
+    durationSeconds === 0
+      ? null
+      : setTimeout(
+          () => stopResolve({ kind: "finished" }),
+          durationSeconds * 1_000,
+        );
+  const onSignal = (signal) => stopResolve({ kind: "stopped", signal });
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  const outcome = await stop;
+  accepting = false;
+  if (timeout !== null) clearTimeout(timeout);
+  clearInterval(statusTimer);
+  source.stop();
+  await work;
+  if (executionRunner !== null) {
+    await executionRunner.close({ drainLatest: false });
+  }
+  for (const rpcProvider of rpcProviders) rpcProvider.destroy();
+  stats.finishedAt = new Date().toISOString();
+  await writeLine(statuses, {
+    ...statusSnapshot(outcome.kind),
+    signal: outcome.signal ?? null,
+  });
+  await Promise.all([
+    closeStream(observations, observationFile),
+    closeStream(statuses),
+    closeStream(errors),
+  ]);
+  console.log(json(statusSnapshot(outcome.kind)));
+  if (outcome.kind === "failed") process.exitCode = 2;
+}
+
+const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : null;
+if (import.meta.url === invokedPath) await runCanonicalIchiShadow();
