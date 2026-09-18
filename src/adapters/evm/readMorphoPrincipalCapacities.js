@@ -6,14 +6,17 @@ const TOKEN_INTERFACE = new Interface([
   "function balanceOf(address account) view returns(uint256)",
 ]);
 const MORPHO_BY_CHAIN = Object.freeze({
+  1: "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+  999: "0x68e37dE8d93d3496ae143F2E900490f6280C57cD",
   8453: "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
 });
 
-function depositTokenAddress(spec) {
-  const index = spec?.vaultSpec?.expectedDepositTokenIndex;
+function fundingTokenAddress(spec) {
+  const index =
+    spec?.funding?.tokenIndex ?? spec?.vaultSpec?.expectedDepositTokenIndex;
   if (index !== 0 && index !== 1) {
     throw new TypeError(
-      `market ${spec?.id ?? "unknown"} must define expectedDepositTokenIndex`,
+      `market ${spec?.id ?? "unknown"} must define a funding token index`,
     );
   }
   return getAddress(
@@ -29,7 +32,7 @@ export function morphoPrincipal(spec) {
   if (!holder) {
     throw new Error(`no reviewed Morpho deployment for chain ${spec.chainId}`);
   }
-  const token = depositTokenAddress(spec);
+  const token = fundingTokenAddress(spec);
   return Object.freeze({
     holder: getAddress(holder),
     token,

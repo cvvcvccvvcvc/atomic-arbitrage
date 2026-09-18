@@ -10,6 +10,33 @@ function requireScheme(name, value, scheme) {
   return value;
 }
 
+/** Resolves one explicit primary plus optional comma-separated fallbacks. */
+export function configuredExplicitRpcUrls({
+  primaryName,
+  fallbackName,
+  scheme,
+  environment = process.env,
+}) {
+  const primary = environment[primaryName];
+  const fallbacks = valuesFromList(environment[fallbackName]);
+  if (typeof primary !== "string" || primary.length === 0) {
+    throw new Error(`${primaryName} is required`);
+  }
+  const entries = [
+    [primaryName, primary],
+    ...fallbacks.map((value) => [fallbackName, value]),
+  ];
+  const result = [];
+  const seen = new Set();
+  for (const [name, raw] of entries) {
+    const value = requireScheme(name, raw, scheme);
+    if (seen.has(value)) continue;
+    seen.add(value);
+    result.push(value);
+  }
+  return Object.freeze(result);
+}
+
 /** Resolves an ordered, deduplicated provider list without exposing URL values. */
 export function configuredRpcUrls({
   specs,
@@ -38,16 +65,12 @@ export function configuredRpcUrls({
   const fallbackOverride = environment[`${prefix}_FALLBACK_URLS`];
   let entries;
   if (primaryOverride !== undefined || fallbackOverride !== undefined) {
-    if (!primaryOverride) {
-      throw new Error(`${prefix}_URL is required when fallback URLs are configured`);
-    }
-    entries = [
-      [`${prefix}_URL`, primaryOverride],
-      ...valuesFromList(fallbackOverride).map((value) => [
-        `${prefix}_FALLBACK_URLS`,
-        value,
-      ]),
-    ];
+    return configuredExplicitRpcUrls({
+      primaryName: `${prefix}_URL`,
+      fallbackName: `${prefix}_FALLBACK_URLS`,
+      scheme,
+      environment,
+    });
   } else {
     entries = names
       .filter((name) => environment[name] !== undefined)

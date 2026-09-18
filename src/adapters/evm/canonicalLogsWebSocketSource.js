@@ -1,82 +1,8 @@
-const HASH = /^0x[0-9a-fA-F]{64}$/;
-const QUANTITY = /^(?:0x[0-9a-fA-F]+|[0-9]+)$/;
-
-function quantity(value, label) {
-  if (typeof value !== "string" || !QUANTITY.test(value)) {
-    throw new Error(`${label} is not an integer quantity`);
-  }
-  const parsed = BigInt(value);
-  if (parsed > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new Error(`${label} is outside the safe integer range`);
-  }
-  return Number(parsed);
-}
-
-function hash(value, label) {
-  if (typeof value !== "string" || !HASH.test(value)) {
-    throw new Error(`${label} is not a 32-byte hash`);
-  }
-  return value.toLowerCase();
-}
-
-function normalizeFilters(filters) {
-  if (!Array.isArray(filters) || filters.length === 0) {
-    throw new TypeError("logFilters must be a non-empty array");
-  }
-  return Object.freeze(
-    filters.map((filter) => {
-      if (!filter || typeof filter !== "object" || Array.isArray(filter)) {
-        throw new TypeError("every canonical log filter must be an object");
-      }
-      return Object.freeze({
-        ...filter,
-        ...(Array.isArray(filter.address)
-          ? { address: Object.freeze([...filter.address]) }
-          : {}),
-        ...(Array.isArray(filter.topics)
-          ? {
-              topics: Object.freeze(
-                filter.topics.map((topic) =>
-                  Array.isArray(topic) ? Object.freeze([...topic]) : topic,
-                ),
-              ),
-            }
-          : {}),
-      });
-    }),
-  );
-}
-
-function compactHead(head) {
-  if (!head || typeof head !== "object") {
-    throw new Error("newHeads returned an invalid block header");
-  }
-  return Object.freeze({
-    number: quantity(head.number, "canonical head number"),
-    hash: hash(head.hash, "canonical head hash"),
-    parentHash: hash(head.parentHash, "canonical head parent hash"),
-    timestamp: quantity(head.timestamp, "canonical head timestamp"),
-  });
-}
-
-function compactLog(log) {
-  if (!log || typeof log !== "object" || !Array.isArray(log.topics)) {
-    throw new Error("logs subscription returned an invalid log");
-  }
-  return Object.freeze({
-    ...log,
-    address: String(log.address),
-    topics: Object.freeze([...log.topics]),
-    blockNumber: quantity(log.blockNumber, "canonical log block number"),
-    blockHash: hash(log.blockHash, "canonical log block hash"),
-    transactionHash: hash(log.transactionHash, "canonical log transaction hash"),
-    transactionIndex: quantity(
-      log.transactionIndex,
-      "canonical log transaction index",
-    ),
-    logIndex: quantity(log.logIndex ?? log.index, "canonical log index"),
-  });
-}
+import {
+  compactCanonicalHead,
+  compactCanonicalLog,
+  normalizeCanonicalLogFilters,
+} from "./canonicalRpcEvents.js";
 
 /** Streams canonical heads and narrowly filtered canonical logs over one WSS. */
 export class CanonicalLogsWebSocketSource {
@@ -84,12 +10,14 @@ export class CanonicalLogsWebSocketSource {
   #logFilters;
   #connectionTimeoutMs;
   #maximumHeadSilenceMs;
+  #headEmissionDelayMs;
   #webSocketFactory;
   #now;
   #setTimer;
   #clearTimer;
   #socket = null;
   #headSilenceTimer = null;
+  #pendingHeadTimers = new Map();
   #started = false;
   #stopped = false;
   #subscriptions = new Map();
@@ -99,6 +27,7 @@ export class CanonicalLogsWebSocketSource {
     logFilters,
     connectionTimeoutMs = 10_000,
     maximumHeadSilenceMs = 15_000,
+    headEmissionDelayMs = 0,
     webSocketFactory = (endpoint) => new WebSocket(endpoint),
     now = () => performance.now(),
     setTimer = (callback, milliseconds) => setTimeout(callback, milliseconds),
@@ -113,6 +42,9 @@ export class CanonicalLogsWebSocketSource {
     if (!Number.isInteger(maximumHeadSilenceMs) || maximumHeadSilenceMs <= 0) {
       throw new TypeError("maximumHeadSilenceMs must be a positive integer");
     }
+    if (!Number.isInteger(headEmissionDelayMs) || headEmissionDelayMs < 0) {
+      throw new TypeError("headEmissionDelayMs must be a non-negative integer");
+    }
     if (typeof webSocketFactory !== "function") {
       throw new TypeError("webSocketFactory must be a function");
     }
@@ -122,9 +54,10 @@ export class CanonicalLogsWebSocketSource {
       throw new TypeError("clearTimer must be a function");
     }
     this.#url = url;
-    this.#logFilters = normalizeFilters(logFilters);
+    this.#logFilters = normalizeCanonicalLogFilters(logFilters);
     this.#connectionTimeoutMs = connectionTimeoutMs;
     this.#maximumHeadSilenceMs = maximumHeadSilenceMs;
+    this.#headEmissionDelayMs = headEmissionDelayMs;
     this.#webSocketFactory = webSocketFactory;
     this.#now = now;
     this.#setTimer = setTimer;
@@ -164,6 +97,7 @@ export class CanonicalLogsWebSocketSource {
         disconnected = true;
         this.#stopped = true;
         this.#clearHeadSilenceTimer();
+        this.#clearPendingHeadTimers();
         this.#subscriptions.clear();
         onDisconnect(error);
       };
@@ -177,6 +111,7 @@ export class CanonicalLogsWebSocketSource {
         settled = true;
         clearTimeout(timeout);
         this.#stopped = true;
+        this.#clearPendingHeadTimers();
         reject(error);
         close();
       };
@@ -244,21 +179,65 @@ export class CanonicalLogsWebSocketSource {
         const kind = this.#subscriptions.get(message.params?.subscription);
         if (!kind) return;
         try {
+          const receivedAtMs = this.#now();
+          const head =
+            kind === "canonical-head"
+              ? compactCanonicalHead(message.params.result)
+              : null;
+          const payload =
+            kind === "canonical-log"
+              ? compactCanonicalLog(message.params.result)
+              : null;
+          let lateAfterChildHeadMs = null;
+          if (payload !== null) {
+            for (const pending of this.#pendingHeadTimers.values()) {
+              if (pending.number === payload.blockNumber + 1) {
+                lateAfterChildHeadMs = Math.max(
+                  0,
+                  receivedAtMs - pending.receivedAtMs,
+                );
+                break;
+              }
+            }
+          }
           const normalized = Object.freeze({
             kind,
-            receivedAtMs: this.#now(),
+            receivedAtMs,
             wireBytes,
             stream: kind,
             ...(kind === "canonical-head"
-              ? { head: compactHead(message.params.result) }
-              : { payload: compactLog(message.params.result) }),
+              ? { head }
+              : {
+                  payload,
+                  ...(lateAfterChildHeadMs === null
+                    ? {}
+                    : { lateAfterChildHeadMs }),
+                }),
           });
           if (kind === "canonical-head") {
             this.#armHeadSilenceTimer(() =>
               fail(new Error("canonical head stream became idle")),
             );
           }
-          onEvent(normalized);
+          if (kind === "canonical-head" && this.#headEmissionDelayMs > 0) {
+            let timer = null;
+            timer = this.#setTimer(() => {
+              if (timer !== null) this.#pendingHeadTimers.delete(timer);
+              if (this.#stopped) return;
+              try {
+                onEvent(normalized);
+              } catch (error) {
+                disconnect(error);
+                close();
+              }
+            }, this.#headEmissionDelayMs);
+            this.#pendingHeadTimers.set(timer, {
+              number: head.number,
+              receivedAtMs,
+            });
+          } else {
+            onEvent(normalized);
+          }
         } catch (error) {
           disconnect(error);
           close();
@@ -278,6 +257,7 @@ export class CanonicalLogsWebSocketSource {
   stop() {
     this.#stopped = true;
     this.#clearHeadSilenceTimer();
+    this.#clearPendingHeadTimers();
     this.#subscriptions.clear();
     this.#socket?.close();
     this.#socket = null;
@@ -287,6 +267,11 @@ export class CanonicalLogsWebSocketSource {
     if (this.#headSilenceTimer === null) return;
     this.#clearTimer(this.#headSilenceTimer);
     this.#headSilenceTimer = null;
+  }
+
+  #clearPendingHeadTimers() {
+    for (const timer of this.#pendingHeadTimers.keys()) this.#clearTimer(timer);
+    this.#pendingHeadTimers.clear();
   }
 
   #armHeadSilenceTimer(onTimeout) {

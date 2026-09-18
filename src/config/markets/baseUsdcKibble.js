@@ -1,7 +1,10 @@
+import { BASE_USDC_GAS_PRICING } from "./baseWethUsdc.js";
+
 const KIBBLE = "0x64cc19A52f4D631eF5BE07947CABA14aE00c52Eb";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 export const BASE_USDC_KIBBLE_MARKET = Object.freeze({
+  ...BASE_USDC_GAS_PRICING,
   id: "base-usdc-kibble",
   name: "Base USDC/KIBBLE ICHI to Uniswap V3 exit",
   chainId: 8453,

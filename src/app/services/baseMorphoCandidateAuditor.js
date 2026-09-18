@@ -1,5 +1,5 @@
 import { simulateTransientMorphoExecutor } from "../../adapters/base/simulateTransientMorphoExecutor.js";
-import { evaluatePoolFlashCandidate } from "./evaluatePoolFlashCandidate.js";
+import { evaluateGasInclusiveExactCandidate } from "./evaluateGasInclusiveExactCandidate.js";
 
 const BASE_CHAIN_ID = 8453;
 const MARKET_ID = "base-usdc-weth";
@@ -160,7 +160,7 @@ export class BaseMorphoCandidateAuditor {
     priceMultiplierBps = 10_100n,
     refreshBlocks = 60,
     simulate = simulateTransientMorphoExecutor,
-    evaluate = evaluatePoolFlashCandidate,
+    evaluate = evaluateGasInclusiveExactCandidate,
   }) {
     if (!rpcClient || typeof rpcClient.request !== "function") {
       throw new TypeError("rpcClient must implement request");

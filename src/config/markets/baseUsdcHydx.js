@@ -1,7 +1,10 @@
+import { BASE_USDC_GAS_PRICING } from "./baseWethUsdc.js";
+
 const HYDX = "0x00000e7efa313F4E11Bfff432471eD9423AC6B30";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 export const BASE_USDC_HYDX_MARKET = Object.freeze({
+  ...BASE_USDC_GAS_PRICING,
   id: "base-usdc-hydx",
   name: "Base USDC/HYDX ICHI to Hydrex Classic exit",
   chainId: 8453,

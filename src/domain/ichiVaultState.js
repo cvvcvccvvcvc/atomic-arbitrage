@@ -140,6 +140,7 @@ function recomputeTotals(state) {
 }
 
 function appendOracleTimepoint(state, timestamp) {
+  state.sourcePriceTimestamp = timestamp;
   const last = state.oracleTimepoints.at(-1);
   if (timestamp < last.timestamp) {
     throw new InvalidIchiVaultSnapshot("source swap timestamp moved backwards");

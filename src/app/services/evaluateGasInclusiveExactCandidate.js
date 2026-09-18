@@ -11,15 +11,16 @@ function divideRoundingUp(numerator, denominator) {
 }
 
 /**
- * Turns a locally profitable pool-flash candidate into a gas-inclusive exact
+ * Turns a locally profitable candidate into a gas-inclusive exact
  * result. The exact token call is skipped when the local surplus cannot cover
  * the bounded gas budget. A successful result supplies the minimumProfit that
  * the eventual transaction must use to preserve positive net token economics.
  */
-export async function evaluatePoolFlashCandidate({
+export async function evaluateGasInclusiveExactCandidate({
   localProfit,
   gasPriceWei,
   gasLimitMultiplierBps = 12_000n,
+  reviewedGasLimit = null,
   estimateExecution,
   simulateExecution,
   priceNativeCost,
@@ -32,7 +33,10 @@ export async function evaluatePoolFlashCandidate({
   if (gasLimitMultiplierBps < 10_000n) {
     throw new RangeError("gasLimitMultiplierBps must be at least 10000");
   }
-  if (typeof estimateExecution !== "function") {
+  if (reviewedGasLimit !== null) {
+    requireBigInt("reviewedGasLimit", reviewedGasLimit, { positive: true });
+  }
+  if (reviewedGasLimit === null && typeof estimateExecution !== "function") {
     throw new TypeError("estimateExecution must be a function");
   }
   if (typeof simulateExecution !== "function") {
@@ -42,22 +46,28 @@ export async function evaluatePoolFlashCandidate({
     throw new TypeError("priceNativeCost must be a function");
   }
 
-  const estimate = await estimateExecution({ minimumProfit: 1n });
-  if (estimate?.executable !== true) {
-    return Object.freeze({
-      executable: false,
-      gasProfitable: false,
-      reason: "gas-estimation-reverted",
-      estimate,
+  let estimate = null;
+  let gasLimit = reviewedGasLimit;
+  if (gasLimit === null) {
+    estimate = await estimateExecution({ minimumProfit: 1n });
+    if (estimate?.executable !== true) {
+      return Object.freeze({
+        executable: false,
+        gasProfitable: false,
+        reason: "gas-estimation-reverted",
+        estimate,
+        gasLimitSource: "estimated",
+      });
+    }
+    requireBigInt("estimated execution gas", estimate.executionGas, {
+      positive: true,
     });
+    gasLimit = divideRoundingUp(
+      estimate.executionGas * gasLimitMultiplierBps,
+      10_000n,
+    );
   }
-  requireBigInt("estimated execution gas", estimate.executionGas, {
-    positive: true,
-  });
-  const gasLimit = divideRoundingUp(
-    estimate.executionGas * gasLimitMultiplierBps,
-    10_000n,
-  );
+  const gasLimitSource = reviewedGasLimit === null ? "estimated" : "reviewed-cap";
   const maximumNativeGasCost = gasLimit * gasPriceWei;
   const maximumGasCostDepositToken = await priceNativeCost({
     nativeCostWei: maximumNativeGasCost,
@@ -77,6 +87,7 @@ export async function evaluatePoolFlashCandidate({
       gasProfitable: false,
       reason: "local-profit-does-not-cover-gas",
       estimate,
+      gasLimitSource,
       gasLimit,
       maximumNativeGasCost,
       maximumGasCostDepositToken,
@@ -96,6 +107,7 @@ export async function evaluatePoolFlashCandidate({
       reason: "exact-execution-reverted",
       estimate,
       exact,
+      gasLimitSource,
       gasLimit,
       maximumNativeGasCost,
       maximumGasCostDepositToken,
@@ -112,6 +124,7 @@ export async function evaluatePoolFlashCandidate({
     reason: null,
     estimate,
     exact,
+    gasLimitSource,
     gasLimit,
     maximumNativeGasCost,
     maximumGasCostDepositToken,

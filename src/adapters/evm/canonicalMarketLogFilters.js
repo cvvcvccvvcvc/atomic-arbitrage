@@ -13,11 +13,14 @@ import {
 const TRANSFER_TOPIC = id("Transfer(address,address,uint256)");
 
 function poolsFor(spec) {
-  const pools = spec.exitPools ?? (spec.exitPool ? [spec.exitPool] : []);
+  const configured = spec.exitPools ?? (spec.exitPool ? [spec.exitPool] : []);
+  const pools = [...configured, ...(spec.auxiliaryPools ?? [])];
   if (!Array.isArray(pools) || pools.length === 0) {
     throw new Error(`market ${spec.id} must define at least one exit pool`);
   }
-  return pools;
+  return [
+    ...new Map(pools.map((pool) => [pool.poolAddress.toLowerCase(), pool])).values(),
+  ];
 }
 
 function addAddress(addresses, address) {
@@ -35,7 +38,8 @@ export function canonicalMarketLogFilters(specs) {
   }
   const critical = new Map();
   const exits = new Map();
-  const transfers = [];
+  const transferTokens = new Map();
+  const transferVaultTopics = new Map();
 
   for (const spec of specs) {
     for (const address of [
@@ -68,10 +72,8 @@ export function canonicalMarketLogFilters(specs) {
 
     const vaultTopic = zeroPadValue(spec.vaultSpec.vaultAddress, 32);
     const tokens = [spec.vaultSpec.token0Address, spec.vaultSpec.token1Address];
-    transfers.push(
-      { address: tokens, topics: [TRANSFER_TOPIC, vaultTopic] },
-      { address: tokens, topics: [TRANSFER_TOPIC, null, vaultTopic] },
-    );
+    for (const token of tokens) addAddress(transferTokens, token);
+    transferVaultTopics.set(vaultTopic.toLowerCase(), vaultTopic);
   }
 
   const exitOnly = [...exits]
@@ -123,6 +125,8 @@ export function canonicalMarketLogFilters(specs) {
   );
   if (unsupported)
     throw new Error(`unsupported exit-pool model ${unsupported.model}`);
+  const vaultTopics = [...transferVaultTopics.values()];
+  const vaultTopicFilter = vaultTopics.length === 1 ? vaultTopics[0] : vaultTopics;
   return [
     { address: [...critical.values()] },
     ...(concentratedLiquidity.length === 0
@@ -161,6 +165,13 @@ export function canonicalMarketLogFilters(specs) {
             topics: [[...BALANCER_V2_POOL_EVENT_TOPICS]],
           },
         ]),
-    ...transfers,
+    {
+      address: [...transferTokens.values()],
+      topics: [TRANSFER_TOPIC, vaultTopicFilter],
+    },
+    {
+      address: [...transferTokens.values()],
+      topics: [TRANSFER_TOPIC, null, vaultTopicFilter],
+    },
   ];
 }

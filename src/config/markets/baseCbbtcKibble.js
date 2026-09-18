@@ -1,8 +1,11 @@
+import { BASE_CBBTC_GAS_PRICING } from "./baseCbbtcWeth.js";
+
 const KIBBLE = "0x64cc19A52f4D631eF5BE07947CABA14aE00c52Eb";
 const WETH = "0x4200000000000000000000000000000000000006";
 const CBBTC = "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf";
 
 export const BASE_CBBTC_KIBBLE_MARKET = Object.freeze({
+  ...BASE_CBBTC_GAS_PRICING,
   id: "base-cbbtc-kibble",
   name: "Base cbBTC/KIBBLE ICHI through WETH to cbBTC",
   chainId: 8453,

@@ -35,10 +35,11 @@ function capacityKey(protocol, lenderAddress, assetAddress) {
   return `${protocol}:${getAddress(lenderAddress).toLowerCase()}:${getAddress(assetAddress).toLowerCase()}`;
 }
 
-function depositToken(spec) {
-  const index = spec?.vaultSpec?.expectedDepositTokenIndex;
+function fundingToken(spec) {
+  const index =
+    spec?.funding?.tokenIndex ?? spec?.vaultSpec?.expectedDepositTokenIndex;
   if (index !== 0 && index !== 1) {
-    throw new TypeError(`market ${spec?.id ?? "unknown"} has no deposit side`);
+    throw new TypeError(`market ${spec?.id ?? "unknown"} has no funding token index`);
   }
   return getAddress(
     index === 0 ? spec.vaultSpec.token0Address : spec.vaultSpec.token1Address,
@@ -257,7 +258,7 @@ export async function resolveFlashFundingCandidates({
   const algebraPoolCache = new Map();
   const result = new Map();
   for (const spec of specs) {
-    const assetAddress = depositToken(spec);
+    const assetAddress = fundingToken(spec);
     if (spec.funding?.protocol === "morpho") {
       const principal = morphoPrincipal(spec);
       result.set(spec.id, [
@@ -375,6 +376,7 @@ export async function readFlashFundingCapacities({
   blockTag,
   from,
   read = readMulticall3,
+  multicallAddress,
 }) {
   if (!(candidatesByMarket instanceof Map)) {
     throw new TypeError("candidatesByMarket must be a Map");
@@ -393,6 +395,7 @@ export async function readFlashFundingCapacities({
     provider,
     blockTag,
     from,
+    multicallAddress,
     requests: entries.map(({ capacityRequest }) => capacityRequest),
   });
   return new Map(

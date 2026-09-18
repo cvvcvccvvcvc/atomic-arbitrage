@@ -8,6 +8,7 @@ import {
   optimizeIchiDeposit,
   optimizeIchiToken1Deposit,
 } from "../../domain/ichiDepositOptimizer.js";
+import { optimizeIchiEntrySwapPrincipal } from "../../domain/ichiEntrySwapOptimizer.js";
 import { optimizeTwoPoolSplit } from "../../domain/twoPoolSplitOptimizer.js";
 
 const SHARE_SCALE = 1_000_000n;
@@ -62,6 +63,10 @@ export function localIchiPancakeFingerprint(marketView, poolId = "pancake") {
     vaultLimitUSDC: limit.amount1,
     sourceSqrtPriceX96: vault.sqrtPriceX96,
     sourceTick: vault.spotTick,
+    sourceTwapTick: vault.twapTick,
+    sourceAuxTwapTick: vault.auxTwapTick,
+    sourcePriceTimestamp: vault.sourcePriceTimestamp ?? null,
+    vaultHysteresis: vault.hysteresis ?? null,
     vaultFreeWETH: vault.free0,
     vaultFreeUSDC: vault.free1,
     pancakeSqrtPriceX96: pancake.sqrtPriceX96,
@@ -125,6 +130,10 @@ export function localIchiExitFingerprint(marketView, poolId) {
     vaultLimit1: limit.amount1,
     sourceSqrtPriceX96: vault.sqrtPriceX96,
     sourceTick: vault.spotTick,
+    sourceTwapTick: vault.twapTick,
+    sourceAuxTwapTick: vault.auxTwapTick,
+    sourcePriceTimestamp: vault.sourcePriceTimestamp ?? null,
+    vaultHysteresis: vault.hysteresis ?? null,
     vaultFree0: vault.free0,
     vaultFree1: vault.free1,
     exitRouteId: route.id,
@@ -282,6 +291,96 @@ export async function planLocalIchiExitCandidate({
     quoteCapacityFailures: optimization.quoteCapacityFailures ?? 0,
     plannerLatencyMs: Number((now() - startedAtMs).toFixed(3)),
     marketFingerprint: localIchiExitFingerprint(view, poolId),
+  });
+}
+
+/** Selects a paired-principal entry-swap cycle on one isolated pool session. */
+export async function planLocalIchiEntrySwapCandidate({
+  marketView,
+  depositTokenIndex = marketView?.vaultSnapshot?.depositTokenIndex ?? 1,
+  minimumPrincipal,
+  maximumPrincipal,
+  principalResolution,
+  minimumNetProfit = 1n,
+  fixedCostPrincipal = 0n,
+  proportionalCostBps = 0,
+  poolId,
+  quoteCapacityFromError = null,
+  now = () => performance.now(),
+  optimize = optimizeIchiEntrySwapPrincipal,
+}) {
+  const view = requireMarketView(marketView);
+  if (typeof view.createQuoteSession !== "function") {
+    throw new TypeError("marketView must support sequential quote sessions");
+  }
+  if (depositTokenIndex !== 0 && depositTokenIndex !== 1) {
+    throw new TypeError("depositTokenIndex must be 0 or 1");
+  }
+  if (typeof poolId !== "string" || poolId.length === 0) {
+    throw new TypeError("poolId is required");
+  }
+  const snapshot = view.vaultSnapshot;
+  const principalTokenIndex = 1 - depositTokenIndex;
+  const principalTokenAddress =
+    principalTokenIndex === 0 ? snapshot.token0 : snapshot.token1;
+  const principalTokenDecimals =
+    principalTokenIndex === 0
+      ? snapshot.token0Decimals
+      : snapshot.token1Decimals;
+  const depositTokenDecimals =
+    depositTokenIndex === 0
+      ? snapshot.token0Decimals
+      : snapshot.token1Decimals;
+  const startedAtMs = now();
+  const optimization = await optimize({
+    vaultSnapshot: snapshot,
+    depositTokenIndex,
+    routeId: poolId,
+    createQuoteSession: () => view.createQuoteSession(),
+    minimumPrincipal,
+    maximumPrincipal,
+    principalResolution,
+    fixedCostPrincipal,
+    proportionalCostBps,
+    minimumNetProfit,
+    quoteCapacityFromError,
+  });
+  const optimum = optimization.optimum;
+  if (!optimum || typeof optimum.principalAmount !== "bigint") {
+    throw new Error("entry-swap optimizer returned no candidate");
+  }
+  return Object.freeze({
+    strategyKind: "entry-swap",
+    candidate: Object.freeze({
+      display: formatUnits(optimum.depositAmount, depositTokenDecimals),
+      amount: optimum.depositAmount,
+    }),
+    principal: Object.freeze({
+      display: formatUnits(optimum.principalAmount, principalTokenDecimals),
+      amount: optimum.principalAmount,
+    }),
+    depositTokenIndex,
+    principalTokenAddress,
+    locallyProfitable: optimization.selected !== null,
+    localGrossProfitBaseUnits: optimum.grossProfit,
+    localEstimatedCostBaseUnits: optimum.totalCostPrincipal,
+    localNetProfitBaseUnits: optimum.netProfit,
+    entrySwapInputBaseUnits: optimum.principalAmount,
+    entrySwapOutputBaseUnits: optimum.depositAmount,
+    returnedPrincipalBaseUnits: optimum.returnedPrincipalAmount,
+    residualDepositSoldBaseUnits: optimum.returnedDepositAmount,
+    residualSwapOutputBaseUnits: optimum.residualPrincipalAmount,
+    quoteCalls: optimization.quoteCalls,
+    evaluatedCandidates: optimization.evaluatedCandidates,
+    effectiveMaximumPrincipalBaseUnits: optimization.boundedMaximum,
+    quoteCapacityLimited: optimization.quoteCapacityLimited,
+    quoteCapacityFailures: 0,
+    plannerLatencyMs: Number((now() - startedAtMs).toFixed(3)),
+    marketFingerprint: Object.freeze({
+      ...localIchiExitFingerprint(view, poolId),
+      strategyKind: "entry-swap",
+      principalTokenAddress,
+    }),
   });
 }
 

@@ -1,3 +1,6 @@
+import { BASE_CBBTC_GAS_PRICING } from "./baseCbbtcWeth.js";
+import { BASE_USDC_GAS_PRICING } from "./baseWethUsdc.js";
+
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const CBBTC = "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf";
 
@@ -60,6 +63,7 @@ const BASE = Object.freeze({
 
 export const BASE_USDC_CBBTC_MARKET = Object.freeze({
   ...BASE,
+  ...BASE_USDC_GAS_PRICING,
   id: "base-usdc-cbbtc",
   name: "Base USDC/cbBTC ICHI to concentrated-liquidity exits",
   vaultSpec: Object.freeze({
@@ -76,6 +80,7 @@ export const BASE_USDC_CBBTC_MARKET = Object.freeze({
 
 export const BASE_CBBTC_USDC_MARKET = Object.freeze({
   ...BASE,
+  ...BASE_CBBTC_GAS_PRICING,
   id: "base-cbbtc-usdc",
   name: "Base cbBTC/USDC ICHI to concentrated-liquidity exits",
   vaultSpec: Object.freeze({

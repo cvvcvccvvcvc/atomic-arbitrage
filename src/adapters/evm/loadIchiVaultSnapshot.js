@@ -29,6 +29,7 @@ const VAULT_INTERFACE = new Interface([
   "function limitUpper() view returns (int24)",
   "function twapPeriod() view returns (uint32)",
   "function auxTwapPeriod() view returns (uint32)",
+  "function hysteresis() view returns (uint256)",
   "function getTotalAmounts() view returns (uint256 total0, uint256 total1)",
   "function getBasePosition() view returns (uint128 liquidity, uint256 amount0, uint256 amount1)",
   "function getLimitPosition() view returns (uint128 liquidity, uint256 amount0, uint256 amount1)",
@@ -319,6 +320,16 @@ export async function loadIchiVaultSnapshot({
       );
     }
   }
+  const hysteresisReadIndex = requests.length;
+  requests.push(request(vault, VAULT_INTERFACE, "hysteresis"));
+  const sourcePriceTimestampReadIndex = includeOracleHistory
+    ? 25
+    : requests.length;
+  if (!includeOracleHistory) {
+    requests.push(
+      request(sourcePlugin, ORACLE_INTERFACE, "lastTimepointTimestamp"),
+    );
+  }
 
   const [reads, pluginIdentityEvidence, sourcePoolCode, network] = await Promise.all([
     readMulticall3({
@@ -493,6 +504,8 @@ export async function loadIchiVaultSnapshot({
     auxTwapTick,
     twapPeriod,
     auxTwapPeriod,
+    hysteresis: BigInt(reads[hysteresisReadIndex][0]),
+    sourcePriceTimestamp: Number(reads[sourcePriceTimestampReadIndex][0]),
     sourceCommunityFee: communityFee,
     basePosition,
     limitPosition,

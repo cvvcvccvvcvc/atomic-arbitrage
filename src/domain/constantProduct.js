@@ -46,10 +46,10 @@ export function quoteConstantProductExactInput(snapshot, tokenInAddress, amountI
     amountInAfterFee,
     feeAmount,
     reserve0After: zeroForOne
-      ? snapshot.reserve0 + amountInAfterFee
+      ? snapshot.reserve0 + amountInReceived
       : snapshot.reserve0 - amountOut,
     reserve1After: zeroForOne
       ? snapshot.reserve1 - amountOut
-      : snapshot.reserve1 + amountInAfterFee,
+      : snapshot.reserve1 + amountInReceived,
   };
 }

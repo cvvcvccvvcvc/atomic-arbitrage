@@ -55,6 +55,22 @@ export const SONIC_TOKENS = Object.freeze({
   }),
 });
 
+const SHADOW_V3_ROUTER = "0x5543c6176feb9b4b179078205d7c29eea2e2d695";
+const SHADOW_V3_ROUTER_CODE_HASH =
+  "0xc3b9345bed4ee4bb58fb711d23e24a99b86e7a73b55497cc010b4e405300d4d6";
+const SHADOW_V3_TICK_SPACING = Object.freeze({
+  "shadow-usdc-weth": 100,
+  "shadow-wbtc-usdc": 50,
+  "shadow-ws-weth": 50,
+  "shadow-sceth-weth": 5,
+  "shadow-sts-ws": 1,
+  "shadow-usdc-ws": 50,
+  "shadow-scusd-usdc": 5,
+  "shadow-usdt-usdc": 1,
+});
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+const ZERO_HASH = `0x${"00".repeat(32)}`;
+
 const EXIT_POOLS = Object.freeze({
   "shadow-usdc-weth": Object.freeze({
     id: "shadow-usdc-weth",
@@ -305,6 +321,59 @@ function fundingFor(assetAddress) {
   });
 }
 
+function gasPriceRoute(depositTokenAddress) {
+  const deposit = depositTokenAddress.toLowerCase();
+  const wS = SONIC_TOKENS.wS.address;
+  if (deposit === wS.toLowerCase()) return null;
+  const paths = {
+    [SONIC_TOKENS.USDC.address.toLowerCase()]: {
+      poolIds: ["shadow-usdc-ws"],
+      tokenPath: [wS, SONIC_TOKENS.USDC.address],
+    },
+    [SONIC_TOKENS.WETH.address.toLowerCase()]: {
+      poolIds: ["shadow-ws-weth"],
+      tokenPath: [wS, SONIC_TOKENS.WETH.address],
+    },
+    [SONIC_TOKENS.WBTC.address.toLowerCase()]: {
+      poolIds: ["shadow-usdc-ws", "shadow-wbtc-usdc"],
+      tokenPath: [wS, SONIC_TOKENS.USDC.address, SONIC_TOKENS.WBTC.address],
+    },
+    [SONIC_TOKENS.scUSD.address.toLowerCase()]: {
+      poolIds: ["shadow-usdc-ws", "shadow-scusd-usdc"],
+      tokenPath: [wS, SONIC_TOKENS.USDC.address, SONIC_TOKENS.scUSD.address],
+    },
+    [SONIC_TOKENS.USDT.address.toLowerCase()]: {
+      poolIds: ["shadow-usdc-ws", "shadow-usdt-usdc"],
+      tokenPath: [wS, SONIC_TOKENS.USDC.address, SONIC_TOKENS.USDT.address],
+    },
+    [SONIC_TOKENS.stS.address.toLowerCase()]: {
+      poolIds: ["shadow-sts-ws"],
+      tokenPath: [wS, SONIC_TOKENS.stS.address],
+    },
+  };
+  const path = paths[deposit];
+  if (!path) return null;
+  return Object.freeze({
+    id: `sonic-gas-${path.poolIds.join("+")}`,
+    poolIds: Object.freeze(path.poolIds),
+    tokenPath: Object.freeze(path.tokenPath),
+  });
+}
+
+function reviewedExitPool(pool) {
+  if (pool.protocol !== "shadow-v3") return pool;
+  const expectedRouteKey = SHADOW_V3_TICK_SPACING[pool.id];
+  if (!Number.isInteger(expectedRouteKey) || expectedRouteKey <= 0) {
+    throw new Error(`missing Shadow V3 tick spacing for ${pool.id}`);
+  }
+  return Object.freeze({
+    ...pool,
+    routerAddress: SHADOW_V3_ROUTER,
+    expectedRouterCodeHash: SHADOW_V3_ROUTER_CODE_HASH,
+    expectedRouteKey,
+  });
+}
+
 function freezeMarket(spec) {
   const depositIndex = spec.vaultSpec.expectedDepositTokenIndex;
   const depositTokenAddress =
@@ -321,6 +390,11 @@ function freezeMarket(spec) {
   }
   const reviewedTvlCents = Math.ceil(spec.structuralTvlUsd * 100);
   const minimumDeposit = unitsForUsdCents(100, decimals, reviewPriceE8);
+  const reviewedExitPools = spec.exitPools.map(reviewedExitPool);
+  const nativeGasRoute = gasPriceRoute(depositTokenAddress);
+  const auxiliaryPools = (nativeGasRoute?.poolIds ?? [])
+    .filter((poolId) => !reviewedExitPools.some(({ id }) => id === poolId))
+    .map((poolId) => reviewedExitPool(EXIT_POOLS[poolId]));
   return Object.freeze({
     ...spec,
     providerEnvironment: Object.freeze({
@@ -335,7 +409,9 @@ function freezeMarket(spec) {
         "SONIC_WSS_URL",
       ]),
     }),
-    exitPools: Object.freeze(spec.exitPools),
+    exitPools: Object.freeze(reviewedExitPools),
+    auxiliaryPools: Object.freeze(auxiliaryPools),
+    ...(nativeGasRoute ? { gasPriceRoute: nativeGasRoute } : {}),
     routes: Object.freeze(
       spec.routes.map((route) =>
         Object.freeze({
@@ -1393,3 +1469,176 @@ export const SONIC_REVIEW_MARKETS = Object.freeze([
 export const SONIC_REVIEW_MARKETS_BY_ID = Object.freeze(
   Object.fromEntries(SONIC_REVIEW_MARKETS.map((market) => [market.id, market])),
 );
+
+const BEETS_BALANCER_V2_VAULT_CODE_HASH =
+  "0x7e0f85e62efeef5984be737158db8dd08d5d8b0fd45844911666a277ebaf6964";
+const SWAPX_ALGEBRA_ROUTER = "0xE6E9F79e551Dd3FAeF8aBe035896fc65A9eEB26c";
+const SWAPX_ALGEBRA_ROUTER_CODE_HASH =
+  "0x5f9ff3c6c1ecd79f1474f84617388e8890f859bc728ae3a02d2cd769d7f8a30b";
+const DEFIVE_V2_ROUTER = "0xC159D904cA8C2449df0AE4836197278f2f68C725";
+const DEFIVE_V2_ROUTER_CODE_HASH =
+  "0x5be55d71339258e069a5251945c657732d6a7be3a018ed89014b5b10d5b58ee0";
+
+function sonicSiloLender(market) {
+  return market?.funding?.candidates?.find(
+    ({ protocol, expectedFeeBps }) =>
+      protocol === "silo-v2-erc3156" && expectedFeeBps === 0,
+  );
+}
+
+/** Direct Shadow V3, Solidly-compatible and Balancer V2 routes. */
+export function sonicPoolFlashExitBindings(market) {
+  if (!SONIC_REVIEW_MARKETS.includes(market)) return Object.freeze([]);
+  const supportedProtocols = new Set([
+    "shadow-v3",
+    "swapx-v2",
+    "beets-balancer-v2",
+    "beets-balancer-v2-gyro",
+  ]);
+  const route = market.routes.find(({ poolIds }) => {
+    if (poolIds.length !== 1) return false;
+    const exit = market.exitPools.find(({ id }) => id === poolIds[0]);
+    return exit && supportedProtocols.has(exit.protocol);
+  });
+  if (!route) {
+    const sequentialRoute = market.routes.find(({ poolIds }) => {
+      if (poolIds.length !== 2) return false;
+      const [first, second] = poolIds.map((poolId) =>
+        market.exitPools.find(({ id }) => id === poolId),
+      );
+      return (
+        first?.protocol === "algebra-integral" &&
+        ["shadow-v3", "defive-v2"].includes(second?.protocol)
+      );
+    });
+    return Object.freeze(
+      sequentialRoute
+        ? sequentialRoute.poolIds.map((poolId) =>
+            market.exitPools.find(({ id }) => id === poolId),
+          )
+        : [],
+    );
+  }
+  return Object.freeze(
+    [market.exitPools.find(({ id }) => id === route.poolIds[0])],
+  );
+}
+
+export function supportsSonicPoolFlashExecutor(market) {
+  const exits = sonicPoolFlashExitBindings(market);
+  if (exits.length !== 1 && exits.length !== 2) {
+    return false;
+  }
+  const [exit, secondExit] = exits;
+  if (secondExit) {
+    return (
+      exit.protocol === "algebra-integral" &&
+      (secondExit.protocol === "shadow-v3" ||
+        (secondExit.protocol === "defive-v2" &&
+          secondExit.poolStyle === "uniswap-v2" &&
+          Number.isInteger(secondExit.fixedFeePips) &&
+          typeof secondExit.expectedFactoryAddress === "string")) &&
+      sonicSiloLender(market) !== undefined
+    );
+  }
+  const balancer = exit.protocol.startsWith("beets-balancer-v2");
+  return (
+    ((exit.protocol === "shadow-v3" &&
+      typeof exit.routerAddress === "string" &&
+      Number.isInteger(exit.expectedRouteKey)) ||
+      (exit.protocol === "swapx-v2" &&
+        exit.poolStyle === "solidly" &&
+        typeof exit.expectedStable === "boolean") ||
+      (balancer &&
+        typeof exit.vaultAddress === "string" &&
+        typeof exit.poolId === "string")) &&
+    sonicSiloLender(market) !== undefined
+  );
+}
+
+/** Builds one immutable Silo/direct-exit tuple for a reviewed Sonic market. */
+export function sonicPoolFlashExecutorConfiguration(market) {
+  if (!supportsSonicPoolFlashExecutor(market)) {
+    throw new TypeError("market has no reviewed Sonic pool-flash executor binding");
+  }
+  const lender = sonicSiloLender(market);
+  const [exit, secondExit = null] = sonicPoolFlashExitBindings(market);
+  const sequential = secondExit !== null;
+  const solidly = exit.protocol === "swapx-v2";
+  const balancer = exit.protocol.startsWith("beets-balancer-v2");
+  const secondIsV2 = secondExit?.protocol === "defive-v2";
+  const sequentialRoute = sequential
+    ? market.routes.find(
+        ({ poolIds }) =>
+          poolIds.length === 2 &&
+          poolIds[0] === exit.id &&
+          poolIds[1] === secondExit.id,
+      )
+    : null;
+  return Object.freeze({
+    expectedChainId: market.chainId,
+    expectedPrimaryExitRouterCodeHash: sequential
+      ? SWAPX_ALGEBRA_ROUTER_CODE_HASH
+      : balancer
+      ? BEETS_BALANCER_V2_VAULT_CODE_HASH
+      : solidly
+        ? exit.expectedPoolCodeHash
+        : exit.expectedRouterCodeHash,
+    expectedSecondaryExitRouterCodeHash: sequential
+      ? secondIsV2
+        ? DEFIVE_V2_ROUTER_CODE_HASH
+        : secondExit.expectedRouterCodeHash
+      : ZERO_HASH,
+    expectedLenderPoolCodeHash: lender.proxyCodeHash,
+    vaultAddress: market.vaultSpec.vaultAddress,
+    depositTokenIndex: market.vaultSpec.expectedDepositTokenIndex,
+    entrySwap: false,
+    sequentialExit: sequential,
+    lenderProtocol: 3,
+    expectedLenderFee: 0,
+    expectedLenderPluginAddress: ZERO_ADDRESS,
+    primaryExitProtocol: sequential ? 5 : balancer ? 4 : solidly ? 3 : 1,
+    secondaryExitProtocol: sequential ? secondIsV2 ? 6 : 1 : 0,
+    expectedPrimaryExitRouteKey: sequential
+      ? 0
+      : balancer
+      ? 0
+      : solidly
+      ? exit.expectedStable ? 1 : 0
+      : exit.expectedRouteKey,
+    expectedSecondaryExitRouteKey: sequential
+      ? secondIsV2
+        ? 0
+        : secondExit.expectedRouteKey
+      : 0,
+    primaryExitIntermediateToken: ZERO_ADDRESS,
+    primaryFirstPoolDeployer: ZERO_ADDRESS,
+    primarySecondPoolDeployer: ZERO_ADDRESS,
+    secondaryExitIntermediateToken: ZERO_ADDRESS,
+    secondaryFirstPoolDeployer: secondIsV2
+      ? secondExit.expectedFactoryAddress
+      : ZERO_ADDRESS,
+    secondarySecondPoolDeployer: ZERO_ADDRESS,
+    sequentialIntermediateToken: sequential
+      ? sequentialRoute.tokenPath[1]
+      : ZERO_ADDRESS,
+    sourcePoolAddress: market.vaultSpec.sourcePoolAddress,
+    lenderPoolAddress: lender.lenderAddress,
+    primaryExitPoolAddress: exit.poolAddress,
+    primaryExitRouterAddress: sequential
+      ? SWAPX_ALGEBRA_ROUTER
+      : balancer
+      ? exit.vaultAddress
+      : solidly
+        ? exit.poolAddress
+        : exit.routerAddress,
+    secondaryExitPoolAddress: sequential
+      ? secondExit.poolAddress
+      : ZERO_ADDRESS,
+    secondaryExitRouterAddress: sequential
+      ? secondIsV2
+        ? DEFIVE_V2_ROUTER
+        : secondExit.routerAddress
+      : ZERO_ADDRESS,
+  });
+}

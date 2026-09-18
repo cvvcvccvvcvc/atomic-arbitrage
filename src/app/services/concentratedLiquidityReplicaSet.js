@@ -93,6 +93,26 @@ function publicReadView(poolSpecs, snapshots, quote, identity) {
       if (!snapshot) throw new Error(`unknown pool ${poolId}`);
       return quote(snapshot, tokenIn, amountIn);
     },
+    createQuoteSession() {
+      const sessionSnapshots = new Map(snapshots);
+      return Object.freeze({
+        async quoteExactInput(poolId, tokenIn, amountIn) {
+          const snapshot = sessionSnapshots.get(poolId);
+          if (!snapshot) throw new Error(`unknown pool ${poolId}`);
+          const result = await quote(snapshot, tokenIn, amountIn);
+          sessionSnapshots.set(
+            poolId,
+            Object.freeze({
+              ...snapshot,
+              sqrtPriceX96: result.sqrtPriceX96After,
+              liquidity: result.liquidityAfter,
+              tick: result.tickAfter,
+            }),
+          );
+          return result;
+        },
+      });
+    },
   });
 }
 
@@ -273,6 +293,7 @@ export class ConcentratedLiquidityReplicaSet {
                 spec.expectedPoolImplementationAddress ?? null,
               expectedPoolImplementationCodeHash:
                 spec.expectedPoolImplementationCodeHash ?? null,
+              multicallAddress: spec.multicallAddress,
             }),
           ]),
         );

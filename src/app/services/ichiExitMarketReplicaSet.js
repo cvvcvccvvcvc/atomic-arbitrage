@@ -53,6 +53,18 @@ function publicReadView(generation, configuredRoutes, depositTokenIndex) {
     tokenOutAddress: depositToken,
   });
   const routesById = new Map(routes.map((route) => [route.id, route]));
+  const routeForInput = (route, tokenIn) => {
+    const normalized = String(tokenIn).toLowerCase();
+    if (normalized === route.tokenPath[0]) return route;
+    if (normalized === route.tokenPath.at(-1)) {
+      return Object.freeze({
+        id: route.id,
+        poolIds: Object.freeze([...route.poolIds].reverse()),
+        tokenPath: Object.freeze([...route.tokenPath].reverse()),
+      });
+    }
+    throw new Error(`route ${route.id} received a token outside its endpoints`);
+  };
   return Object.freeze({
     blockNumber: generation.blockNumber,
     blockHash: generation.blockHash,
@@ -70,6 +82,28 @@ function publicReadView(generation, configuredRoutes, depositTokenIndex) {
         tokenInAddress: tokenIn,
         amountIn,
         quotePoolExactInput: generation.exitPoolsView.quoteExactInput,
+      });
+    },
+    quotePoolExactInput(poolId, tokenIn, amountIn) {
+      return generation.exitPoolsView.quoteExactInput(poolId, tokenIn, amountIn);
+    },
+    createQuoteSession() {
+      if (typeof generation.exitPoolsView.createQuoteSession !== "function") {
+        throw new Error("exit pools do not support sequential quote sessions");
+      }
+      const poolSession = generation.exitPoolsView.createQuoteSession();
+      return Object.freeze({
+        quoteExactInput(routeId, tokenIn, amountIn) {
+          const configured = routesById.get(routeId);
+          if (!configured) throw new Error(`unknown exit route ${routeId}`);
+          const route = routeForInput(configured, tokenIn);
+          return quoteExactInputRoute({
+            route,
+            tokenInAddress: tokenIn,
+            amountIn,
+            quotePoolExactInput: poolSession.quoteExactInput,
+          });
+        },
       });
     },
   });

@@ -1,3 +1,6 @@
+import { BASE_WETH_USDC_GAS_POOL } from "./baseWethUsdc.js";
+
+const WETH = "0x4200000000000000000000000000000000000006";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const VVV = "0xacfE6019Ed1A7Dc6f7B508C02d1b04ec88cC21bf";
 
@@ -32,6 +35,15 @@ export const BASE_VVV_USDC_MARKET = Object.freeze({
       boundToLoadedLiquidity: true,
     }),
   ]),
+  auxiliaryPools: Object.freeze([BASE_WETH_USDC_GAS_POOL]),
+  gasPriceRoute: Object.freeze({
+    id: "base-gas-weth-usdc-vvv",
+    poolIds: Object.freeze([
+      BASE_WETH_USDC_GAS_POOL.id,
+      "uniswap-30bp",
+    ]),
+    tokenPath: Object.freeze([WETH, USDC, VVV]),
+  }),
   funding: Object.freeze({ protocol: "morpho", expectedPremiumBps: 0 }),
   sizing: Object.freeze({
     minimumDeposit: 10_000_000_000_000_000n,

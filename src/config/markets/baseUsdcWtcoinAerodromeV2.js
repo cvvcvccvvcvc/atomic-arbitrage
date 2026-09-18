@@ -1,7 +1,10 @@
+import { BASE_USDC_GAS_PRICING } from "./baseWethUsdc.js";
+
 const WTCOIN = "0x5cDa0E1CA4ce2af96315f7F8963C85399c172204";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 export const BASE_USDC_WTCOIN_AERODROME_V2_MARKET = Object.freeze({
+  ...BASE_USDC_GAS_PRICING,
   id: "base-usdc-wtcoin-aerodrome-v2",
   name: "Base USDC/wtCOIN AerodromeV2 ICHI to Hydrex exit",
   chainId: 8453,

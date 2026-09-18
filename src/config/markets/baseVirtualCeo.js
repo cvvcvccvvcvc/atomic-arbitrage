@@ -1,7 +1,21 @@
+import { BASE_WETH_VIRTUAL_EXIT_POOLS } from "./baseWethVirtual.js";
+
 const VIRTUAL = "0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b";
 const CEO = "0xA66f68ef2D8091e13585a502464bd11A159cF710";
+const WETH = "0x4200000000000000000000000000000000000006";
+
+const VIRTUAL_GAS_POOL = Object.freeze({
+  ...BASE_WETH_VIRTUAL_EXIT_POOLS[0],
+  id: "base-gas-weth-virtual-aerodrome-5bp",
+});
 
 export const BASE_VIRTUAL_CEO_MARKET = Object.freeze({
+  auxiliaryPools: Object.freeze([VIRTUAL_GAS_POOL]),
+  gasPriceRoute: Object.freeze({
+    id: VIRTUAL_GAS_POOL.id,
+    poolIds: Object.freeze([VIRTUAL_GAS_POOL.id]),
+    tokenPath: Object.freeze([WETH, VIRTUAL]),
+  }),
   id: "base-virtual-ceo",
   name: "Base VIRTUAL/CEO legacy ICHI to taxed Uniswap V2 exit",
   chainId: 8453,

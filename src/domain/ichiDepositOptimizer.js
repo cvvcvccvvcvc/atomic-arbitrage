@@ -20,7 +20,8 @@ function ceilDivide(value, divisor) {
  * Selects a single-sided deposit on a fixed grid from one coherent Vault/DEX state.
  * The ICHI immediate-exit plus exact-input DEX profit has one peak while
  * positions, ticks and fees remain fixed, so adjacent grid values support a
- * logarithmic search. A final full transaction simulation is still mandatory.
+ * logarithmic search. The execution policy applies either one fresh preflight
+ * or the reviewed direct-path bounds after this candidate selection.
  */
 export async function optimizeIchiDeposit({
   vaultSnapshot,

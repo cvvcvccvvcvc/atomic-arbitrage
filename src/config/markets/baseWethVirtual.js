@@ -14,7 +14,7 @@ const SOURCE = Object.freeze({
   expectedAuxTwapPeriod: 60,
 });
 
-const EXIT_POOLS = Object.freeze([
+export const BASE_WETH_VIRTUAL_EXIT_POOLS = Object.freeze([
   Object.freeze({
     id: "aerodrome-new-5bp",
     poolAddress: "0x9520E1a3BFd86DA6c1E9e5Ee4B9c2F11c413358F",
@@ -54,7 +54,7 @@ const BASE = Object.freeze({
     rpc: Object.freeze(["BASE_CANONICAL_RPC_URL", "BASE_RPC_URL"]),
     wss: Object.freeze(["BASE_CANONICAL_WSS_URL", "BASE_SIGNAL_WSS_URL"]),
   }),
-  exitPools: EXIT_POOLS,
+  exitPools: BASE_WETH_VIRTUAL_EXIT_POOLS,
   funding: Object.freeze({ protocol: "morpho", expectedPremiumBps: 0 }),
 });
 

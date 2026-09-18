@@ -64,6 +64,29 @@ import { BASE_WETH_DEGEN_MARKET } from "./baseWethDegen.js";
 import { BASE_USDC_WTCOIN_AERODROME_V2_MARKET } from "./baseUsdcWtcoinAerodromeV2.js";
 import { SONIC_REVIEW_MARKETS } from "./sonicReviewMarkets.js";
 import { FLARE_REVIEW_MARKETS } from "./flareReviewMarkets.js";
+import { HYPEREVM_REVIEW_MARKETS } from "./hyperevmReviewMarkets.js";
+import { CITREA_REVIEW_MARKETS } from "./citreaReviewMarkets.js";
+import {
+  ETHEREUM_CHAIN_ID,
+  ETHEREUM_REVIEW_MARKETS,
+  ETHEREUM_REVIEW_MARKETS_BY_ID,
+  ETHEREUM_TOKENS,
+} from "./ethereumReviewMarkets.js";
+import { INK_REVIEW_MARKETS } from "./inkReviewMarkets.js";
+export {
+  ETHEREUM_CHAIN_ID,
+  ETHEREUM_REVIEW_MARKETS,
+  ETHEREUM_REVIEW_MARKETS_BY_ID,
+  ETHEREUM_TOKENS,
+};
+export {
+  INK_CHAIN_ID,
+  INK_REVIEW_MARKETS,
+  INK_REVIEW_MARKETS_BY_ID,
+  INK_TOKENS,
+} from "./inkReviewMarkets.js";
+import { BASE_ENTRY_SWAP_REVIEW_MARKETS } from "./baseEntrySwapReviewMarkets.js";
+import { BASE_TAIL_REVIEW_MARKETS } from "./baseTailReviewMarkets.js";
 export {
   FLARE_CHAIN_ID,
   FLARE_REVIEW_MARKETS,
@@ -77,6 +100,18 @@ export {
   SONIC_REVIEW_MARKETS_BY_ID,
   SONIC_TOKENS,
 } from "./sonicReviewMarkets.js";
+export {
+  HYPEREVM_CHAIN_ID,
+  HYPEREVM_REVIEW_MARKETS,
+  HYPEREVM_REVIEW_MARKETS_BY_ID,
+  HYPEREVM_TOKENS,
+} from "./hyperevmReviewMarkets.js";
+export {
+  CITREA_CHAIN_ID,
+  CITREA_REVIEW_MARKETS,
+  CITREA_REVIEW_MARKETS_BY_ID,
+  CITREA_TOKENS,
+} from "./citreaReviewMarkets.js";
 
 export const CANONICAL_SHADOW_MARKETS = Object.freeze(
   Object.fromEntries(
@@ -124,9 +159,15 @@ export const CANONICAL_SHADOW_MARKETS = Object.freeze(
       BASE_WETH_USDC_QUICKSWAP_MARKET,
       BASE_WETH_DEGEN_MARKET,
       BASE_USDC_WTCOIN_AERODROME_V2_MARKET,
+      ...BASE_ENTRY_SWAP_REVIEW_MARKETS,
+      ...BASE_TAIL_REVIEW_MARKETS,
       ...BSC_REVIEW_MARKETS,
       ...SONIC_REVIEW_MARKETS,
       ...FLARE_REVIEW_MARKETS,
+      ...HYPEREVM_REVIEW_MARKETS,
+      ...CITREA_REVIEW_MARKETS,
+      ...ETHEREUM_REVIEW_MARKETS,
+      ...INK_REVIEW_MARKETS,
     ].map((market) => [market.id, market]),
   ),
 );

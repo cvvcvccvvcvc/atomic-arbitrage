@@ -21,6 +21,7 @@ function combinedView(entries) {
   const blockHash = String(first.blockHash);
   const pools = [];
   const owners = new Map();
+  const viewsByModel = new Map();
   for (const { model, view } of entries) {
     if (
       Number(view.blockNumber) !== blockNumber ||
@@ -28,9 +29,10 @@ function combinedView(entries) {
     ) {
       throw new Error("mixed exit-pool replicas have mismatched block identities");
     }
+    viewsByModel.set(model, view);
     for (const pool of view.pools) {
       if (owners.has(pool.id)) throw new Error(`duplicate pool id ${pool.id}`);
-      owners.set(pool.id, view);
+      owners.set(pool.id, model);
       pools.push(Object.freeze({ ...pool, model: pool.model ?? model }));
     }
   }
@@ -39,9 +41,28 @@ function combinedView(entries) {
     blockHash,
     pools: Object.freeze(pools),
     quoteExactInput(poolId, tokenIn, amountIn) {
-      const owner = owners.get(poolId);
-      if (!owner) throw new Error(`unknown pool ${poolId}`);
-      return owner.quoteExactInput(poolId, tokenIn, amountIn);
+      const model = owners.get(poolId);
+      if (!model) throw new Error(`unknown pool ${poolId}`);
+      return viewsByModel.get(model).quoteExactInput(poolId, tokenIn, amountIn);
+    },
+    createQuoteSession() {
+      const sessions = new Map();
+      return Object.freeze({
+        quoteExactInput(poolId, tokenIn, amountIn) {
+          const model = owners.get(poolId);
+          if (!model) throw new Error(`unknown pool ${poolId}`);
+          if (!sessions.has(model)) {
+            const view = viewsByModel.get(model);
+            if (typeof view.createQuoteSession !== "function") {
+              throw new Error(`${model} does not support sequential quote sessions`);
+            }
+            sessions.set(model, view.createQuoteSession());
+          }
+          return sessions
+            .get(model)
+            .quoteExactInput(poolId, tokenIn, amountIn);
+        },
+      });
     },
   });
 }

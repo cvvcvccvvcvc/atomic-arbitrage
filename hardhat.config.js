@@ -6,6 +6,13 @@ import { configVariable, defineConfig } from "hardhat/config";
 
 export default defineConfig({
   chainDescriptors: {
+    146: {
+      name: "Sonic",
+      chainType: "l1",
+      hardforkHistory: {
+        cancun: { blockNumber: 0 },
+      },
+    },
     8453: {
       name: "Base",
       chainType: "op",
@@ -48,6 +55,26 @@ export default defineConfig({
         blockNumber: 69_914_622,
       },
     },
+    bscFork: {
+      type: "edr-simulated",
+      chainType: "l1",
+      chainId: 56,
+      throwOnTransactionFailures: false,
+      forking: {
+        url: configVariable("BSC_CHAINSTACK_RPC"),
+        blockNumber: 122_319_600,
+      },
+    },
+    sonicFork: {
+      type: "edr-simulated",
+      chainType: "l1",
+      chainId: 146,
+      throwOnTransactionFailures: false,
+      forking: {
+        url: configVariable("SONIC_CHAINSTACK_RPC"),
+        blockNumber: Number(process.env.SONIC_FORK_BLOCK ?? 79_326_000),
+      },
+    },
     baseFork: {
       type: "edr-simulated",
       chainType: "op",
@@ -76,6 +103,16 @@ export default defineConfig({
       forking: {
         url: configVariable("BASE_RPC_URL"),
         blockNumber: 51_129_509,
+      },
+    },
+    inkFork: {
+      type: "edr-simulated",
+      chainType: "op",
+      chainId: 57_073,
+      throwOnTransactionFailures: false,
+      forking: {
+        url: configVariable("INK_RPC_URL"),
+        blockNumber: Number(process.env.INK_EXECUTOR_TEST_BLOCK ?? 56_160_500),
       },
     },
   },

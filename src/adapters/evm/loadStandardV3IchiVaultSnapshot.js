@@ -23,6 +23,7 @@ const VAULT_INTERFACE = new Interface([
   "function limitUpper() view returns(int24)",
   "function twapPeriod() view returns(uint32)",
   "function auxTwapPeriod() view returns(uint32)",
+  "function hysteresis() view returns(uint256)",
   "function getTotalAmounts() view returns(uint256 total0, uint256 total1)",
   "function getBasePosition() view returns(uint128 liquidity, uint256 amount0, uint256 amount1)",
   "function getLimitPosition() view returns(uint128 liquidity, uint256 amount0, uint256 amount1)",
@@ -62,7 +63,9 @@ function sourceConfiguration(sourceModel) {
   }
   const poolStyle = sourceModel.poolStyle;
   const interface_ =
-    poolStyle === "pancake-v3" || poolStyle === "equalizer-v3"
+    poolStyle === "pancake-v3" ||
+    poolStyle === "equalizer-v3" ||
+    poolStyle === "uniswap-v3"
       ? STANDARD_POOL_INTERFACE
       : poolStyle === "aerodrome-slipstream"
         ? VELODROME_POOL_INTERFACE
@@ -244,7 +247,7 @@ export async function loadStandardV3IchiVaultSnapshot({
   const add = (name, target, interface_, functionName, args = []) => {
     named.push({ name, request: request(target, interface_, functionName, args) });
   };
-  for (const name of ["token0", "token1", "pool", "allowToken0", "allowToken1", "totalSupply", "deposit0Max", "deposit1Max", "baseLower", "baseUpper", "limitLower", "limitUpper", "twapPeriod", "getTotalAmounts", "getBasePosition", "getLimitPosition"]) {
+  for (const name of ["token0", "token1", "pool", "allowToken0", "allowToken1", "totalSupply", "deposit0Max", "deposit1Max", "baseLower", "baseUpper", "limitLower", "limitUpper", "twapPeriod", "hysteresis", "getTotalAmounts", "getBasePosition", "getLimitPosition"]) {
     add(`vault.${name}`, vault, VAULT_INTERFACE, name);
   }
   if (source.hasAuxTwapPeriod) {
@@ -382,6 +385,8 @@ export async function loadStandardV3IchiVaultSnapshot({
     auxTwapTick,
     twapPeriod,
     auxTwapPeriod,
+    hysteresis: BigInt(value("vault.hysteresis")[0]),
+    sourcePriceTimestamp: oracleTimepoints?.at(-1)?.timestamp ?? null,
     sourceCommunityFee: 0,
     basePosition,
     limitPosition,

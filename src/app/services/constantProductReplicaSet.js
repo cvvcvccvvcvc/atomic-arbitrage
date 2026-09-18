@@ -83,6 +83,25 @@ function publicReadView(poolSpecs, snapshots, quote, identity) {
       if (!snapshot) throw new Error(`unknown pool ${poolId}`);
       return quote(snapshot, tokenIn, amountIn);
     },
+    createQuoteSession() {
+      const sessionSnapshots = new Map(snapshots);
+      return Object.freeze({
+        quoteExactInput(poolId, tokenIn, amountIn) {
+          const snapshot = sessionSnapshots.get(poolId);
+          if (!snapshot) throw new Error(`unknown pool ${poolId}`);
+          const result = quote(snapshot, tokenIn, amountIn);
+          sessionSnapshots.set(
+            poolId,
+            Object.freeze({
+              ...snapshot,
+              reserve0: result.reserve0After,
+              reserve1: result.reserve1After,
+            }),
+          );
+          return result;
+        },
+      });
+    },
   });
 }
 

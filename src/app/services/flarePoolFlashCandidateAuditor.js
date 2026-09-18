@@ -2,10 +2,11 @@ import { getAddress } from "ethers";
 
 import {
   estimateTransientPoolFlashExecution,
+  poolFlashExecutionCall,
   prepareTransientPoolFlashExecutor,
   simulateTransientPoolFlashExecution,
 } from "../../adapters/evm/simulateTransientPoolFlashExecutor.js";
-import { evaluatePoolFlashCandidate } from "./evaluatePoolFlashCandidate.js";
+import { evaluateGasInclusiveExactCandidate } from "./evaluateGasInclusiveExactCandidate.js";
 import {
   FLARE_CHAIN_ID,
   FLARE_TOKENS,
@@ -126,6 +127,9 @@ export class FlarePoolFlashCandidateAuditor {
   #gasLimitMultiplierBps;
   #refreshBlocks;
   #ftsoPriceReader;
+  #prepare;
+  #estimate;
+  #simulate;
   #preparations = new Map();
   #audits = new Map();
 
@@ -134,6 +138,9 @@ export class FlarePoolFlashCandidateAuditor {
     executorArtifact,
     gasLimitMultiplierBps = 12_000n,
     refreshBlocks = 60,
+    prepare = prepareTransientPoolFlashExecutor,
+    estimate = estimateTransientPoolFlashExecution,
+    simulate = simulateTransientPoolFlashExecution,
   }) {
     if (!rpcClient || typeof rpcClient.request !== "function") {
       throw new TypeError("rpcClient must implement request");
@@ -152,15 +159,28 @@ export class FlarePoolFlashCandidateAuditor {
     this.#gasLimitMultiplierBps = gasLimitMultiplierBps;
     this.#refreshBlocks = refreshBlocks;
     this.#ftsoPriceReader = new FlareFtsoV2PriceReader({ rpcClient });
+    this.#prepare = prepare;
+    this.#estimate = estimate;
+    this.#simulate = simulate;
   }
 
-  async audit({ spec, block, marketView, selected }) {
+  async audit({
+    spec,
+    block,
+    marketView,
+    selected,
+    forceFresh = false,
+    reviewedGasLimit = null,
+  }) {
     if (spec?.chainId !== FLARE_CHAIN_ID) {
       throw new Error("Flare exact auditor only accepts Flare markets");
     }
     requireSelection(spec, selected);
     if (!Number.isSafeInteger(block?.number) || typeof block?.hash !== "string") {
       throw new TypeError("canonical block identity is required");
+    }
+    if (typeof forceFresh !== "boolean") {
+      throw new TypeError("forceFresh must be a boolean");
     }
     const primarySharePpm = flarePrimarySharePpm(spec, selected);
     const candidateKey = json({
@@ -170,9 +190,11 @@ export class FlarePoolFlashCandidateAuditor {
       primarySharePpm,
       localProfit: selected.plan.localNetProfitBaseUnits,
       fingerprint: selected.plan.marketFingerprint,
+      reviewedGasLimit,
     });
     const previous = this.#audits.get(spec.id);
     if (
+      !forceFresh &&
       previous?.candidateKey === candidateKey &&
       block.number - previous.blockNumber < this.#refreshBlocks
     ) {
@@ -183,7 +205,7 @@ export class FlarePoolFlashCandidateAuditor {
     const [header, gasPriceHex, prepared] = await Promise.all([
       this.#rpcClient.request("eth_getBlockByNumber", [blockParameter, false]),
       this.#rpcClient.request("eth_gasPrice", []),
-      this.#preparation(spec, blockParameter),
+      this.#preparation(spec, blockParameter, forceFresh),
     ]);
     if (String(header?.hash).toLowerCase() !== block.hash.toLowerCase()) {
       throw new Error(`exact RPC disagrees with canonical block ${block.number}`);
@@ -197,14 +219,15 @@ export class FlarePoolFlashCandidateAuditor {
       deadline: BigInt(block.timestamp) + 300n,
       blockParameter,
     };
-    const result = await evaluatePoolFlashCandidate({
+    const result = await evaluateGasInclusiveExactCandidate({
       localProfit: selected.plan.localNetProfitBaseUnits,
       gasPriceWei,
       gasLimitMultiplierBps: this.#gasLimitMultiplierBps,
+      reviewedGasLimit,
       estimateExecution: ({ minimumProfit }) =>
-        estimateTransientPoolFlashExecution({ ...common, minimumProfit }),
+        this.#estimate({ ...common, minimumProfit }),
       simulateExecution: ({ minimumProfit, gasLimit }) =>
-        simulateTransientPoolFlashExecution({
+        this.#simulate({
           ...common,
           minimumProfit,
           gasLimit,
@@ -242,32 +265,105 @@ export class FlarePoolFlashCandidateAuditor {
     const audit = Object.freeze({
       ...result,
       reused: false,
+      submissionFresh: forceFresh,
       gasPriceWei,
       exactBlockNumber: block.number,
       exactBlockHash: block.hash,
+      configuredRouteId: selected.route.id,
+      configuredFundingId: selected.funding.id,
+      executorMode: prepared.mode ?? null,
+      executorAddress: prepared.executorAddress ?? null,
+      executorOperator: prepared.operator ?? null,
       runtimeHash: prepared.runtimeHash,
+      preparationLatencyMs: prepared.preparationLatencyMs ?? null,
     });
-    this.#audits.set(
-      spec.id,
-      Object.freeze({ candidateKey, blockNumber: block.number, result: audit }),
-    );
+    if (!forceFresh) {
+      this.#audits.set(
+        spec.id,
+        Object.freeze({ candidateKey, blockNumber: block.number, result: audit }),
+      );
+    }
     return audit;
   }
 
-  async #preparation(spec, blockParameter) {
+  /** Builds reviewed deployed-executor calldata without executing it in RPC. */
+  async prepareExecution({ spec, block, selected, minimumProfit, gasLimit }) {
+    if (spec?.chainId !== FLARE_CHAIN_ID) {
+      throw new Error("Flare exact auditor only accepts Flare markets");
+    }
+    requireSelection(spec, selected);
+    if (
+      !Number.isSafeInteger(block?.number) ||
+      typeof block?.hash !== "string" ||
+      !Number.isSafeInteger(block?.timestamp)
+    ) {
+      throw new TypeError("canonical block identity is required");
+    }
+    if (typeof minimumProfit !== "bigint" || minimumProfit <= 0n) {
+      throw new TypeError("minimumProfit must be a positive bigint");
+    }
+    if (typeof gasLimit !== "bigint" || gasLimit <= 0n) {
+      throw new TypeError("gasLimit must be a positive bigint");
+    }
+    const primarySharePpm = flarePrimarySharePpm(spec, selected);
+    const prepared = await this.#preparation(
+      spec,
+      quantity(block.number),
+      true,
+    );
+    if (prepared.mode !== "deployed") {
+      throw new Error("direct execution requires a deployed executor");
+    }
+    return Object.freeze({
+      ready: true,
+      preflighted: false,
+      executorMode: prepared.mode,
+      executorAddress: prepared.executorAddress,
+      executorOperator: prepared.operator,
+      runtimeHash: prepared.runtimeHash,
+      blockNumber: block.number,
+      blockHash: block.hash,
+      gasLimit,
+      transactionMinimumProfit: minimumProfit,
+      configuredRouteId: selected.route.id,
+      configuredFundingId: selected.funding.id,
+      primarySharePpm,
+      executionCall: poolFlashExecutionCall({
+        prepared,
+        amount: selected.plan.candidate.amount,
+        primarySharePpm,
+        minimumProfit,
+        deadline: BigInt(block.timestamp) + 300n,
+        gasLimit,
+      }),
+    });
+  }
+
+  async #preparation(spec, blockParameter, forceFresh) {
     const existing = this.#preparations.get(spec.id);
-    if (existing) return existing;
-    const task = prepareTransientPoolFlashExecutor({
+    if (existing) {
+      if (!forceFresh) return existing;
+      const prepared = await existing;
+      if (prepared?.mode === "deployed") return prepared;
+    }
+    const task = this.#prepare({
       rpcClient: this.#rpcClient,
       executorArtifact: this.#executorArtifact,
       configuration: flareExecutorConfiguration(spec),
+      spec,
       blockParameter,
     });
-    this.#preparations.set(spec.id, task);
+    if (!forceFresh) this.#preparations.set(spec.id, task);
     try {
-      return await task;
+      const prepared = await task;
+      if (forceFresh && prepared?.mode === "deployed") {
+        this.#preparations.set(spec.id, Promise.resolve(prepared));
+      }
+      return prepared;
     } catch (error) {
-      this.#preparations.delete(spec.id);
+      if (this.#preparations.get(spec.id) === task) {
+        this.#preparations.delete(spec.id);
+      }
       throw error;
     }
   }

@@ -129,6 +129,25 @@ const ROWS_BY_NETWORK = Object.freeze({
     Object.freeze(["flare-sflr-flreth-0e9649","sFLR→flrETH","0xa9FB549717cA9ac39E42876aA473b7c3230e9649",0,5420.0,5.0]),
     Object.freeze(["flare-usdc-e-weth-9f0560","USDC.e→WETH","0xCC245522c4d21aA7865cD8F220FBde288b9F0560",1,1160.0,5.0]),
   ]),
+  flow: Object.freeze([
+    Object.freeze(["flow-stgusdc-usdf-dbcf97","stgUSDC→USDF","0xCE56EE8277C7297c8c86Aa6093513f6Fe5dbcF97",1,123411.0,1.0]),
+    Object.freeze(["flow-fusdev-pyusd0-ca5d7a","FUSDEV→PYUSD0","0x7F21604B5da29D4D91a21f74Fa3e7e8E83CA5d7a",1,121904.0,1.0]),
+    Object.freeze(["flow-weth-pyusd0-c36b1b","WETH→PYUSD0","0xc53EE9C71109151dF4E93fc8E6dbcaF315C36b1B",0,109955.0,30.0]),
+    Object.freeze(["flow-pyusd0-wflow-81b272","PYUSD0→WFLOW","0xB762FbA842E2fDcc0Ec32848b8CDCFd39781b272",0,101153.0,30.0]),
+    Object.freeze(["flow-stgusdc-pyusd0-100d6a","stgUSDC→PYUSD0","0xad550b9E205474Ae52E58e316977A3DEc9100d6a",1,100249.0,1.0]),
+    Object.freeze(["flow-pyusd0-stgusdc-2d55e3","PYUSD0→stgUSDC","0xd8c8b12e7edd991d4dE6a9be3C700C820b2D55E3",0,99302.0,1.0]),
+    Object.freeze(["flow-pyusd0-weth-a51d72","PYUSD0→WETH","0xA3AEB9c1Bfe7bff06f3EB717590f456ABFa51d72",1,97515.0,30.0]),
+    Object.freeze(["flow-wflow-pyusd0-e276d0","WFLOW→PYUSD0","0x86799924737468F022471c5415cea3D589e276D0",1,96783.0,30.0]),
+    Object.freeze(["flow-usdf-wflow-d1c157","USDF→WFLOW","0x6598fb69e1B15CB0E957Cd8373FD954973D1C157",0,67042.0,30.0]),
+    Object.freeze(["flow-wflow-weth-67d9cd","WFLOW→WETH","0xb85CE133d2A0d4E87a89c83E990C6b4D8367d9cD",1,60910.0,30.0]),
+    Object.freeze(["flow-weth-wflow-7dc1c7","WETH→WFLOW","0x1543119AC141edc3C828f2fB0fA652f3127DC1c7",0,47708.0,30.0]),
+    Object.freeze(["flow-pyusd0-fusdev-aeaa93","PYUSD0→FUSDEV","0x2F5391b2bB028c9c4ba8f9a0917a05c9DCAeAa93",0,28104.0,1.0]),
+    Object.freeze(["flow-pyusd0-wflow-d69eb0","PYUSD0→WFLOW","0x6BDBdA07385eFeC690dFFC6abFa4e82eaCD69EB0",0,26190.0,30.0]),
+    Object.freeze(["flow-usdf-stgusdc-065d25","USDF→stgUSDC","0x55979036944d469F679498860dc54968c7065d25",0,23337.0,1.0]),
+    Object.freeze(["flow-wflow-usdf-cd8534","WFLOW→USDF","0x25e4E897f2daC181f6979e18aa8b65dbD8cD8534",1,21787.0,30.0]),
+    Object.freeze(["flow-froth-pyusd0-d9172c","FROTH→PYUSD0","0x2E00f868903eF28CA7a8954BBd15002045d9172c",1,3133.0,100.0]),
+    Object.freeze(["flow-stgusdc-wflow-792fb1","stgUSDC→WFLOW","0xeb554280f5b6F7D98DB366a02E160D3439792fb1",1,1261.0,30.0]),
+  ]),
 });
 
 export const COLD_VAULT_LIMIT_WATCHLISTS = Object.freeze(

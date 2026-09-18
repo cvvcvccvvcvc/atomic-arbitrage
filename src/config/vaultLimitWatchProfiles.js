@@ -91,6 +91,14 @@ const PROFILES = Object.freeze({
     }),
     candidates: COLD_VAULT_LIMIT_WATCHLISTS.flare,
   }),
+  flow: Object.freeze({
+    id: "flow",
+    chainId: 747,
+    providerEnvironment: Object.freeze({
+      rpc: Object.freeze(["FLOW_CHAINSTACK_RPC", "FLOW_RPC"]),
+    }),
+    candidates: COLD_VAULT_LIMIT_WATCHLISTS.flow,
+  }),
 });
 
 export function vaultLimitWatchProfile(id) {

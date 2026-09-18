@@ -48,7 +48,14 @@ const AAVE_FUNDING = Object.freeze({
   protocol: "aave-v3",
   poolAddress: "0x6807dc923806fE8Fd134338EABCA509979a7e0cB",
   expectedPremiumBps: 5,
+  expectedPoolCodeHash:
+    "0xa2aac688c1cbeae86c0b468a926632c775c7a40f1b5dec59948f9f1562c53e9e",
 });
+const PANCAKE_V3_ROUTER = "0x1b81D678ffb9C0263b24A97847620C99d213eB14";
+const PANCAKE_V3_ROUTER_CODE_HASH =
+  "0x61002a11263b2c38ff8d5ded90a655987ed98f171a31840ee0014dd7052bccda";
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+const ZERO_HASH = `0x${"00".repeat(32)}`;
 
 const REVIEW_PRICE_E8 = Object.freeze({
   [BSC_TOKENS.BTCB.address.toLowerCase()]: 7_562_295_771_080n,
@@ -68,6 +75,7 @@ function concentratedPool({
   poolAddress,
   protocol = "pancake-v3",
   expectedPoolCodeHash,
+  expectedFeePips,
 }) {
   return Object.freeze({
     id,
@@ -75,6 +83,13 @@ function concentratedPool({
     protocol,
     poolAddress,
     expectedPoolCodeHash,
+    expectedFeePips,
+    ...(protocol === "pancake-v3"
+      ? {
+          routerAddress: PANCAKE_V3_ROUTER,
+          expectedRouterCodeHash: PANCAKE_V3_ROUTER_CODE_HASH,
+        }
+      : {}),
     wordRadius: 2,
     boundToLoadedLiquidity: true,
   });
@@ -86,36 +101,42 @@ const EXIT_POOLS = Object.freeze({
     poolAddress: "0x62Edaf2a56c9FB55be5F9B1399Ac067f6a37013b",
     expectedPoolCodeHash:
       "0x4bebe3a1cb782e1ce6bd4c787dfb5f805df8e82375490a2abf989f9a1f56c095",
+    expectedFeePips: 100,
   }),
   "btcb-wbnb-5bp": concentratedPool({
     id: "btcb-wbnb-5bp",
     poolAddress: "0x6bbc40579ad1BBD243895cA0ACB086BB6300d636",
     expectedPoolCodeHash:
       "0xc38d6ce99870d4b3ed202442ed089fed813cf27b110447533a8787e761862b5e",
+    expectedFeePips: 500,
   }),
   "usdt-wbnb-1bp": concentratedPool({
     id: "usdt-wbnb-1bp",
     poolAddress: "0x172fcD41E0913e95784454622d1c3724f546f849",
     expectedPoolCodeHash:
       "0x6796316e56ef0dd38755758b3239f271b2398ef028c8200bcf7fc8cc00ae1cfd",
+    expectedFeePips: 100,
   }),
   "usdt-wbnb-5bp": concentratedPool({
     id: "usdt-wbnb-5bp",
     poolAddress: "0x36696169C63e42cd08ce11f5deeBbCeBae652050",
     expectedPoolCodeHash:
       "0xd7248234db5666b9ac33c1a14bfc68453197ce8708dae5c1306467a43f5da4d8",
+    expectedFeePips: 500,
   }),
   "eth-usdt-1bp": concentratedPool({
     id: "eth-usdt-1bp",
     poolAddress: "0x9F599F3D64a9D99eA21e68127Bb6CE99f893DA61",
     expectedPoolCodeHash:
       "0x4a0c0c33149150e6deaf20b93764058b1153f694fd21d51fdb8b1b48480d3e89",
+    expectedFeePips: 100,
   }),
   "eth-usdt-5bp": concentratedPool({
     id: "eth-usdt-5bp",
     poolAddress: "0xBe141893E4c6AD9272e8C04BAB7E6a10604501a5",
     expectedPoolCodeHash:
       "0x0d9b610fc1176bac2727a923ab644030a7881c53fd077e8d411d6d49d01d5f9b",
+    expectedFeePips: 500,
   }),
   "the-usdt-v2-20bp": Object.freeze({
     id: "the-usdt-v2-20bp",
@@ -135,18 +156,21 @@ const EXIT_POOLS = Object.freeze({
     protocol: "uniswap-v3",
     expectedPoolCodeHash:
       "0x51d2d09163294a2ff1d005e094d6d24b9010e936580abc2fff34fc335e559a1b",
+    expectedFeePips: 3_000,
   }),
   "eth-wbnb-1bp": concentratedPool({
     id: "eth-wbnb-1bp",
     poolAddress: "0x62Fcb3C1794FB95BD8B1A97f6Ad5D8a7e4943a1e",
     expectedPoolCodeHash:
       "0x263df95ba0bfb97ff89e20c4bffd93340d00af4593a26aa58363e1e353490dc8",
+    expectedFeePips: 100,
   }),
   "eth-wbnb-5bp": concentratedPool({
     id: "eth-wbnb-5bp",
     poolAddress: "0xD0e226f674bBf064f54aB47F42473fF80DB98CBA",
     expectedPoolCodeHash:
       "0xfd8b11aa94f00fd9d15f8d0bc9dca4ad8f002b21fd61f6baf5e0fa725d381a0e",
+    expectedFeePips: 500,
   }),
 });
 
@@ -163,6 +187,22 @@ function directRoutes(poolIds, pairedTokenAddress, depositTokenAddress) {
   );
 }
 
+function gasPriceRoute(depositToken) {
+  if (depositToken.address === BSC_TOKENS.WBNB.address) return null;
+  if (depositToken.address === BSC_TOKENS.USDT.address) {
+    return Object.freeze({
+      id: "bsc-wbnb-usdt-gas",
+      poolIds: Object.freeze([EXIT_POOLS["usdt-wbnb-1bp"].id]),
+      tokenPath: Object.freeze([
+        BSC_TOKENS.WBNB.address,
+        BSC_TOKENS.USDT.address,
+      ]),
+      boundToLoadedLiquidity: true,
+    });
+  }
+  return null;
+}
+
 function freezeMarket(spec) {
   const depositIndex = spec.vaultSpec.expectedDepositTokenIndex;
   const tokens = [spec.token0, spec.token1];
@@ -173,6 +213,12 @@ function freezeMarket(spec) {
     throw new Error(`missing BSC review price for ${depositToken.address}`);
   }
   const maximumCents = Math.ceil(spec.structuralTvlUsd * 1_000);
+  const nativeGasRoute = gasPriceRoute(depositToken);
+  const auxiliaryPools = nativeGasRoute
+    ? nativeGasRoute.poolIds
+        .filter((poolId) => !spec.poolIds.includes(poolId))
+        .map((poolId) => EXIT_POOLS[poolId])
+    : [];
   return Object.freeze({
     id: spec.id,
     name: spec.name,
@@ -189,11 +235,13 @@ function freezeMarket(spec) {
       expectedToken1Decimals: spec.token1.decimals,
     }),
     exitPools: Object.freeze(spec.poolIds.map((id) => EXIT_POOLS[id])),
+    auxiliaryPools: Object.freeze(auxiliaryPools),
     routes: directRoutes(
       spec.poolIds,
       pairedToken.address,
       depositToken.address,
     ),
+    ...(nativeGasRoute ? { gasPriceRoute: nativeGasRoute } : {}),
     funding: AAVE_FUNDING,
     sizing: Object.freeze({
       minimumDeposit: unitsForUsdCents(100, depositToken.decimals, priceE8),
@@ -353,3 +401,85 @@ export const BSC_REVIEW_MARKETS_BY_ID = Object.freeze(
   Object.fromEntries(BSC_REVIEW_MARKETS.map((market) => [market.id, market])),
 );
 
+export function supportsBscPoolFlashExecutor(market) {
+  const exits = bscPoolFlashExitBindings(market);
+  return (
+    BSC_REVIEW_MARKETS.includes(market) &&
+    market.funding === AAVE_FUNDING &&
+    exits.length > 0 &&
+    exits.length <= 2 &&
+    exits.every(
+      (pool) =>
+        (pool.protocol === "pancake-v3" &&
+          typeof pool.routerAddress === "string" &&
+          Number.isInteger(pool.expectedFeePips)) ||
+        (pool.protocol === "thena-v2" &&
+          pool.poolStyle === "solidly" &&
+          pool.expectedStable === false),
+    )
+  );
+}
+
+export function bscPoolFlashExitBindings(market) {
+  if (!BSC_REVIEW_MARKETS.includes(market)) return Object.freeze([]);
+  return Object.freeze(
+    market.exitPools.filter(
+      ({ protocol }) => protocol === "pancake-v3" || protocol === "thena-v2",
+    ),
+  );
+}
+
+/** Builds the immutable Aave/Pancake tuple for one reviewed BSC market. */
+export function bscPoolFlashExecutorConfiguration(market) {
+  if (!supportsBscPoolFlashExecutor(market)) {
+    throw new TypeError("market has no reviewed BSC pool-flash executor binding");
+  }
+  const [primary, secondary = null] = bscPoolFlashExitBindings(market);
+  const exitConfiguration = (pool) =>
+    pool.protocol === "thena-v2"
+      ? Object.freeze({
+          protocol: 3,
+          routeKey: pool.expectedStable ? 1 : 0,
+          routerAddress: pool.poolAddress,
+          routerCodeHash: pool.expectedPoolCodeHash,
+        })
+      : Object.freeze({
+          protocol: 0,
+          routeKey: pool.expectedFeePips,
+          routerAddress: pool.routerAddress,
+          routerCodeHash: pool.expectedRouterCodeHash,
+        });
+  const primaryBinding = exitConfiguration(primary);
+  const secondaryBinding = secondary ? exitConfiguration(secondary) : null;
+  return Object.freeze({
+    expectedChainId: market.chainId,
+    expectedPrimaryExitRouterCodeHash: primaryBinding.routerCodeHash,
+    expectedSecondaryExitRouterCodeHash:
+      secondaryBinding?.routerCodeHash ?? ZERO_HASH,
+    expectedLenderPoolCodeHash: AAVE_FUNDING.expectedPoolCodeHash,
+    vaultAddress: market.vaultSpec.vaultAddress,
+    depositTokenIndex: market.vaultSpec.expectedDepositTokenIndex,
+    entrySwap: false,
+    sequentialExit: false,
+    lenderProtocol: 2,
+    expectedLenderFee: AAVE_FUNDING.expectedPremiumBps,
+    expectedLenderPluginAddress: ZERO_ADDRESS,
+    primaryExitProtocol: primaryBinding.protocol,
+    secondaryExitProtocol: secondaryBinding?.protocol ?? 0,
+    expectedPrimaryExitRouteKey: primaryBinding.routeKey,
+    expectedSecondaryExitRouteKey: secondaryBinding?.routeKey ?? 0,
+    primaryExitIntermediateToken: ZERO_ADDRESS,
+    primaryFirstPoolDeployer: ZERO_ADDRESS,
+    primarySecondPoolDeployer: ZERO_ADDRESS,
+    secondaryExitIntermediateToken: ZERO_ADDRESS,
+    secondaryFirstPoolDeployer: ZERO_ADDRESS,
+    secondarySecondPoolDeployer: ZERO_ADDRESS,
+    sequentialIntermediateToken: ZERO_ADDRESS,
+    sourcePoolAddress: market.vaultSpec.sourcePoolAddress,
+    lenderPoolAddress: AAVE_FUNDING.poolAddress,
+    primaryExitPoolAddress: primary.poolAddress,
+    primaryExitRouterAddress: primaryBinding.routerAddress,
+    secondaryExitPoolAddress: secondary?.poolAddress ?? ZERO_ADDRESS,
+    secondaryExitRouterAddress: secondaryBinding?.routerAddress ?? ZERO_ADDRESS,
+  });
+}

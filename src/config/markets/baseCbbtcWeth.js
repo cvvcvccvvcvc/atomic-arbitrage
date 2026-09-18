@@ -15,7 +15,7 @@ const SOURCE = Object.freeze({
   expectedAuxTwapPeriod: 60,
 });
 
-const EXIT_POOLS = Object.freeze([
+export const BASE_WETH_CBBTC_EXIT_POOLS = Object.freeze([
   Object.freeze({
     id: "pancake-1bp",
     poolAddress: "0xc211e1f853a898bd1302385ccde55f33a8c4b3f3",
@@ -38,13 +38,27 @@ const EXIT_POOLS = Object.freeze([
   }),
 ]);
 
+export const BASE_WETH_CBBTC_GAS_POOL = Object.freeze({
+  ...BASE_WETH_CBBTC_EXIT_POOLS[0],
+  id: "base-gas-weth-cbbtc-pancake-1bp",
+});
+
+export const BASE_CBBTC_GAS_PRICING = Object.freeze({
+  auxiliaryPools: Object.freeze([BASE_WETH_CBBTC_GAS_POOL]),
+  gasPriceRoute: Object.freeze({
+    id: BASE_WETH_CBBTC_GAS_POOL.id,
+    poolIds: Object.freeze([BASE_WETH_CBBTC_GAS_POOL.id]),
+    tokenPath: Object.freeze([WETH, CBBTC]),
+  }),
+});
+
 const BASE = Object.freeze({
   chainId: 8453,
   providerEnvironment: Object.freeze({
     rpc: Object.freeze(["BASE_CANONICAL_RPC_URL", "BASE_RPC_URL"]),
     wss: Object.freeze(["BASE_CANONICAL_WSS_URL", "BASE_SIGNAL_WSS_URL"]),
   }),
-  exitPools: EXIT_POOLS,
+  exitPools: BASE_WETH_CBBTC_EXIT_POOLS,
   funding: Object.freeze({
     protocol: "morpho",
     expectedPremiumBps: 0,

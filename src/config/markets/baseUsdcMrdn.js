@@ -1,7 +1,10 @@
+import { BASE_USDC_GAS_PRICING } from "./baseWethUsdc.js";
+
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const MRDN = "0xE57E601c06689D3e2BF7DB7bebb14B4ff28400C6";
 
 export const BASE_USDC_MRDN_MARKET = Object.freeze({
+  ...BASE_USDC_GAS_PRICING,
   id: "base-usdc-mrdn",
   name: "Base USDC/MRDN ICHI to Aerodrome Slipstream exit",
   chainId: 8453,

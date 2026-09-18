@@ -37,6 +37,56 @@ export function quoteAtTick(tick, baseAmount, baseToken, quoteToken) {
     : (Q128 * baseAmount) / ratioX128;
 }
 
+function relativePriceDelta(left, right) {
+  if (left === right) return 0n;
+  const denominator = left > right ? left : right;
+  if (denominator === 0n) {
+    throw new RangeError("ICHI oracle price must be positive");
+  }
+  const difference = left > right ? left - right : right - left;
+  return (difference * PRECISION) / denominator;
+}
+
+/**
+ * Reproduces ICHI's same-block manipulation guard. When spot has moved beyond
+ * hysteresis and the source oracle was updated in this block, deposit() rejects
+ * even though pricing and route economics are otherwise valid.
+ */
+export function isIchiDepositTemporarilyBlocked(snapshot) {
+  if (
+    typeof snapshot?.hysteresis !== "bigint" ||
+    !Number.isInteger(snapshot?.sourcePriceTimestamp) ||
+    !Number.isInteger(snapshot?.blockTimestamp)
+  ) {
+    return false;
+  }
+  requireUint("hysteresis", snapshot.hysteresis);
+  if (snapshot.sourcePriceTimestamp !== snapshot.blockTimestamp) return false;
+  const spotPrice = quoteAtTick(
+    snapshot.spotTick,
+    PRECISION,
+    snapshot.token0,
+    snapshot.token1,
+  );
+  const twapPrice = quoteAtTick(
+    snapshot.twapTick,
+    PRECISION,
+    snapshot.token0,
+    snapshot.token1,
+  );
+  if (relativePriceDelta(spotPrice, twapPrice) > snapshot.hysteresis) {
+    return true;
+  }
+  if (snapshot.auxTwapPeriod === 0) return false;
+  const auxTwapPrice = quoteAtTick(
+    snapshot.auxTwapTick,
+    PRECISION,
+    snapshot.token0,
+    snapshot.token1,
+  );
+  return relativePriceDelta(spotPrice, auxTwapPrice) > snapshot.hysteresis;
+}
+
 function positionExit(position, sqrtPriceX96, shares, supplyAfterDeposit) {
   requireUint("position liquidity", position.liquidity);
   const liquidityBurned =
@@ -60,7 +110,8 @@ function positionExit(position, sqrtPriceX96, shares, supplyAfterDeposit) {
  *
  * ICHI synchronizes position fees before pricing the deposit. A normal view
  * snapshot can lag that fee sync; callers must treat this quote as candidate
- * selection only and keep a complete transaction simulation as the final gate.
+ * selection only and refresh accrued fees before applying the market's
+ * reviewed preflight or direct execution gate.
  */
 export function quoteIchiImmediateExit(
   snapshot,
@@ -72,6 +123,11 @@ export function quoteIchiImmediateExit(
   }
   if (depositTokenIndex !== 0 && depositTokenIndex !== 1) {
     throw new TypeError("depositTokenIndex must be 0 or 1");
+  }
+  if (isIchiDepositTemporarilyBlocked(snapshot)) {
+    throw new RangeError(
+      "ICHI Vault temporarily blocks deposits after a same-block source price update",
+    );
   }
   requireUint("depositAmount", depositAmount);
   if (depositAmount === 0n) {

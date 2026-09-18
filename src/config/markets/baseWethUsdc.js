@@ -33,6 +33,20 @@ export const BASE_WETH_USDC_EXIT_POOLS = Object.freeze([
   }),
 ]);
 
+export const BASE_WETH_USDC_GAS_POOL = Object.freeze({
+  ...BASE_WETH_USDC_EXIT_POOLS[0],
+  id: "base-gas-weth-usdc-pancake-1bp",
+});
+
+export const BASE_USDC_GAS_PRICING = Object.freeze({
+  auxiliaryPools: Object.freeze([BASE_WETH_USDC_GAS_POOL]),
+  gasPriceRoute: Object.freeze({
+    id: BASE_WETH_USDC_GAS_POOL.id,
+    poolIds: Object.freeze([BASE_WETH_USDC_GAS_POOL.id]),
+    tokenPath: Object.freeze([WETH, USDC]),
+  }),
+});
+
 const BASE = Object.freeze({
   chainId: 8453,
   providerEnvironment: Object.freeze({
