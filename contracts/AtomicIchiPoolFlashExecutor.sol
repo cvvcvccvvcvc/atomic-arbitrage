@@ -7,6 +7,8 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {IERC3156FlashBorrower} from "@openzeppelin/contracts/interfaces/IERC3156FlashBorrower.sol";
+import {IERC3156FlashLender} from "@openzeppelin/contracts/interfaces/IERC3156FlashLender.sol";
 
 import {IICHIVault} from "./interfaces/IICHIVault.sol";
 import {
@@ -18,12 +20,31 @@ import {
     IAlgebraFlashCallback
 } from "./interfaces/IAlgebraIntegralPool.sol";
 import {IUniswapV3SwapRouter} from "./interfaces/IUniswapV3SwapRouter.sol";
+import {IUniswapV3SwapRouter02} from "./interfaces/IUniswapV3SwapRouter02.sol";
+import {ISlipstreamSwapRouter} from "./interfaces/ISlipstreamSwapRouter.sol";
+import {IAlgebraIntegralSwapRouter} from "./interfaces/IAlgebraIntegralSwapRouter.sol";
+import {ISolidlyPair} from "./interfaces/ISolidlyPair.sol";
+import {
+    IUniswapV2Factory,
+    IUniswapV2Router02
+} from "./interfaces/IUniswapV2Router02.sol";
+import {
+    IBalancerV2Pool,
+    IBalancerV2Vault
+} from "./interfaces/IBalancerV2Vault.sol";
+import {
+    IAaveV3Pool,
+    IAaveV3FlashLoanSimpleReceiver
+} from "./interfaces/IAaveV3Pool.sol";
 
 /// @notice Restricted ICHI immediate-exit executor funded by one supported pool flash.
-/// @dev One deployment is bound to one Vault, lender and at most two direct exits.
+/// @dev One deployment is bound to one Vault, lender and either a reviewed
+///      direct split or one immutable two-hop Algebra Integral exit.
 contract AtomicIchiPoolFlashExecutor is
     IUniswapV3FlashCallback,
     IAlgebraFlashCallback,
+    IAaveV3FlashLoanSimpleReceiver,
+    IERC3156FlashBorrower,
     Ownable,
     Pausable,
     ReentrancyGuard
@@ -42,7 +63,20 @@ contract AtomicIchiPoolFlashExecutor is
 
     enum LenderProtocol {
         UniswapV3,
-        AlgebraIntegral
+        AlgebraIntegral,
+        AaveV3,
+        Erc3156
+    }
+
+    enum ExitProtocol {
+        UniswapV3Fee,
+        SlipstreamTickSpacing,
+        AlgebraIntegralPath,
+        SolidlyPair,
+        BalancerV2,
+        AlgebraIntegralSingle,
+        UniswapV2Router02,
+        UniswapV3Router02
     }
 
     struct Configuration {
@@ -52,11 +86,22 @@ contract AtomicIchiPoolFlashExecutor is
         bytes32 expectedLenderPoolCodeHash;
         address vaultAddress;
         uint8 depositTokenIndex;
+        bool entrySwap;
+        bool sequentialExit;
         LenderProtocol lenderProtocol;
         uint24 expectedLenderFee;
         address expectedLenderPluginAddress;
-        uint24 expectedPrimaryExitFee;
-        uint24 expectedSecondaryExitFee;
+        ExitProtocol primaryExitProtocol;
+        ExitProtocol secondaryExitProtocol;
+        uint24 expectedPrimaryExitRouteKey;
+        uint24 expectedSecondaryExitRouteKey;
+        address primaryExitIntermediateToken;
+        address primaryFirstPoolDeployer;
+        address primarySecondPoolDeployer;
+        address secondaryExitIntermediateToken;
+        address secondaryFirstPoolDeployer;
+        address secondarySecondPoolDeployer;
+        address sequentialIntermediateToken;
         address sourcePoolAddress;
         address lenderPoolAddress;
         address primaryExitPoolAddress;
@@ -69,6 +114,7 @@ contract AtomicIchiPoolFlashExecutor is
         uint256 deposit;
         uint256 paired;
         uint256 shares;
+        uint256 intermediate;
     }
 
     struct FlashRequest {
@@ -83,7 +129,11 @@ contract AtomicIchiPoolFlashExecutor is
     struct ExitBinding {
         IUniswapV3Pool pool;
         IUniswapV3SwapRouter router;
-        uint24 fee;
+        ExitProtocol protocol;
+        uint24 routeKey;
+        address intermediateToken;
+        address firstPoolDeployer;
+        address secondPoolDeployer;
     }
 
     struct RouteResult {
@@ -140,15 +190,26 @@ contract AtomicIchiPoolFlashExecutor is
     IICHIVault public immutable vault;
     address public immutable sourcePool;
     uint8 public immutable depositTokenIndex;
+    bool public immutable entrySwap;
+    bool public immutable sequentialExit;
+    IERC20 public immutable sequentialIntermediateToken;
     IUniswapV3Pool public immutable lenderPool;
     LenderProtocol public immutable lenderProtocol;
     uint24 public immutable lenderFee;
     IUniswapV3Pool public immutable primaryExitPool;
     IUniswapV3SwapRouter public immutable primaryExitRouter;
-    uint24 public immutable primaryExitFee;
+    ExitProtocol public immutable primaryExitProtocol;
+    uint24 public immutable primaryExitRouteKey;
+    address public immutable primaryExitIntermediateToken;
+    address public immutable primaryFirstPoolDeployer;
+    address public immutable primarySecondPoolDeployer;
     IUniswapV3Pool public immutable secondaryExitPool;
     IUniswapV3SwapRouter public immutable secondaryExitRouter;
-    uint24 public immutable secondaryExitFee;
+    ExitProtocol public immutable secondaryExitProtocol;
+    uint24 public immutable secondaryExitRouteKey;
+    address public immutable secondaryExitIntermediateToken;
+    address public immutable secondaryFirstPoolDeployer;
+    address public immutable secondarySecondPoolDeployer;
     bool public immutable hasSecondaryExit;
 
     address public operator;
@@ -191,53 +252,98 @@ contract AtomicIchiPoolFlashExecutor is
 
         address checkedDeposit = config.depositTokenIndex == 0 ? token0 : token1;
         address checkedPaired = config.depositTokenIndex == 0 ? token1 : token0;
+        address checkedFlash = config.entrySwap ? checkedPaired : checkedDeposit;
         IUniswapV3Pool checkedLender = IUniswapV3Pool(config.lenderPoolAddress);
         if (
             config.lenderPoolAddress == config.sourcePoolAddress ||
-            !_matchesToken(checkedLender, checkedDeposit) ||
             config.lenderPoolAddress.codehash != config.expectedLenderPoolCodeHash
         ) revert InvalidPool();
         if (config.lenderProtocol == LenderProtocol.UniswapV3) {
             if (
+                !_matchesToken(checkedLender, checkedFlash) ||
                 checkedLender.fee() != config.expectedLenderFee ||
                 config.expectedLenderPluginAddress != address(0)
             ) revert InvalidPool();
-        } else {
+        } else if (config.lenderProtocol == LenderProtocol.AlgebraIntegral) {
             if (
+                !_matchesToken(checkedLender, checkedFlash) ||
                 config.expectedLenderFee != 100 ||
                 config.expectedLenderPluginAddress == address(0) ||
                 IAlgebraIntegralPool(config.lenderPoolAddress).plugin() !=
                 config.expectedLenderPluginAddress
             ) revert InvalidPool();
+        } else if (config.lenderProtocol == LenderProtocol.AaveV3) {
+            if (
+                config.expectedLenderPluginAddress != address(0) ||
+                IAaveV3Pool(config.lenderPoolAddress).FLASHLOAN_PREMIUM_TOTAL() !=
+                config.expectedLenderFee
+            ) revert InvalidPool();
+        } else {
+            IERC3156FlashLender checkedErc3156 = IERC3156FlashLender(
+                config.lenderPoolAddress
+            );
+            uint256 maximumFlash = checkedErc3156.maxFlashLoan(checkedFlash);
+            if (
+                config.expectedLenderPluginAddress != address(0) ||
+                config.expectedLenderFee != 0 ||
+                maximumFlash == 0 ||
+                checkedErc3156.flashFee(checkedFlash, maximumFlash) != 0
+            ) revert InvalidPool();
         }
 
-        ExitBinding memory primary = _validateExit(
-            config.primaryExitPoolAddress,
-            config.primaryExitRouterAddress,
-            config.expectedPrimaryExitRouterCodeHash,
-            config.expectedPrimaryExitFee,
-            checkedDeposit,
-            checkedPaired
-        );
+        bool checkedSequential = config.sequentialExit;
+        ExitBinding memory primary;
+        if (!checkedSequential) {
+            primary = _validatePrimaryExit(
+                config,
+                checkedDeposit,
+                checkedPaired
+            );
+        }
         bool checkedHasSecondary = config.secondaryExitPoolAddress != address(0);
         // Solidity zero-initializes the absent optional binding; constructor
         // validation below rejects every partially populated alternative.
         // slither-disable-next-line uninitialized-local
         ExitBinding memory secondary;
         if (checkedHasSecondary) {
+            if (config.entrySwap) revert InvalidRoute();
             if (config.secondaryExitRouterAddress == address(0)) revert InvalidRoute();
-            secondary = _validateExit(
-                config.secondaryExitPoolAddress,
-                config.secondaryExitRouterAddress,
-                config.expectedSecondaryExitRouterCodeHash,
-                config.expectedSecondaryExitFee,
-                checkedDeposit,
-                checkedPaired
-            );
+            if (checkedSequential) {
+                if (
+                    config.sequentialIntermediateToken == address(0) ||
+                    config.sequentialIntermediateToken == checkedDeposit ||
+                    config.sequentialIntermediateToken == checkedPaired
+                ) revert InvalidRoute();
+                primary = _validatePrimaryExit(
+                    config,
+                    config.sequentialIntermediateToken,
+                    checkedPaired
+                );
+                secondary = _validateSecondaryExit(
+                    config,
+                    checkedDeposit,
+                    config.sequentialIntermediateToken
+                );
+            } else {
+                if (config.sequentialIntermediateToken != address(0)) {
+                    revert InvalidRoute();
+                }
+                secondary = _validateSecondaryExit(
+                    config,
+                    checkedDeposit,
+                    checkedPaired
+                );
+            }
         } else if (
+            checkedSequential ||
+            config.sequentialIntermediateToken != address(0) ||
             config.secondaryExitRouterAddress != address(0) ||
             config.expectedSecondaryExitRouterCodeHash != bytes32(0) ||
-            config.expectedSecondaryExitFee != 0
+            config.expectedSecondaryExitRouteKey != 0 ||
+            config.secondaryExitIntermediateToken != address(0) ||
+            config.secondaryFirstPoolDeployer != address(0) ||
+            config.secondarySecondPoolDeployer != address(0) ||
+            config.secondaryExitProtocol != ExitProtocol.UniswapV3Fee
         ) revert InvalidRoute();
         if (
             config.lenderPoolAddress == config.primaryExitPoolAddress ||
@@ -252,6 +358,9 @@ contract AtomicIchiPoolFlashExecutor is
         vaultShares = IERC20(config.vaultAddress);
         sourcePool = config.sourcePoolAddress;
         depositTokenIndex = config.depositTokenIndex;
+        entrySwap = config.entrySwap;
+        sequentialExit = checkedSequential;
+        sequentialIntermediateToken = IERC20(config.sequentialIntermediateToken);
         depositToken = IERC20(checkedDeposit);
         pairedToken = IERC20(checkedPaired);
         lenderPool = checkedLender;
@@ -259,10 +368,18 @@ contract AtomicIchiPoolFlashExecutor is
         lenderFee = config.expectedLenderFee;
         primaryExitPool = primary.pool;
         primaryExitRouter = primary.router;
-        primaryExitFee = primary.fee;
+        primaryExitProtocol = primary.protocol;
+        primaryExitRouteKey = primary.routeKey;
+        primaryExitIntermediateToken = primary.intermediateToken;
+        primaryFirstPoolDeployer = primary.firstPoolDeployer;
+        primarySecondPoolDeployer = primary.secondPoolDeployer;
         secondaryExitPool = secondary.pool;
         secondaryExitRouter = secondary.router;
-        secondaryExitFee = secondary.fee;
+        secondaryExitProtocol = secondary.protocol;
+        secondaryExitRouteKey = secondary.routeKey;
+        secondaryExitIntermediateToken = secondary.intermediateToken;
+        secondaryFirstPoolDeployer = secondary.firstPoolDeployer;
+        secondarySecondPoolDeployer = secondary.secondPoolDeployer;
         hasSecondaryExit = checkedHasSecondary;
         operator = initialOperator;
     }
@@ -308,41 +425,79 @@ contract AtomicIchiPoolFlashExecutor is
         activeRequestHash = keccak256(callbackData);
         flashPhase = FlashPhase.Requested;
 
-        bool depositIsToken0 = lenderPool.token0() == address(depositToken);
+        IERC20 flashToken = _flashToken();
+        bool depositIsToken0;
         if (lenderProtocol == LenderProtocol.UniswapV3) {
+            depositIsToken0 = lenderPool.token0() == address(flashToken);
             lenderPool.flash(
                 address(this),
                 depositIsToken0 ? amount : 0,
                 depositIsToken0 ? 0 : amount,
                 callbackData
             );
-        } else {
+        } else if (lenderProtocol == LenderProtocol.AlgebraIntegral) {
+            depositIsToken0 = lenderPool.token0() == address(flashToken);
             IAlgebraIntegralPool(address(lenderPool)).flash(
                 address(this),
                 depositIsToken0 ? amount : 0,
                 depositIsToken0 ? 0 : amount,
                 callbackData
             );
+        } else if (lenderProtocol == LenderProtocol.AaveV3) {
+            IAaveV3Pool(address(lenderPool)).flashLoanSimple(
+                address(this),
+                address(flashToken),
+                amount,
+                callbackData,
+                0
+            );
+        } else {
+            bool accepted = IERC3156FlashLender(address(lenderPool)).flashLoan(
+                this,
+                address(flashToken),
+                amount,
+                callbackData
+            );
+            if (!accepted) revert InvalidFlashContext();
         }
 
         _requirePhase(FlashPhase.CallbackComplete);
         delete activeRequestHash;
         flashPhase = FlashPhase.Idle;
 
-        uint256 finalBalance = depositToken.balanceOf(address(this));
-        uint256 requiredBalance = starting.deposit + minimumProfit;
+        uint256 startingFlashBalance = entrySwap
+            ? starting.paired
+            : starting.deposit;
+        uint256 finalBalance = flashToken.balanceOf(address(this));
+        uint256 requiredBalance = startingFlashBalance + minimumProfit;
         if (finalBalance < requiredBalance) {
             revert Unprofitable(requiredBalance, finalBalance);
         }
-        profit = finalBalance - starting.deposit;
-        depositToken.safeTransfer(msg.sender, profit);
+        profit = finalBalance - startingFlashBalance;
+        flashToken.safeTransfer(msg.sender, profit);
         _requireBalance(depositToken, starting.deposit);
         _requireBalance(pairedToken, starting.paired);
         _requireBalance(vaultShares, starting.shares);
+        if (sequentialExit) {
+            _requireBalance(sequentialIntermediateToken, starting.intermediate);
+        }
         _requireZeroAllowance(depositToken, address(vault));
+        _requireZeroAllowance(flashToken, address(lenderPool));
+        _requireZeroAllowance(depositToken, address(primaryExitRouter));
         _requireZeroAllowance(pairedToken, address(primaryExitRouter));
         if (hasSecondaryExit) {
+            _requireZeroAllowance(depositToken, address(secondaryExitRouter));
             _requireZeroAllowance(pairedToken, address(secondaryExitRouter));
+            if (sequentialExit) {
+                _requireZeroAllowance(
+                    sequentialIntermediateToken,
+                    address(primaryExitRouter)
+                );
+                _requireZeroAllowance(
+                    sequentialIntermediateToken,
+                    address(secondaryExitRouter)
+                );
+            }
         }
     }
     // slither-disable-end reentrancy-balance,reentrancy-no-eth,reentrancy-benign
@@ -368,6 +523,108 @@ contract AtomicIchiPoolFlashExecutor is
         }
         _completeFlash(fee0, fee1, data);
     }
+
+    // Both callbacks run inside executeFlash's nonReentrant frame. Before any
+    // route call they require the one expected lender, request hash and
+    // Requested phase, then change the phase to Executing. A nested callback
+    // therefore fails before another external call; the post-call phase write
+    // and event are the intended completion of that single callback.
+    // slither-disable-start reentrancy-no-eth,reentrancy-events
+    function executeOperation(
+        address asset,
+        uint256 amount,
+        uint256 premium,
+        address initiator,
+        bytes calldata params
+    ) external returns (bool) {
+        if (
+            lenderProtocol != LenderProtocol.AaveV3 ||
+            msg.sender != address(lenderPool) ||
+            initiator != address(this) ||
+            asset != address(_flashToken())
+        ) revert InvalidFlashCallback(msg.sender);
+        _requirePhase(FlashPhase.Requested);
+        if (keccak256(params) != activeRequestHash) revert InvalidFlashContext();
+        FlashRequest memory request = abi.decode(params, (FlashRequest));
+        if (amount != request.amount) {
+            revert FlashAmountMismatch(request.amount, amount);
+        }
+        uint256 expectedPremium = _aavePremium(request.amount);
+        if (premium != expectedPremium) {
+            revert FlashFeeMismatch(expectedPremium, premium);
+        }
+        IERC20 flashToken = _flashToken();
+        uint256 expectedBalance = _startingFlashBalance(request.starting) +
+            request.amount;
+        uint256 actualBalance = flashToken.balanceOf(address(this));
+        if (actualBalance != expectedBalance) {
+            revert FlashAmountMismatch(expectedBalance, actualBalance);
+        }
+
+        flashPhase = FlashPhase.Executing;
+        RouteResult memory result = _executeRoute(request, premium);
+        flashPhase = FlashPhase.CallbackComplete;
+        emit Executed(
+            request.operator,
+            request.amount,
+            result.flashFee,
+            result.shares,
+            result.pairedSold,
+            result.swapOutput,
+            result.profit
+        );
+        return true;
+    }
+
+    function onFlashLoan(
+        address initiator,
+        address token,
+        uint256 amount,
+        uint256 fee,
+        bytes calldata data
+    ) external returns (bytes32) {
+        if (
+            lenderProtocol != LenderProtocol.Erc3156 ||
+            msg.sender != address(lenderPool) ||
+            initiator != address(this) ||
+            token != address(_flashToken())
+        ) revert InvalidFlashCallback(msg.sender);
+        _requirePhase(FlashPhase.Requested);
+        if (keccak256(data) != activeRequestHash) revert InvalidFlashContext();
+        FlashRequest memory request = abi.decode(data, (FlashRequest));
+        if (amount != request.amount) {
+            revert FlashAmountMismatch(request.amount, amount);
+        }
+        uint256 expectedFee = IERC3156FlashLender(address(lenderPool)).flashFee(
+            token,
+            amount
+        );
+        if (fee != expectedFee || fee != lenderFee) {
+            revert FlashFeeMismatch(lenderFee, fee);
+        }
+        IERC20 flashToken = _flashToken();
+        uint256 expectedBalance = _startingFlashBalance(request.starting) +
+            request.amount;
+        uint256 actualBalance = flashToken.balanceOf(address(this));
+        if (actualBalance != expectedBalance) {
+            revert FlashAmountMismatch(expectedBalance, actualBalance);
+        }
+
+        flashPhase = FlashPhase.Executing;
+        RouteResult memory result = _executeRoute(request, fee);
+        flashPhase = FlashPhase.CallbackComplete;
+        emit Executed(
+            request.operator,
+            request.amount,
+            result.flashFee,
+            result.shares,
+            result.pairedSold,
+            result.swapOutput,
+            result.profit
+        );
+        return keccak256("ERC3156FlashBorrower.onFlashLoan");
+    }
+    // slither-disable-end reentrancy-no-eth,reentrancy-events
 
     // Route calls occur only after the callback phase changes to Executing;
     // another lender callback therefore fails before reaching an external call.
@@ -406,30 +663,49 @@ contract AtomicIchiPoolFlashExecutor is
         FlashRequest memory request,
         uint256 actualFee
     ) private returns (RouteResult memory result) {
+        if (entrySwap) return _executeEntrySwapRoute(request, actualFee);
+        return _executeDirectRoute(request, actualFee);
+    }
+
+    function _executeDirectRoute(
+        FlashRequest memory request,
+        uint256 actualFee
+    ) private returns (RouteResult memory result) {
         result.flashFee = actualFee;
         (result.shares, result.pairedSold) = _depositAndWithdraw(
             request.amount,
             request.starting
         );
-        uint256 primaryAmount = Math.mulDiv(
-            result.pairedSold,
-            request.primarySharePpm,
-            SHARE_SCALE
-        );
-        result.swapOutput = _swap(
-            primaryExitRouter,
-            primaryExitFee,
-            primaryAmount,
-            request.deadline
-        );
-        uint256 secondaryAmount = result.pairedSold - primaryAmount;
-        if (secondaryAmount != 0) {
-            result.swapOutput += _swap(
-                secondaryExitRouter,
-                secondaryExitFee,
-                secondaryAmount,
+        if (sequentialExit) {
+            result.swapOutput = _swapSequential(
+                result.pairedSold,
                 request.deadline
             );
+            _requireBalance(
+                sequentialIntermediateToken,
+                request.starting.intermediate
+            );
+        } else {
+            uint256 primaryAmount = Math.mulDiv(
+                result.pairedSold,
+                request.primarySharePpm,
+                SHARE_SCALE
+            );
+            result.swapOutput = _swapPrimary(
+                primaryAmount,
+                request.deadline,
+                false,
+                0
+            );
+            uint256 secondaryAmount = result.pairedSold - primaryAmount;
+            if (secondaryAmount != 0) {
+                result.swapOutput += _swapSecondary(
+                    secondaryAmount,
+                    request.deadline,
+                    false,
+                    0
+                );
+            }
         }
         _requireBalance(pairedToken, request.starting.paired);
 
@@ -440,8 +716,79 @@ contract AtomicIchiPoolFlashExecutor is
         if (beforeRepayment < requiredBeforeRepayment) {
             revert Unprofitable(requiredBeforeRepayment, beforeRepayment);
         }
-        depositToken.safeTransfer(address(lenderPool), repayment);
+        _repayLender(depositToken, repayment);
         result.profit = beforeRepayment - repayment - request.starting.deposit;
+    }
+
+    function _executeEntrySwapRoute(
+        FlashRequest memory request,
+        uint256 actualFee
+    ) private returns (RouteResult memory result) {
+        result.flashFee = actualFee;
+        uint256 depositAmount = _swapPrimary(
+            request.amount,
+            request.deadline,
+            false,
+            1
+        );
+        _requireDepositLimit(depositAmount);
+        (result.shares, result.pairedSold) = _depositAndWithdraw(
+            depositAmount,
+            request.starting
+        );
+
+        uint256 repayment = request.amount + actualFee;
+        uint256 requiredBeforeRepayment =
+            request.starting.paired + repayment + request.minimumProfit;
+        uint256 pairedBeforeSwap = pairedToken.balanceOf(address(this));
+        uint256 minimumSwapOutput = requiredBeforeRepayment > pairedBeforeSwap
+            ? requiredBeforeRepayment - pairedBeforeSwap
+            : 0;
+        uint256 depositBalance = depositToken.balanceOf(address(this));
+        if (depositBalance < request.starting.deposit) {
+            revert ResidualBalance(
+                address(depositToken),
+                request.starting.deposit,
+                depositBalance
+            );
+        }
+        uint256 returnedDeposit = depositBalance - request.starting.deposit;
+        if (returnedDeposit != 0) {
+            result.swapOutput = _swapPrimary(
+                returnedDeposit,
+                request.deadline,
+                true,
+                minimumSwapOutput
+            );
+        }
+        _requireBalance(depositToken, request.starting.deposit);
+
+        uint256 beforeRepayment = pairedToken.balanceOf(address(this));
+        if (beforeRepayment < requiredBeforeRepayment) {
+            revert Unprofitable(requiredBeforeRepayment, beforeRepayment);
+        }
+        _repayLender(pairedToken, repayment);
+        result.profit = beforeRepayment - repayment - request.starting.paired;
+    }
+
+    function _repayLender(IERC20 token, uint256 amount) private {
+        if (
+            lenderProtocol == LenderProtocol.AaveV3 ||
+            lenderProtocol == LenderProtocol.Erc3156
+        ) {
+            token.forceApprove(address(lenderPool), amount);
+        } else {
+            token.safeTransfer(address(lenderPool), amount);
+        }
+    }
+
+    function _aavePremium(uint256 amount) private view returns (uint256) {
+        return Math.mulDiv(
+            amount,
+            lenderFee,
+            10_000,
+            Math.Rounding.Ceil
+        );
     }
 
     function _validateFlashFunding(
@@ -449,7 +796,8 @@ contract AtomicIchiPoolFlashExecutor is
         uint256 fee0,
         uint256 fee1
     ) private view returns (uint256 actualFee) {
-        bool depositIsToken0 = lenderPool.token0() == address(depositToken);
+        IERC20 flashToken = _flashToken();
+        bool depositIsToken0 = lenderPool.token0() == address(flashToken);
         actualFee = depositIsToken0 ? fee0 : fee1;
         uint256 otherFee = depositIsToken0 ? fee1 : fee0;
         if (otherFee != 0) revert FlashFeeMismatch(0, otherFee);
@@ -462,8 +810,9 @@ contract AtomicIchiPoolFlashExecutor is
         if (actualFee != expectedFee) {
             revert FlashFeeMismatch(expectedFee, actualFee);
         }
-        uint256 expectedBalance = request.starting.deposit + request.amount;
-        uint256 actualBalance = depositToken.balanceOf(address(this));
+        uint256 expectedBalance = _startingFlashBalance(request.starting) +
+            request.amount;
+        uint256 actualBalance = flashToken.balanceOf(address(this));
         if (actualBalance != expectedBalance) {
             revert FlashAmountMismatch(expectedBalance, actualBalance);
         }
@@ -502,30 +851,252 @@ contract AtomicIchiPoolFlashExecutor is
     }
     // slither-disable-end reentrancy-balance
 
-    function _swap(
-        IUniswapV3SwapRouter router,
-        uint24 fee,
+    function _swapPrimary(
+        uint256 amount,
+        uint256 deadline,
+        bool reverse,
+        uint256 minimumOutput
+    ) private returns (uint256) {
+        ExitBinding memory binding = ExitBinding({
+            pool: primaryExitPool,
+            router: primaryExitRouter,
+            protocol: primaryExitProtocol,
+            routeKey: primaryExitRouteKey,
+            intermediateToken: primaryExitIntermediateToken,
+            firstPoolDeployer: primaryFirstPoolDeployer,
+            secondPoolDeployer: primarySecondPoolDeployer
+        });
+        return
+            _swap(
+                binding,
+                reverse ? depositToken : pairedToken,
+                reverse ? pairedToken : depositToken,
+                amount,
+                deadline,
+                minimumOutput
+            );
+    }
+
+    function _swapSecondary(
+        uint256 amount,
+        uint256 deadline,
+        bool reverse,
+        uint256 minimumOutput
+    ) private returns (uint256) {
+        ExitBinding memory binding = ExitBinding({
+            pool: secondaryExitPool,
+            router: secondaryExitRouter,
+            protocol: secondaryExitProtocol,
+            routeKey: secondaryExitRouteKey,
+            intermediateToken: secondaryExitIntermediateToken,
+            firstPoolDeployer: secondaryFirstPoolDeployer,
+            secondPoolDeployer: secondarySecondPoolDeployer
+        });
+        return
+            _swap(
+                binding,
+                reverse ? depositToken : pairedToken,
+                reverse ? pairedToken : depositToken,
+                amount,
+                deadline,
+                minimumOutput
+            );
+    }
+
+    function _swapSequential(
         uint256 amount,
         uint256 deadline
+    ) private returns (uint256) {
+        ExitBinding memory primary = ExitBinding({
+            pool: primaryExitPool,
+            router: primaryExitRouter,
+            protocol: primaryExitProtocol,
+            routeKey: primaryExitRouteKey,
+            intermediateToken: primaryExitIntermediateToken,
+            firstPoolDeployer: primaryFirstPoolDeployer,
+            secondPoolDeployer: primarySecondPoolDeployer
+        });
+        uint256 intermediateAmount = _swap(
+            primary,
+            pairedToken,
+            sequentialIntermediateToken,
+            amount,
+            deadline,
+            1
+        );
+        ExitBinding memory secondary = ExitBinding({
+            pool: secondaryExitPool,
+            router: secondaryExitRouter,
+            protocol: secondaryExitProtocol,
+            routeKey: secondaryExitRouteKey,
+            intermediateToken: secondaryExitIntermediateToken,
+            firstPoolDeployer: secondaryFirstPoolDeployer,
+            secondPoolDeployer: secondarySecondPoolDeployer
+        });
+        return
+            _swap(
+                secondary,
+                sequentialIntermediateToken,
+                depositToken,
+                intermediateAmount,
+                deadline,
+                0
+            );
+    }
+
+    function _swap(
+        ExitBinding memory binding,
+        IERC20 inputToken,
+        IERC20 outputToken,
+        uint256 amount,
+        uint256 deadline,
+        uint256 minimumOutput
     ) private returns (uint256 output) {
         // Equality to zero selects the intentional empty side of a split; it is
         // not an authorization, price, or accounting equality.
         // slither-disable-next-line incorrect-equality
         if (amount == 0) return 0;
-        pairedToken.forceApprove(address(router), amount);
-        output = router.exactInputSingle(
-            IUniswapV3SwapRouter.ExactInputSingleParams({
-                tokenIn: address(pairedToken),
-                tokenOut: address(depositToken),
-                fee: fee,
-                recipient: address(this),
-                deadline: deadline,
-                amountIn: amount,
-                amountOutMinimum: 0,
-                sqrtPriceLimitX96: 0
-            })
-        );
-        pairedToken.forceApprove(address(router), 0);
+        uint256 outputBefore = outputToken.balanceOf(address(this));
+        if (binding.protocol == ExitProtocol.SolidlyPair) {
+            ISolidlyPair pair = ISolidlyPair(address(binding.pool));
+            output = pair.getAmountOut(amount, address(inputToken));
+            if (output < minimumOutput) {
+                revert Unprofitable(minimumOutput, output);
+            }
+            inputToken.safeTransfer(address(pair), amount);
+            bool outputIsToken0 = pair.token0() == address(outputToken);
+            pair.swap(
+                outputIsToken0 ? output : 0,
+                outputIsToken0 ? 0 : output,
+                address(this),
+                bytes("")
+            );
+        } else if (binding.protocol == ExitProtocol.BalancerV2) {
+            IBalancerV2Pool pool = IBalancerV2Pool(address(binding.pool));
+            inputToken.forceApprove(address(binding.router), amount);
+            output = IBalancerV2Vault(address(binding.router)).swap(
+                IBalancerV2Vault.SingleSwap({
+                    poolId: pool.getPoolId(),
+                    kind: IBalancerV2Vault.SwapKind.GIVEN_IN,
+                    assetIn: address(inputToken),
+                    assetOut: address(outputToken),
+                    amount: amount,
+                    userData: bytes("")
+                }),
+                IBalancerV2Vault.FundManagement({
+                    sender: address(this),
+                    fromInternalBalance: false,
+                    recipient: payable(address(this)),
+                    toInternalBalance: false
+                }),
+                minimumOutput,
+                deadline
+            );
+            inputToken.forceApprove(address(binding.router), 0);
+        } else {
+            inputToken.forceApprove(address(binding.router), amount);
+        if (binding.protocol == ExitProtocol.UniswapV3Fee) {
+            output = binding.router.exactInputSingle(
+                IUniswapV3SwapRouter.ExactInputSingleParams({
+                    tokenIn: address(inputToken),
+                    tokenOut: address(outputToken),
+                    fee: binding.routeKey,
+                    recipient: address(this),
+                    deadline: deadline,
+                    amountIn: amount,
+                    amountOutMinimum: minimumOutput,
+                    sqrtPriceLimitX96: 0
+                })
+            );
+        } else if (binding.protocol == ExitProtocol.SlipstreamTickSpacing) {
+            output = ISlipstreamSwapRouter(address(binding.router)).exactInputSingle(
+                ISlipstreamSwapRouter.ExactInputSingleParams({
+                    tokenIn: address(inputToken),
+                    tokenOut: address(outputToken),
+                    tickSpacing: int24(uint24(binding.routeKey)),
+                    recipient: address(this),
+                    deadline: deadline,
+                    amountIn: amount,
+                    amountOutMinimum: minimumOutput,
+                    sqrtPriceLimitX96: 0
+                })
+            );
+        } else if (binding.protocol == ExitProtocol.UniswapV2Router02) {
+            address[] memory path = new address[](2);
+            path[0] = address(inputToken);
+            path[1] = address(outputToken);
+            uint256[] memory amounts = IUniswapV2Router02(
+                address(binding.router)
+            ).swapExactTokensForTokens(
+                    amount,
+                    minimumOutput,
+                    path,
+                    address(this),
+                    deadline
+                );
+            output = amounts[amounts.length - 1];
+        } else if (binding.protocol == ExitProtocol.UniswapV3Router02) {
+            output = IUniswapV3SwapRouter02(address(binding.router))
+                .exactInputSingle(
+                    IUniswapV3SwapRouter02.ExactInputSingleParams({
+                        tokenIn: address(inputToken),
+                        tokenOut: address(outputToken),
+                        fee: binding.routeKey,
+                        recipient: address(this),
+                        amountIn: amount,
+                        amountOutMinimum: minimumOutput,
+                        sqrtPriceLimitX96: 0
+                    })
+                );
+        } else if (binding.protocol == ExitProtocol.AlgebraIntegralPath) {
+            output = IAlgebraIntegralSwapRouter(address(binding.router)).exactInput(
+                IAlgebraIntegralSwapRouter.ExactInputParams({
+                    path: address(inputToken) == address(depositToken)
+                        ? abi.encodePacked(
+                            address(inputToken),
+                            binding.secondPoolDeployer,
+                            binding.intermediateToken,
+                            binding.firstPoolDeployer,
+                            address(outputToken)
+                        )
+                        : abi.encodePacked(
+                            address(inputToken),
+                            binding.firstPoolDeployer,
+                            binding.intermediateToken,
+                            binding.secondPoolDeployer,
+                            address(outputToken)
+                        ),
+                    recipient: address(this),
+                    deadline: deadline,
+                    amountIn: amount,
+                    amountOutMinimum: minimumOutput
+                })
+            );
+        } else {
+            output = IAlgebraIntegralSwapRouter(address(binding.router)).exactInput(
+                IAlgebraIntegralSwapRouter.ExactInputParams({
+                    path: abi.encodePacked(
+                        address(inputToken),
+                        address(outputToken)
+                    ),
+                    recipient: address(this),
+                    deadline: deadline,
+                    amountIn: amount,
+                    amountOutMinimum: minimumOutput
+                })
+            );
+        }
+            inputToken.forceApprove(address(binding.router), 0);
+        }
+        uint256 outputAfter = outputToken.balanceOf(address(this));
+        if (outputAfter < outputBefore) {
+            revert ResidualBalance(address(outputToken), outputBefore, outputAfter);
+        }
+        uint256 actualOutput = outputAfter - outputBefore;
+        if (actualOutput < minimumOutput) {
+            revert Unprofitable(minimumOutput, actualOutput);
+        }
+        return actualOutput;
     }
 
     function _validateExecution(
@@ -536,7 +1107,7 @@ contract AtomicIchiPoolFlashExecutor is
     ) private view {
         if (amount == 0 || minimumProfit == 0) revert ZeroAmount();
         if (primarySharePpm > SHARE_SCALE) revert InvalidShare(primarySharePpm);
-        if (!hasSecondaryExit && primarySharePpm != SHARE_SCALE) {
+        if ((!hasSecondaryExit || sequentialExit) && primarySharePpm != SHARE_SCALE) {
             revert InvalidShare(primarySharePpm);
         }
         // Timestamp is only an expiry guard and cannot increase executor profit.
@@ -544,6 +1115,13 @@ contract AtomicIchiPoolFlashExecutor is
         if (block.timestamp > deadline) {
             revert DeadlineExpired(deadline, block.timestamp);
         }
+        if (entrySwap && primarySharePpm != SHARE_SCALE) {
+            revert InvalidShare(primarySharePpm);
+        }
+        if (!entrySwap) _requireDepositLimit(amount);
+    }
+
+    function _requireDepositLimit(uint256 amount) private view {
         uint256 limit = depositTokenIndex == 0
             ? vault.deposit0Max()
             : vault.deposit1Max();
@@ -554,15 +1132,32 @@ contract AtomicIchiPoolFlashExecutor is
         return StartingBalances({
             deposit: depositToken.balanceOf(address(this)),
             paired: pairedToken.balanceOf(address(this)),
-            shares: vaultShares.balanceOf(address(this))
+            shares: vaultShares.balanceOf(address(this)),
+            intermediate: sequentialExit
+                ? sequentialIntermediateToken.balanceOf(address(this))
+                : 0
         });
+    }
+
+    function _flashToken() private view returns (IERC20) {
+        return entrySwap ? pairedToken : depositToken;
+    }
+
+    function _startingFlashBalance(
+        StartingBalances memory starting
+    ) private view returns (uint256) {
+        return entrySwap ? starting.paired : starting.deposit;
     }
 
     function _validateExit(
         address poolAddress,
         address routerAddress,
         bytes32 expectedRouterCodeHash,
-        uint24 expectedFee,
+        ExitProtocol protocol,
+        uint24 expectedRouteKey,
+        address intermediateToken,
+        address firstPoolDeployer,
+        address secondPoolDeployer,
         address checkedDeposit,
         address checkedPaired
     ) private view returns (ExitBinding memory binding) {
@@ -571,12 +1166,144 @@ contract AtomicIchiPoolFlashExecutor is
         }
         binding.pool = IUniswapV3Pool(poolAddress);
         binding.router = IUniswapV3SwapRouter(routerAddress);
-        binding.fee = expectedFee;
-        if (
-            !_matchesPair(binding.pool, checkedDeposit, checkedPaired) ||
-            binding.pool.fee() != expectedFee ||
-            routerAddress.codehash != expectedRouterCodeHash
-        ) revert InvalidPool();
+        binding.protocol = protocol;
+        binding.routeKey = expectedRouteKey;
+        binding.intermediateToken = intermediateToken;
+        binding.firstPoolDeployer = firstPoolDeployer;
+        binding.secondPoolDeployer = secondPoolDeployer;
+        if (routerAddress.codehash != expectedRouterCodeHash) revert InvalidPool();
+        if (protocol == ExitProtocol.UniswapV3Fee) {
+            if (
+                intermediateToken != address(0) ||
+                firstPoolDeployer != address(0) ||
+                secondPoolDeployer != address(0) ||
+                !_matchesPair(binding.pool, checkedDeposit, checkedPaired) ||
+                binding.pool.fee() != expectedRouteKey
+            ) revert InvalidPool();
+        } else if (protocol == ExitProtocol.SlipstreamTickSpacing) {
+            if (
+                intermediateToken != address(0) ||
+                firstPoolDeployer != address(0) ||
+                secondPoolDeployer != address(0) ||
+                !_matchesPair(binding.pool, checkedDeposit, checkedPaired) ||
+                expectedRouteKey > uint24(type(int24).max) ||
+                binding.pool.tickSpacing() != int24(uint24(expectedRouteKey)) ||
+                ISlipstreamSwapRouter(routerAddress).factory() !=
+                binding.pool.factory()
+            ) revert InvalidPool();
+        } else if (protocol == ExitProtocol.AlgebraIntegralPath) {
+            // Algebra Integral encodes each hop as token/deployer/token. This
+            // executor intentionally admits one immutable two-hop route only.
+            if (
+                expectedRouteKey != 0 ||
+                intermediateToken == address(0) ||
+                intermediateToken == checkedPaired ||
+                intermediateToken == checkedDeposit ||
+                !_matchesPair(binding.pool, checkedPaired, intermediateToken)
+            ) revert InvalidRoute();
+        } else if (protocol == ExitProtocol.SolidlyPair) {
+            if (
+                intermediateToken != address(0) ||
+                firstPoolDeployer != address(0) ||
+                secondPoolDeployer != address(0) ||
+                poolAddress != routerAddress ||
+                expectedRouteKey > 1 ||
+                !_matchesPair(binding.pool, checkedDeposit, checkedPaired) ||
+                ISolidlyPair(poolAddress).stable() != (expectedRouteKey == 1)
+            ) revert InvalidPool();
+        } else if (protocol == ExitProtocol.BalancerV2) {
+            IBalancerV2Pool balancerPool = IBalancerV2Pool(poolAddress);
+            if (
+                intermediateToken != address(0) ||
+                firstPoolDeployer != address(0) ||
+                secondPoolDeployer != address(0) ||
+                poolAddress == routerAddress ||
+                expectedRouteKey != 0 ||
+                balancerPool.getVault() != routerAddress
+            ) revert InvalidPool();
+            (address[] memory tokens, , ) = IBalancerV2Vault(routerAddress)
+                .getPoolTokens(balancerPool.getPoolId());
+            if (
+                tokens.length != 2 ||
+                !((tokens[0] == checkedDeposit && tokens[1] == checkedPaired) ||
+                    (tokens[0] == checkedPaired && tokens[1] == checkedDeposit))
+            ) revert InvalidPool();
+        } else if (protocol == ExitProtocol.AlgebraIntegralSingle) {
+            if (
+                expectedRouteKey != 0 ||
+                intermediateToken != address(0) ||
+                firstPoolDeployer != address(0) ||
+                secondPoolDeployer != address(0) ||
+                !_matchesPair(binding.pool, checkedDeposit, checkedPaired)
+            ) revert InvalidPool();
+        } else if (protocol == ExitProtocol.UniswapV2Router02) {
+            if (
+                intermediateToken != address(0) ||
+                firstPoolDeployer == address(0) ||
+                secondPoolDeployer != address(0) ||
+                poolAddress == routerAddress ||
+                expectedRouteKey != 0 ||
+                !_matchesPair(binding.pool, checkedDeposit, checkedPaired) ||
+                IUniswapV2Router02(routerAddress).factory() !=
+                firstPoolDeployer ||
+                IUniswapV2Factory(firstPoolDeployer).getPair(
+                    checkedDeposit,
+                    checkedPaired
+                ) != poolAddress
+            ) revert InvalidPool();
+        } else if (protocol == ExitProtocol.UniswapV3Router02) {
+            if (
+                intermediateToken != address(0) ||
+                firstPoolDeployer != address(0) ||
+                secondPoolDeployer != address(0) ||
+                !_matchesPair(binding.pool, checkedDeposit, checkedPaired) ||
+                binding.pool.fee() != expectedRouteKey ||
+                IUniswapV3SwapRouter02(routerAddress).factory() !=
+                binding.pool.factory()
+            ) revert InvalidPool();
+        } else {
+            revert InvalidRoute();
+        }
+    }
+
+    function _validatePrimaryExit(
+        Configuration memory config,
+        address checkedDeposit,
+        address checkedPaired
+    ) private view returns (ExitBinding memory) {
+        return
+            _validateExit(
+                config.primaryExitPoolAddress,
+                config.primaryExitRouterAddress,
+                config.expectedPrimaryExitRouterCodeHash,
+                config.primaryExitProtocol,
+                config.expectedPrimaryExitRouteKey,
+                config.primaryExitIntermediateToken,
+                config.primaryFirstPoolDeployer,
+                config.primarySecondPoolDeployer,
+                checkedDeposit,
+                checkedPaired
+            );
+    }
+
+    function _validateSecondaryExit(
+        Configuration memory config,
+        address checkedDeposit,
+        address checkedPaired
+    ) private view returns (ExitBinding memory) {
+        return
+            _validateExit(
+                config.secondaryExitPoolAddress,
+                config.secondaryExitRouterAddress,
+                config.expectedSecondaryExitRouterCodeHash,
+                config.secondaryExitProtocol,
+                config.expectedSecondaryExitRouteKey,
+                config.secondaryExitIntermediateToken,
+                config.secondaryFirstPoolDeployer,
+                config.secondarySecondPoolDeployer,
+                checkedDeposit,
+                checkedPaired
+            );
     }
 
     function _matchesToken(
