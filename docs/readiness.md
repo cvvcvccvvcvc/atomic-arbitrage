@@ -1,0 +1,451 @@
+# Readiness and read-only operations
+
+Read this for current release blockers, bounded collectors, RPC roles, output
+handling, or the Selectel shadow host. This is the only owner of readiness
+status. Test success and historical evidence do not update a gate implicitly.
+
+## Current status
+
+Deployment, signing, submission, and movement of real capital are not
+authorized.
+
+| Area | Confirmed | Still required before capital use |
+|---|---|---|
+| Base owned/Morpho Pancake executors | Historical fork cycle, repayment, callback identity, final-balance and negative paths | Current security review, exact positive-state evidence, gas/failure caps, sender and reconciliation |
+| Base filtered-receipt shadow | Atomic receipt hydration, local planning, exact simulation wiring, bounded reconnect | Representative bounded latency/economics run, stale-context and failed-gas distribution |
+| Base canonical exact profile | All 57 descriptors have immutable bindings and local gas pricing: 44 direct-principal and 13 paired-principal entry-swap routes, including two-hop, Hydrex Classic, and fee-on-transfer Uniswap V2 families | Replacement long-run economics, per-market gas/direct-mode policy, submission boundary, and adversarial review |
+| Base canonical portfolio | The 57-market exact profile passed bounded direct, two-hop, entry-swap, and taxed-token execution evidence; a deposit-closed market remains a normal local skip | Long-run economics and production-pipeline rehearsal |
+| BSC Aave/Pancake portfolio | All seven reviewed markets have immutable Aave/Pancake-or-Thena execution, local wrapped-native gas pricing, and fixed-state full-call evidence; one route also has a positive full-cycle fork | Gas-inclusive positive live evidence, sender/reconciliation, adversarial review |
+| Sonic Silo/Shadow portfolio | All 24 markets have immutable Shadow, SwapX, Balancer, or mixed two-hop execution, local wrapped-native gas pricing, fixed-state full-call evidence, and deployment plans; the three mixed routes passed a pinned fork; positive full-cycle fork and live gas-inclusive smoke exist for the direct path | Replacement long-run parity/economics after the stale-fee fix, sender/reconciliation, and adversarial review |
+| Flare pool-flash | Fork route and gas-inclusive read-only exact audit | Fresh adversarial review, current exact evidence, sender/reconciliation, bounded live policy |
+| HyperEVM canonical portfolio | 21 directions, about $3.204m structural TVL; all 21 have immutable Morpho bindings and local wrapped-native gas pricing across Project X, Ramses, Solidly-compatible, direct Algebra Integral, and one Algebra→Project X route; all constructors fit the network's 3m gas limit, and current full calls reached either profit or only an economic profit-floor rejection | Longer economics and production parity evidence |
+| Citrea pool-flash portfolio | 7 directions, about $118.6k structural TVL; all seven have immutable two-hop Satsuma bindings, local wrapped-native gas pricing, full-path pinned RPC evidence, and deployment-wave plans, including two reversible entry-swap routes | Longer gas-inclusive economics and production-grade low-latency transport |
+| Ethereum Morpho portfolio | All 10 open directions, about $149.4k structural TVL, have immutable direct or two-hop Morpho execution, local WETH gas pricing, coherent fixed-state model evidence, full-call economic-boundary evidence, and deployment plans | Longer economics and reviewed submission transport |
+| Ink pool-flash portfolio | All 5 directions, about $24.1k structural TVL, have immutable Slipstream-funded execution, local WETH gas pricing, fixed-state full-call and fork evidence, deployment plans, and a 61-block public-WSS smoke with zero gaps or errors | Longer gas-inclusive economics and reviewed public submission/availability policy |
+| Contract security | Restricted interfaces and targeted tests exist; Slither 0.11.6 reports zero findings for the compact HyperEVM executors and the previously reviewed restricted executors with Solidity 0.8.28 | Current fork/negative evidence for every launch binding, fuzz/invariant coverage, and independent adversarial review |
+| Launch path | Deployment-wave plan, deployed identity binding, policy-selected fresh preflight or reviewed direct intent with unchanged-head check, bounded fee envelope, unsigned intent, encrypted hot-operator signer with private-file password delivery, durable sign/submit and reconciliation, double-read arming policy, durable failure circuit, latest-only sequential collector handoff, a separate fail-closed production entrypoint, and atomic off-chain global pause | Approved per-chain submit endpoints and available MEV toggles, reviewed per-market gas caps and direct profit floors, approved chain confirmation values, actual operator material and policy/manifests, and the compromised-operator on-chain pause plan |
+
+A canary is blocked until every relevant row is closed explicitly. Its success
+metric is realized net PnL after gas and failed attempts, not call count.
+
+The launch unit is the complete reviewed multi-chain wave. Prepare artifacts,
+manifests, policies, keystore, gas, and paused runtimes offline. After one
+profitable included transaction validates the live boundary, activate the
+remaining approved markets in the same short operator window. A slow public
+market-by-market rollout would disclose the strategy before coverage is live
+and is not the intended operating procedure.
+
+The reviewed fee-envelope selection is EIP-1559 for Ethereum, Flare, Sonic,
+HyperEVM, Citrea, and Base, and legacy for BSC. A read-only current-head probe
+on 2026-09-17 found positive `baseFeePerGas` and accepted EIP-1559 call fields
+on the first six networks; BSC accepted the fields but reported a zero base fee,
+so it keeps the simpler legacy envelope. Neither path raises the price above
+the value already included in exact PnL.
+
+## Evidence policy
+
+New evidence records the code revision, period/block range, chain, market IDs,
+RPC class without credentials, parameters, successes, failures, and known
+limitations. Generated JSONL, traces, charts, and dated reports belong in
+`../research`, not this repository. Keep here only the conclusion that changes a
+current gate and a stable research link when needed.
+
+Analyze completed multi-network exact runs with
+`../research/scripts/analyze_atomic_exact_shadow.py`. It groups consecutive
+gas-positive blocks into one opportunity episode; summing every block would
+count the same unexecuted state repeatedly. Per-episode first/peak sums remain
+counterfactual because a real trade changes Vault and exit-pool state.
+
+A descriptor-only market needs reviewed identities, available funding, an
+executable exit, fixed-state Vault/quote parity, and a bounded canonical smoke.
+A new protocol also needs its own snapshot, decoder, transition, quote, and
+regression tests. None of this extends an executor allowlist by itself.
+
+## Local verification
+
+| Boundary | Command |
+|---|---|
+| Solidity style | `npm run lint` |
+| Restricted-executor static analysis | Run Slither with Solidity 0.8.28 against each `AtomicIchi*Executor.sol`; reviewed callback suppressions must stay local and justified in code |
+| Pure models and replicas | `npm run test:planner` |
+| Transport, coordinators, simulation, auditors, action guard | `npm run test:shadow` |
+| Base chain binding | `npm run test:chain` |
+| Base executors on pinned fork | `npm run test:fork` and affected p99/negative variant |
+| Quote parity on Base forks | `npm run test:quotes:fork` |
+| BSC model against RPC | `npm run test:ichi:bsc-rpc` |
+| BSC Aave/Pancake executor fork | `npm run test:bsc:fork` |
+| BSC fixed-state executor batch | Configure `BSC_CHAINSTACK_RPC`, then run `npm run test:bsc:rpc` |
+| Sonic fork batch | `npm run test:sonic:fork` |
+| Sonic fixed-state executor batch | Configure `SONIC_CHAINSTACK_RPC`, then run `npm run test:sonic:rpc` |
+| Flare executor fork | `npm run test:flare:fork` |
+| HyperEVM fixed-state batch | Configure `HYPEREVM_CHAINSTACK_JSON_RPC_API_default_RPC`; set `HYPEREVM_TEST_BLOCK` only for a retained older block, then run `npm run test:hyperevm:rpc` |
+| Citrea fixed-state batch | Optionally configure `CITREA_RPC_URL`; otherwise the official public endpoint is used. Set `CITREA_TEST_BLOCK` only for a retained older block, then run `npm run test:citrea:rpc` |
+| Ethereum fixed-state batch | Configure `ETH_CHAINSTACK_RPC`; set `ETHEREUM_TEST_BLOCK` only for a retained older block, then run `npm run test:ethereum:rpc` |
+| Ink fixed-state batch | Optionally configure `INK_RPC_URL`; otherwise the official QuickNode-backed public endpoint is used. Set `INK_TEST_BLOCK` only for a retained older block, then run `npm run test:ink:rpc`; use `npm run test:ink:fork` for the five real flash/Vault/exit paths |
+
+`package.json` owns the exact composition of each command.
+
+## Collector preparation
+
+These commands are read-only: every checked-in wrapper calls the reusable
+collector without an execution-handler factory, so it contains no signer or
+submission path.
+
+1. Use Node.js 22+, run `npm ci`, and run `npm run compile`; exact profiles read
+   the compiled executor artifact.
+2. Put RPC/WSS URLs only in ignored `.env` or process environment. Never print
+   or commit them.
+3. Set a bounded `SHADOW_DURATION_SECONDS` and a new output path for every run.
+4. Run markets from one chain per process. Mixed-chain descriptors fail before
+   bootstrap.
+
+| Command | Purpose |
+|---|---|
+| `npm run prepare:deployment-wave` | Simulate one chain's reviewed executor deployments and write an exclusive unsigned plan plus deployed-mode manifest; requires `DEPLOYMENT_*`, never signs or sends |
+| `npm run probe:pending` | One Base transient Morpho simulation probe |
+| `npm run probe:stream` | Short Base signal transport check |
+| `npm run collect:shadow` | Base filtered receipt → local plan → exact Morpho audit |
+| `npm run collect:shadow:canonical` | Selected descriptor markets on one chain |
+| `npm run collect:shadow:base-portfolio` | Every Base descriptor currently present in the canonical registry |
+| `npm run collect:shadow:bsc` | BSC review portfolio |
+| `npm run collect:shadow:bsc:exact` | BSC portfolio plus reviewed Aave/Pancake exact routes |
+| `npm run collect:shadow:sonic` | Sonic review portfolio |
+| `npm run collect:shadow:sonic:exact` | Sonic portfolio plus direct zero-fee Silo/Shadow exact audit |
+| `npm run collect:shadow:flare` | Flare review portfolio |
+| `npm run collect:shadow:hyperevm` | HyperEVM descriptor portfolio through reviewed Chainstack HTTP/WSS roles |
+| `npm run collect:shadow:hyperevm:exact` | HyperEVM portfolio plus direct Morpho/Project X exact audit |
+| `npm run collect:shadow:citrea` | Citrea descriptor portfolio through free HTTP polling and batched calls |
+| `npm run collect:shadow:citrea:exact` | Citrea portfolio plus all seven reviewed two-hop Satsuma exact routes |
+| `npm run collect:shadow:ink` | Five-market Ink portfolio through the official public HTTP/WSS endpoints |
+| `npm run collect:shadow:ink:exact` | Ink portfolio plus all five reviewed Slipstream-funded exact routes |
+| `npm run collect:shadow:flare:exact` | Flare portfolio plus gas-inclusive exact audit |
+| `npm run collect:shadow:base:exact` | Base portfolio plus reviewed direct Morpho/Pancake exact routes |
+| `npm run collect:shadow:ethereum:exact` | Ethereum portfolio plus reviewed direct Morpho/Uniswap exact routes |
+| `npm run run:execution:canonical` | Explicit live entrypoint for one `EXECUTION_NETWORK`; requires a deployed manifest, private signer files, private state, and policy. Do not run during shadow work |
+| `npm run pause:execution` | Atomically set the shared launch policy to global `paused`; preserves all markets and any unresolved transaction identity |
+
+`SHADOW_FULL_TRANSACTIONS=1` enables the expensive Base diagnostic reference
+stream; it is not the default operating mode.
+
+`SHADOW_DURATION_SECONDS=0` means an unbounded service lifetime and is selected
+only by the production entrypoint. Bounded shadow wrappers retain their finite
+default. Production state is stored beneath
+`EXECUTION_STATE_DIRECTORY/chain-<chainId>` so an unresolved action can only be
+reconciled through the RPC for its own chain.
+The production entrypoint selects the deployed manifest's markets by default;
+`SHADOW_MARKET_IDS` may select a strict subset but is rejected if it names a
+market absent from the manifest. Research shadows can continue to cover the
+larger descriptor portfolios without adding work to the live decision path.
+Research audits retain gas estimation so the current per-market distribution
+can be measured. Production uses the armed policy's reviewed
+`maximumGasLimit` directly. `preflightMode: "required"` performs one final
+protected simulation; `preflightMode: "disabled"` omits it and therefore also
+requires `minimumProfitBaseUnits`. The completed long run must justify the cap
+and any direct floor before a policy is armed.
+
+Every execution process must see the policy through the same mounted
+directory, not through separate single-file bind mounts. Pause replaces the
+policy by atomic rename; a file-only bind mount may keep another container on
+the old inode and delay the stop. Keep the policy directory private, mount that
+directory into every execution container, and run `npm run pause:execution`
+against the path inside it.
+
+Before deployment, exact collectors use transient state overrides. After a
+reviewed deployment, set `SHADOW_EXECUTOR_MANIFEST_FILE` to a chain-specific
+version-1 manifest. The collector then checks each selected market's current
+constructor-data hash, deployed runtime hash, owner, and operator and performs
+the exact call without state overrides. A manifest mismatch is a hard failure;
+there is no fallback to transient mode.
+
+The current immutable, gas-priceable launch subset contains 137 executors:
+Base 57, HyperEVM 21, Ethereum 10, BSC 7, Sonic 24, Flare 6, Citrea 7, and Ink 5. Generate each
+chain's deployment wave immediately before signing because its pending nonce,
+predicted addresses, constructor state, gas estimate, and manifest are one
+coherent unit. The output contains strategy calldata and stays in ignored
+operator storage with mode `0600`.
+
+Read-only 2026-09-17 constructor probes cover all 137 current plans. Planned
+limits normally include a 20% buffer; the planner caps that buffer at the
+current network block gas limit and rejects an estimate that cannot fit at all.
+
+| Chain | Executors | Estimated gas | Planned gas limit total |
+|---|---:|---:|---:|
+| Base | 57 | 219,327,301 | 263,192,782 |
+| BSC | 7 | 34,560,873 | 41,473,051 |
+| Sonic | 24 | 117,962,662 | 141,555,203 |
+| Flare | 6 | 29,628,227 | 35,553,874 |
+| HyperEVM | 21 | 55,762,525 | 63,000,000 |
+| Ethereum | 10 | 38,518,283 | 46,221,943 |
+| Citrea | 7 | 36,038,050 | 43,245,662 |
+| Ink | 5 | 25,028,132 | 30,033,760 |
+
+HyperEVM's 3m block limit cannot deploy the 3.39m-gas universal executor. Its
+reviewed bindings therefore select four compact artifacts: router, Solidly,
+direct Algebra, and Algebra with a Project X second hop. Their live constructor
+estimates span 2.58m–2.90m gas. These are planning evidence, not funding
+instructions. Regenerate the wave at
+the actual sender nonce and current fee policy immediately before deployment;
+Base also requires a separate allowance for L1 data fees.
+
+The shared pool-flash executor's deployed runtime is 21,632 bytes after adding
+Balancer, mixed Sonic, and no-deadline Uniswap V3 routes, below the EIP-170
+limit of 24,576 bytes.
+
+The added Sonic bindings reuse the same direct Shadow execution contract. For
+non-wS deposit assets, their descriptors price gas locally through a reviewed
+wS route whose pools are already part of the coherent replica; this adds no
+RPC call to candidate evaluation. A 45-second live read-only USDC/WETH smoke
+covered 35 blocks with no gaps or failures. All 35 observations passed the
+gas-inclusive exact gate; one fresh audit returned 305,199 USDC base units
+before the conservative gas allowance and 302,698 after it.
+
+## RPC roles
+
+Base pending separates filtered signal WSS, canonical-head WSS, pending receipt
+HTTP, pending block HTTP, exact simulation HTTP, and canonical bootstrap HTTP.
+They may resolve to the same provider, but the roles remain independent so that
+latency, failure, and cost are observable separately. The `BASE_*` variables and
+fallback order are implemented in configuration; do not duplicate that mutable
+list here.
+
+Canonical collectors accept explicit `SHADOW_CANONICAL_RPC_URL` and
+`SHADOW_CANONICAL_WSS_URL`, optional comma-separated fallback variables, and a
+separate `SHADOW_EXACT_RPC_URL` with optional
+`SHADOW_EXACT_RPC_FALLBACK_URLS`. A healthy primary serves traffic alone;
+fallbacks are tried only after retryable errors, while deterministic contract
+reverts are never replayed elsewhere. Current network aliases belong to
+`providerEnvironment` in market descriptors and to
+`src/config/configuredRpcUrls.js`.
+
+The production runtime requires one explicit `EXECUTION_SUBMIT_RPC_URL` for
+raw bytes. It never automatically resubmits through a read fallback: a timeout
+or unknown response remains durably unresolved and is checked through the
+multi-provider reconciliation path.
+
+A non-mutating method probe on 2026-09-17 found no standard private-transaction
+method across the configured Base, BSC, Sonic, Flare, HyperEVM, Ethereum, and
+Citrea endpoints. Base Chainstack recognizes `eth_sendBundle` but its reviewed
+schema and inclusion behavior are not established, so it is not an authorized
+transport. [Chainstack documents account-side MEV protection](https://docs.chainstack.com/docs/mev-protection)
+for Ethereum and BSC: when enabled on the node, the normal
+`eth_sendRawTransaction` method routes privately to builders. Base's
+[official Flashblocks submission endpoint](https://docs.base.org/base-chain/api-reference/ethereum-json-rpc-api/eth_sendRawTransaction)
+targets the next roughly 200 ms preconfirmation batch, but Base does not claim
+that endpoint is private. The other launch networks currently require ordinary
+raw submission unless a separately reviewed transport is added. The shared
+`RawTransactionRpcSubmitter` deliberately exposes only the standard method;
+transport privacy remains an endpoint policy, not a hidden strategy branch.
+
+The launch policy persists confirmation depth per submitted action. Preliminary
+first-wave values are: Base `2`, BSC `3`, Sonic `1`, Flare `1`, HyperEVM `1`,
+Citrea `2`, and Ethereum `2`. BSC's value covers the inclusion block through
+`n+2`, matching its fast-finality design. Sonic, Flare, and HyperEVM document
+one-block or single-slot finality. Base and Ethereum values are deliberate
+trading-liveness choices, not L1 economic finality; full Ethereum and Base L1
+finality would serialize this runtime for roughly fifteen minutes. Citrea uses
+one descendant as a shallow L2 receipt check; Bitcoin-anchored settlement is a
+different, much slower boundary. These values remain release inputs to approve,
+and every in-flight action retains the exact value used when it was signed.
+
+The BSC Chainstack stream can deliver a filtered log after the following raw
+head. Both BSC wrappers therefore use a 150 ms head-emission grace while
+forwarding logs immediately. Status output reports late-log count and maximum
+observed delay; keep the smallest value supported by long-run evidence. This
+setting consumes no additional RPC calls and must not be applied globally.
+
+Flare uses dRPC for canonical transport, but pre-deployment exact simulation
+uses Ankr because the tested dRPC endpoint rejects contract state overrides.
+Re-evaluate ordinary dRPC calls after deployment rather than assuming the
+transient limitation applies to deployed mode.
+
+HyperEVM is a special provider case. Its official RPC supports contract-state
+reads only at `latest` and has no WebSocket JSON-RPC, so it cannot back a
+coherent pinned snapshot or canonical collector. Use Chainstack's default
+`/evm` endpoint as HTTP primary, `/nanoreth` as a cold HTTP fallback, and its
+`/evm` WSS endpoint for canonical heads and logs. The Info API is HyperCore-only
+and is not part of this runtime. The 2026-09-17 probe confirmed coherent reads
+at least 1,000 blocks behind head; the fixed-state 21-market batch passed.
+The Chainstack endpoint may embed EVM revert bytes in its error message instead
+of a structured data field. The shared exact adapter decodes either shape so a
+reviewed contract rejection remains a negative quote rather than an RPC outage.
+
+The following 120-second canonical smoke committed blocks 46,092,166 through
+46,092,291 with zero gaps, errors, reloads, route failures, or HTTP failures.
+It used 159 HTTP calls and 306,483 WSS bytes. A later 65-block exact smoke kept
+USDC→WHYPE locally positive throughout and completed nine fresh transaction
+estimates plus 56 cached observations. Every candidate became negative after
+gas, so the final exact call was correctly skipped. The run used 30 exact RPC
+calls, with zero errors, gaps, reloads, or transactions.
+
+A later 6,542-block HyperEVM run produced 2,707 auditable locally positive
+observations. Of those, 653 hit the Vault's temporary deposit guards. A pinned
+trace proved that `DTL` originates from the Vault's same-block source-price
+hysteresis check, and the local Vault model reproduces that state. The collector
+now records the guard as a market-local skip before route or exact work. A
+replacement 624-block, 21-market smoke recorded 317 such skips, 260 fresh exact
+audits, zero exact failures, zero gaps, and no restart. Keep preflight enabled
+until longer evidence covers the remaining local/exact failure classes; direct
+mode is not approved from economic profitability alone.
+
+Citrea has no Multicall3 deployment and neither tested free endpoint provides a
+usable standard `newHeads` subscription. Its canonical source therefore polls
+heads over HTTP and fetches four shared log filters per new block; direct pinned
+calls use JSON-RPC batching. The official `rpc.mainnet.citrea.xyz` endpoint is
+primary and `rpc.citreascan.com` is the cold fallback. Both passed the complete
+seven-market fixed-state batch on block 12,747,187 and separate 60-second live
+smokes on 2026-09-17. Each smoke committed 30 blocks and 210 market evaluations
+with zero RPC errors, gaps, reloads, or route failures. Official RPC used 117
+physical HTTP payloads for 1,615 logical calls with a 2.60-second bootstrap;
+CitreaScan used 115 for 1,614 with a 3.06-second bootstrap. Neither interval had
+a relevant market log or locally profitable state. This proves functional
+short-run capacity, not production latency or availability. Citrea is included
+in the planned first launch wave.
+
+All seven Citrea directions now have restricted two-hop exact execution and
+local WCBTC gas pricing, including two paired-principal entry-swap routes. A
+fixed-state full-path test at block 12,755,337 drove all seven through the real
+Satsuma flash and swap path to the executor's economic guard. One route had
+positive token profit before gas, four direct routes reverted `Unprofitable`,
+and both entry routes hit the router minimum-output bound derived from repayment
+and `minimumProfit`. Those are valid economic rejections rather than RPC or
+route failures. Longer gas-inclusive economics and the low-latency transport
+policy remain open.
+
+Ethereum uses Chainstack for bounded fixed-state and canonical exact evidence.
+Ten open directions share six Morpho principal assets and passed one coherent
+block test across their Vault fee ownership, 13 unique exit pools, and principal
+balances. A four-block, ten-market canonical smoke completed with zero errors,
+gaps, reloads, route failures, or transactions. The current significant
+catalog has 25 directions from $1k: nine closed directions remain in the weekly
+watcher, one open `oneFUSE→FUSE` route requires a third-asset entry pipeline,
+and five smaller open directions have no independent executable route. Current
+PnL was not used as a coverage filter. The live exact profile uses a 45-second
+head-silence guard: the generic 15-second guard produced false reconnects during
+normal Ethereum block intervals and reloaded the complete portfolio.
+
+All 10 directions now have direct or two-hop immutable execution and local WETH
+gas pricing. At block 25,997,900 the coherent source/exit/principal batch and all
+10 full executor calls passed. Calls either executed or stopped at a router or
+executor minimum-output/profit guard; none failed on route identity, callback,
+repayment, or token compatibility. The Pancake V3 hop uses its Router02 ABI,
+which this proof caught before deployment.
+
+Ink's five directions passed a coherent fixed-state batch, full executor calls,
+and a pinned fork through the official QuickNode-backed public HTTP endpoint.
+The Slipstream exits use the router for the pools' legacy factory; constructor
+validation now pins `router.factory()` to `pool.factory()` so a router from the
+new factory fails before execution. A 61-block, five-market exact-profile smoke
+over the official public WSS recorded zero gaps, errors, reloads, or route
+failures. No locally profitable state appeared, so it exercised transport and
+local modeling rather than a gas-inclusive exact candidate. The Gelato primary
+returned HTTP 403 from the development environment. Public transport remains an
+availability and disclosure tradeoff, but it is no longer a structural execution
+gap.
+Two additional XAUt0 directions, about $18.2k together, have only their source
+XAUt0/USD₮0 pool and therefore no independent exit. They remain documented but
+outside the executable descriptor batch.
+
+Base paired-principal coverage uses one local optimizer and one restricted
+executor for `principal → deposit token → ICHI → principal`. Two descriptor
+smokes covered 14 new directions for 30 and 31 blocks with zero errors or route
+failures. A later 312-block exact smoke exercised the first 53 bindings with
+zero gaps, errors, or exact failures; the reversible WOLF route remained
+gas-positive in all 312 observations. The 57-constructor read-only deployment
+probe also completed at one pinned block without sending a transaction. Compact
+earlier evidence is in
+`../research/artifacts/experiments/atomic-vault-search/20260917-base-entry-swap-smoke-summary.json`.
+
+## Bounded runs and output
+
+Base pending output is exclusive and refuses to overwrite an existing file:
+
+```bash
+SHADOW_DURATION_SECONDS=300 \
+SHADOW_OUTPUT_FILE=runtime/base-pending-smoke.jsonl \
+npm run collect:shadow
+```
+
+Canonical collectors append inside a directory, so always choose a new one:
+
+```bash
+SHADOW_DURATION_SECONDS=3600 \
+SHADOW_OUTPUT_DIRECTORY=runtime/sonic-hour-01 \
+npm run collect:shadow:sonic
+```
+
+Pending JSONL ends with `kind=summary`. A canonical directory contains the main
+`shadow.jsonl` or compressed equivalent, `status.jsonl`, and `errors.jsonl`.
+Outputs redact RPC URLs and keep only endpoint roles/indexes. `runtime/` and
+`runs/` stay ignored; evidence worth retaining moves to `../research`.
+Exact observations retain preparation, gas-estimation, and final-call latency
+already measured by the adapters; recording them adds no RPC work.
+
+A closed Vault limit is a normal market-local skip. Gap, reorg, unknown event,
+incomplete tick window, inconsistent block identity, model failure, or exhausted
+reconnect policy requires recovery or a fail-closed stop. Positive local or
+exact shadow output is evidence only.
+
+## Selectel atomic-arbitrage host
+
+Atomic-arbitrage shadows and future execution preparation use the dedicated
+Selectel host `135.106.219.153`. The legacy shared host `135.106.167.202` runs
+unrelated applications and must not receive atomic-arbitrage containers, files,
+timers, or releases. The CEX–DEX bot uses a different host and runbook.
+
+Connect with the workstation key explicitly:
+
+```bash
+ssh -i /Users/cvv/.ssh/vocabulary_selectel \
+  -o BatchMode=yes -o ConnectTimeout=20 \
+  root@135.106.219.153
+```
+
+The project root is `/opt/atomic-arbitrage-shadow`; secrets remain below its
+`env/`, runs below `runs/`, and release material below `releases/`. The host has
+2 vCPU, 4 GiB RAM, a 50 GiB local disk, Docker, and intentionally no host
+Node/npm. A 2 GiB low-swappiness swap file is an emergency OOM barrier, not
+normal collector capacity. Build, test, and run through the release image.
+Discover current containers by the `atomic-` prefix instead of a remembered
+mutable name.
+
+Run long-lived collectors with `node` as the container command, not through an
+`npm run` wrapper, so Docker stop signals reach the collector and it can write
+its final status and close compressed output cleanly.
+
+Treat each release as one coherent source snapshot. Do not copy a newer script
+alone onto an older release when its imports may have changed; either stage the
+complete current tree or apply only the reviewed local diff and run its focused
+test in the image. Containers run as UID/GID `1000`; create a manual run
+directory with mode `0700` and that ownership before starting the container.
+
+`atomic-weekly-coverage-watch.timer` performs the cold coverage check every
+Monday at `03:17 UTC`. One run checks Base, BSC, Hedera, Celo, Polygon, Linea,
+Nibiru, Ethereum, Flare, and Flow Vault limits plus the Sonic Balancer dependency.
+Each network uses one latest-block read and one Multicall, with no WSS or block
+loop. Results live below `watch/`. A non-closed result requires manual review;
+the watcher never enables a market automatically. Superseded per-network daily
+timers remain disabled.
+
+Start with bounded diagnostics and never print a container's full environment:
+
+```bash
+date -Is
+docker ps -a --filter name=atomic- \
+  --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}' | head -n 30
+docker system df
+du -sh /opt/atomic-arbitrage-shadow/runs
+```
+
+A running container is not evidence of health; inspect bounded recent logs and
+the last status/error records. Before deleting anything, verify that the exact
+container is stopped, its final status exists, and retained evidence is already
+in `../research`. Remove only that named stopped container. If no build is
+running, unused build cache older than seven days may be pruned with:
+
+```bash
+docker builder prune --force --filter until=168h
+```
+
+Never run `docker system prune`, `docker image prune -a`, or any volume prune on
+the shared host. Never remove non-atomic resources, images used by running
+containers, database volumes, or unresolved runs merely to recover space.
