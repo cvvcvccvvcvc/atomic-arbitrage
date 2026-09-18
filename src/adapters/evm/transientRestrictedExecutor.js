@@ -77,6 +77,13 @@ function revertData(error) {
       return embedded;
     }
   }
+  // JSON-RPC error code 3 is the standard EVM execution revert indicator.
+  // Some providers (notably Sonic) return this without revert data bytes.
+  if (error?.code === 3) return "0x";
+  // Ethers.js marks EVM reverts with CALL_EXCEPTION regardless of data.
+  if (error?.code === "CALL_EXCEPTION") return "0x";
+  // Bare "execution reverted" without embedded hex is still a valid revert.
+  if (/\bexecution reverted\b/iu.test(message)) return "0x";
   return null;
 }
 

@@ -219,6 +219,45 @@ describe("transient pool-flash simulation", function () {
     });
   });
 
+  it("treats a revert without return data as a classified rejection", async function () {
+    const prepared = await prepareTransientPoolFlashExecutor({
+      rpcClient: preparedRpc().client,
+      executorArtifact: artifact,
+      configuration,
+      blockParameter: block,
+    });
+
+    // Sonic-style: JSON-RPC code 3, no data field at all
+    const noData = await estimateTransientPoolFlashExecution({
+      rpcClient: {
+        async request() {
+          throw new JsonRpcError("execution reverted", { code: 3 });
+        },
+      },
+      prepared,
+      amount: 1_000n,
+      primarySharePpm: 1_000_000,
+      deadline: 2_000_000_000n,
+    });
+    expect(noData.executable).to.equal(false);
+    expect(noData.revert).to.include({ name: null, selector: "0x" });
+
+    // Same behavior for eth_call path
+    const noDataCall = await simulateTransientPoolFlashExecution({
+      rpcClient: {
+        async request() {
+          throw new JsonRpcError("execution reverted", { code: 3 });
+        },
+      },
+      prepared,
+      amount: 1_000n,
+      primarySharePpm: 1_000_000,
+      deadline: 2_000_000_000n,
+    });
+    expect(noDataCall.executable).to.equal(false);
+    expect(noDataCall.profit).to.equal(null);
+  });
+
   it("fails closed when the synthetic executor address is occupied", async function () {
     const rpc = preparedRpc();
     rpc.client.request = async (method, params) => {
