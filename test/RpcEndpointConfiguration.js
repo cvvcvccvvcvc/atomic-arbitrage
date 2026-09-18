@@ -1,6 +1,9 @@
 import { expect } from "chai";
 
-import { configuredRpcUrls } from "../src/config/configuredRpcUrls.js";
+import {
+  configuredExplicitRpcUrls,
+  configuredRpcUrls,
+} from "../src/config/configuredRpcUrls.js";
 import { rpcEndpointRetryPlan } from "../src/config/rpcEndpointRetryPlan.js";
 import {
   isRetryableRpcError,
@@ -48,6 +51,24 @@ describe("RPC endpoint configuration", function () {
       "https://primary.invalid",
       "https://fallback-a.invalid",
       "https://fallback-b.invalid",
+    ]);
+  });
+
+  it("resolves an independent exact-audit provider role", function () {
+    expect(
+      configuredExplicitRpcUrls({
+        primaryName: "SHADOW_EXACT_RPC_URL",
+        fallbackName: "SHADOW_EXACT_RPC_FALLBACK_URLS",
+        scheme: "http",
+        environment: {
+          SHADOW_EXACT_RPC_URL: "https://exact.invalid",
+          SHADOW_EXACT_RPC_FALLBACK_URLS:
+            "https://fallback.invalid,https://exact.invalid",
+        },
+      }),
+    ).to.deep.equal([
+      "https://exact.invalid",
+      "https://fallback.invalid",
     ]);
   });
 

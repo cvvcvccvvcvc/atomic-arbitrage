@@ -1,0 +1,361 @@
+import { expect } from "chai";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { Transaction, Wallet, keccak256 } from "ethers";
+
+import { FileActionGuard } from "../src/adapters/persistence/fileActionGuard.js";
+import { FileExecutionQueue } from "../src/adapters/persistence/fileExecutionQueue.js";
+import {
+  executeUnsignedExecutionIntentBatch,
+  executeUnsignedExecutionIntent,
+  verifySignedExecutionIntent,
+} from "../src/app/services/executionIntentActionService.js";
+
+const PRIVATE_KEY = `0x${"11".repeat(32)}`;
+const executorAddress = "0x2000000000000000000000000000000000000002";
+
+function intent(wallet, overrides = {}) {
+  const { nonce = 7, marketId = "market", ...rest } = overrides;
+  const transaction = Transaction.from({
+    type: 0,
+    chainId: 1n,
+    nonce,
+    gasPrice: 10n,
+    gasLimit: 120_000n,
+    to: executorAddress,
+    value: 0n,
+    data: "0x1234",
+  });
+  return {
+    marketId,
+    chainId: 1n,
+    nonce,
+    sender: wallet.address,
+    executorAddress,
+    exactBlockNumber: 123,
+    exactBlockHash: `0x${"22".repeat(32)}`,
+    gasLimit: 120_000n,
+    auditedGasPriceWei: 10n,
+    transactionMinimumProfit: 5n,
+    exactProfit: 7n,
+    runtimeHash: `0x${"44".repeat(32)}`,
+    unsignedTransactionHash: keccak256(transaction.unsignedSerialized),
+    calldataHash: keccak256("0x1234"),
+    unsignedSerialized: transaction.unsignedSerialized,
+    transaction: transaction.toJSON(),
+    ...rest,
+  };
+}
+
+function authorizedPolicy(marketId = "market") {
+  return {
+    marketId,
+    requiredConfirmations: 2,
+    maximumReplacementScanBlocks: 256,
+  };
+}
+
+describe("execution intent action service", function () {
+  let directory;
+  let guard;
+  let wallet;
+
+  beforeEach(async function () {
+    directory = await mkdtemp(path.join(os.tmpdir(), "atomic-submit-"));
+    guard = new FileActionGuard({
+      statePath: path.join(directory, "pending-action.json"),
+    });
+    wallet = new Wallet(PRIVATE_KEY);
+  });
+
+  afterEach(async function () {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("persists the signed identity before the first submit effect", async function () {
+    let pendingAtSubmit = null;
+    const result = await executeUnsignedExecutionIntent({
+      guard,
+      signer: wallet,
+      submitter: {
+        async submitRawTransaction(raw) {
+          pendingAtSubmit = await guard.pending();
+          return keccak256(raw);
+        },
+      },
+      intent: intent(wallet),
+      authorizedPolicy: authorizedPolicy(),
+    });
+
+    expect(pendingAtSubmit).to.include({
+      operationId: result.transactionHash,
+      phase: "signed",
+    });
+    expect(pendingAtSubmit.details).to.include({
+      preflightMode: "required",
+      requiredConfirmations: 2,
+      maximumReplacementScanBlocks: 256,
+    });
+    expect(await guard.pending()).to.include({
+      operationId: result.transactionHash,
+      phase: "submitted",
+    });
+  });
+
+  it("keeps an unknown submission durably unresolved", async function () {
+    let failure = null;
+    try {
+      await executeUnsignedExecutionIntent({
+        guard,
+        signer: wallet,
+        submitter: {
+          async submitRawTransaction() {
+            throw Object.assign(new Error("response lost"), { code: "TIMEOUT" });
+          },
+        },
+        intent: intent(wallet),
+        authorizedPolicy: authorizedPolicy(),
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure?.message).to.equal("response lost");
+    const pending = await guard.pending();
+    expect(pending.phase).to.equal("submission-unknown");
+    expect(pending.lastObservation).to.deep.equal({ errorCode: "TIMEOUT" });
+  });
+
+  it("persists direct-mode evidence without inventing an exact profit", async function () {
+    await executeUnsignedExecutionIntent({
+      guard,
+      signer: wallet,
+      submitter: {
+        async submitRawTransaction(raw) {
+          return keccak256(raw);
+        },
+      },
+      intent: intent(wallet, {
+        preflightMode: "disabled",
+        exactProfit: null,
+      }),
+      authorizedPolicy: authorizedPolicy(),
+    });
+
+    expect((await guard.pending()).details).to.include({
+      preflightMode: "disabled",
+      exactProfit: null,
+    });
+  });
+
+  it("rejects an unknown preflight mode before durable state or submission", async function () {
+    let submissions = 0;
+    let failure = null;
+    try {
+      await executeUnsignedExecutionIntent({
+        guard,
+        signer: wallet,
+        submitter: {
+          async submitRawTransaction() {
+            submissions += 1;
+          },
+        },
+        intent: intent(wallet, { preflightMode: "sometimes" }),
+        authorizedPolicy: authorizedPolicy(),
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure?.message).to.equal(
+      "preflightMode must be required or disabled",
+    );
+    expect(submissions).to.equal(0);
+    expect(await guard.pending()).to.equal(null);
+  });
+
+  it("rejects a signer mutation before durable state or submission", async function () {
+    let submissions = 0;
+    let failure = null;
+    try {
+      await executeUnsignedExecutionIntent({
+        guard,
+        signer: {
+          signTransaction(transaction) {
+            return wallet.signTransaction({ ...transaction, nonce: 8 });
+          },
+        },
+        submitter: {
+          async submitRawTransaction() {
+            submissions += 1;
+          },
+        },
+        intent: intent(wallet),
+        authorizedPolicy: authorizedPolicy(),
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure?.message).to.equal("signer changed the audited unsigned transaction");
+    expect(submissions).to.equal(0);
+    expect(await guard.pending()).to.equal(null);
+  });
+
+  it("verifies sender recovery as part of signed intent identity", async function () {
+    const other = new Wallet(`0x${"33".repeat(32)}`);
+    const unsigned = intent(wallet);
+    const signed = await other.signTransaction(unsigned.transaction);
+    expect(() => verifySignedExecutionIntent(unsigned, signed)).to.throw(
+      "sender does not match",
+    );
+  });
+
+  it("submits a contiguous batch in nonce order after signing all intents", async function () {
+    const queue = new FileExecutionQueue({
+      statePath: path.join(directory, "pending-transactions.json"),
+    });
+    const order = [];
+    const batch = [
+      intent(wallet, { nonce: 7, marketId: "first" }),
+      intent(wallet, { nonce: 8, marketId: "second" }),
+    ];
+    const result = await executeUnsignedExecutionIntentBatch({
+      queue,
+      signer: {
+        async signTransaction(transaction) {
+          order.push(`sign-${transaction.nonce}`);
+          return wallet.signTransaction(transaction);
+        },
+      },
+      submitter: {
+        async submitRawTransaction(raw) {
+          const transaction = Transaction.from(raw);
+          const queued = await queue.entries();
+          expect(queued.at(-1)).to.include({
+            operationId: transaction.hash,
+            phase: "signed",
+          });
+          order.push(`submit-${transaction.nonce}`);
+          return transaction.hash;
+        },
+      },
+      entries: batch.map((entry) => ({
+        intent: entry,
+        authorizedPolicy: authorizedPolicy(entry.marketId),
+      })),
+      availableNativeBalanceWei: 3_000_000n,
+    });
+
+    expect(result).to.have.length(2);
+    expect(order).to.deep.equal(["sign-7", "sign-8", "submit-7", "submit-8"]);
+    expect((await queue.entries()).map(({ phase }) => phase)).to.deep.equal([
+      "submitted",
+      "submitted",
+    ]);
+  });
+
+  it("stops the batch after an unknown submission and does not queue a later nonce", async function () {
+    const queue = new FileExecutionQueue({
+      statePath: path.join(directory, "pending-transactions.json"),
+    });
+    const batch = [7, 8, 9].map((nonce) =>
+      intent(wallet, { nonce, marketId: `market-${nonce}` }),
+    );
+    const submittedNonces = [];
+    let failure = null;
+    try {
+      await executeUnsignedExecutionIntentBatch({
+        queue,
+        signer: wallet,
+        submitter: {
+          async submitRawTransaction(raw) {
+            const transaction = Transaction.from(raw);
+            submittedNonces.push(transaction.nonce);
+            if (transaction.nonce === 8) {
+              throw Object.assign(new Error("response lost"), { code: "TIMEOUT" });
+            }
+            return transaction.hash;
+          },
+        },
+        entries: batch.map((entry) => ({
+          intent: entry,
+          authorizedPolicy: authorizedPolicy(entry.marketId),
+        })),
+        availableNativeBalanceWei: 4_000_000n,
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure?.message).to.equal("response lost");
+    expect(submittedNonces).to.deep.equal([7, 8]);
+    const queued = await queue.entries();
+    expect(queued.map(({ details }) => details.nonce)).to.deep.equal(["7", "8"]);
+    expect(queued.map(({ phase }) => phase)).to.deep.equal([
+      "submitted",
+      "submission-unknown",
+    ]);
+  });
+
+  it("rejects insufficient gas balance before signing or durable state", async function () {
+    const queue = new FileExecutionQueue({
+      statePath: path.join(directory, "pending-transactions.json"),
+    });
+    let signed = 0;
+    let failure = null;
+    try {
+      await executeUnsignedExecutionIntentBatch({
+        queue,
+        signer: {
+          async signTransaction(transaction) {
+            signed += 1;
+            return wallet.signTransaction(transaction);
+          },
+        },
+        submitter: { async submitRawTransaction() {} },
+        entries: [
+          {
+            intent: intent(wallet),
+            authorizedPolicy: authorizedPolicy(),
+          },
+        ],
+        availableNativeBalanceWei: 1n,
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure?.message).to.include("insufficient native balance");
+    expect(signed).to.equal(0);
+    expect(await queue.entries()).to.deep.equal([]);
+  });
+
+  it("rejects a nonce gap before signing", async function () {
+    const queue = new FileExecutionQueue({
+      statePath: path.join(directory, "pending-transactions.json"),
+    });
+    let signed = 0;
+    let failure = null;
+    try {
+      await executeUnsignedExecutionIntentBatch({
+        queue,
+        signer: { async signTransaction() { signed += 1; } },
+        submitter: { async submitRawTransaction() {} },
+        entries: [
+          { intent: intent(wallet), authorizedPolicy: authorizedPolicy() },
+          {
+            intent: intent(wallet, { nonce: 9, marketId: "second" }),
+            authorizedPolicy: authorizedPolicy("second"),
+          },
+        ],
+        availableNativeBalanceWei: 4_000_000n,
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure?.message).to.include("nonces must be contiguous");
+    expect(signed).to.equal(0);
+  });
+});

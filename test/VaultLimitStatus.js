@@ -49,6 +49,7 @@ describe("Vault limit watch", function () {
       "nibiru",
       "ethereum",
       "flare",
+      "flow",
     ]);
     expect(vaultLimitWatchProfile("base").candidates).to.equal(
       BASE_VAULT_LIMIT_WATCHLIST,
@@ -92,6 +93,7 @@ describe("Vault limit watch", function () {
       nibiru: [6900, 4, 40_760],
       ethereum: [1, 9, 161_740],
       flare: [14, 7, 232_800],
+      flow: [747, 17, 1_129_744],
     };
     for (const [network, [chainId, count, tvlUsd]] of Object.entries(expected)) {
       const candidates = COLD_VAULT_LIMIT_WATCHLISTS[network];

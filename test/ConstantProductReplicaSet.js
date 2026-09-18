@@ -84,6 +84,21 @@ describe("constant-product replica set", function () {
     expect(currentView.pools[0]).to.include({ reserve0: 120_000n, reserve1: 40_000n });
   });
 
+  it("quotes a sequential round trip on isolated pool state", async function () {
+    const { replica } = harness();
+    await replica.bootstrap(100);
+    const view = replica.readView();
+    const session = view.createQuoteSession();
+
+    const entry = session.quoteExactInput("hydrex", TOKEN0, 10_000n);
+    const exit = session.quoteExactInput("hydrex", TOKEN1, entry.amountOut);
+    const fresh = view.quoteExactInput("hydrex", TOKEN1, entry.amountOut);
+
+    expect(exit.amountOut).to.be.greaterThan(fresh.amountOut);
+    expect(exit.amountOut).to.be.lessThan(10_000n);
+    expect(view.pools[0]).to.include({ reserve0: 100_000n, reserve1: 50_000n });
+  });
+
   it("projects Sync and refreshed fee locally without provider reads", async function () {
     const { replica, calls } = harness();
     await replica.bootstrap(100);

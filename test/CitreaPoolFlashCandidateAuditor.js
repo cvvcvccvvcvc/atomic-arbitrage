@@ -1,0 +1,115 @@
+import { expect } from "chai";
+
+import {
+  CitreaPoolFlashCandidateAuditor,
+  supportsCitreaPoolFlashCandidate,
+} from "../src/app/services/citreaPoolFlashCandidateAuditor.js";
+import { CITREA_REVIEW_MARKETS } from "../src/config/markets/citreaReviewMarkets.js";
+
+describe("Citrea pool-flash exact audit binding", function () {
+  it("admits all seven immutable two-hop routes", function () {
+    const supported = CITREA_REVIEW_MARKETS.filter((spec) =>
+      supportsCitreaPoolFlashCandidate({
+        spec,
+        selected: {
+          funding: { ...spec.funding.candidates[0], feeBps: 1 },
+          route: spec.routes[0],
+          plan: { strategyKind: spec.strategy?.kind ?? "deposit" },
+        },
+      }),
+    );
+    expect(supported.map(({ id }) => id)).to.deep.equal([
+      "citrea-ctr-ctusd",
+      "citrea-ctusd-ctr",
+      "citrea-ctr-suma",
+      "citrea-ctusd-suma",
+      "citrea-wcbtc-ctusd",
+      "citrea-usdc-wcbtc-entry",
+      "citrea-suma-ctr-entry",
+    ]);
+  });
+
+  it("exposes direct calldata preparation for reviewed Citrea markets", async function () {
+    const spec = CITREA_REVIEW_MARKETS.find(
+      ({ id }) => id === "citrea-wcbtc-ctusd",
+    );
+    const selected = {
+      funding: { ...spec.funding.candidates[0], feeBps: 1 },
+      route: spec.routes[0],
+      plan: {
+        strategyKind: "deposit",
+        locallyProfitable: true,
+        candidate: { amount: 1_000n },
+        localNetProfitBaseUnits: 100n,
+        marketFingerprint: {},
+      },
+    };
+    const auditor = new CitreaPoolFlashCandidateAuditor({
+      rpcClient: { async request() { throw new Error("unexpected route RPC"); } },
+      executorArtifact: { abi: [{}], bytecode: "0x01" },
+      async prepare() {
+        return {
+          mode: "deployed",
+          executorAddress: "0x2000000000000000000000000000000000000002",
+          operator: "0x4000000000000000000000000000000000000004",
+          runtimeHash: `0x${"11".repeat(32)}`,
+          executorInterface: { encodeFunctionData() { return "0x1234"; } },
+        };
+      },
+    });
+
+    const result = await auditor.prepareExecution({
+      spec,
+      block: { number: 100, hash: `0x${"ab".repeat(32)}`, timestamp: 200 },
+      selected,
+      minimumProfit: 51n,
+      gasLimit: 150n,
+    });
+    expect(result.executionCall).to.include({ data: "0x1234", gas: "0x96" });
+  });
+
+  it("uses paired principal as the entry-swap flash amount", async function () {
+    const spec = CITREA_REVIEW_MARKETS.find(
+      ({ id }) => id === "citrea-usdc-wcbtc-entry",
+    );
+    let executionArguments = null;
+    const auditor = new CitreaPoolFlashCandidateAuditor({
+      rpcClient: { async request() { throw new Error("unexpected route RPC"); } },
+      executorArtifact: { abi: [{}], bytecode: "0x01" },
+      async prepare() {
+        return {
+          mode: "deployed",
+          executorAddress: "0x2000000000000000000000000000000000000002",
+          operator: "0x4000000000000000000000000000000000000004",
+          runtimeHash: `0x${"11".repeat(32)}`,
+          executorInterface: {
+            encodeFunctionData(_name, args) {
+              executionArguments = args;
+              return "0x1234";
+            },
+          },
+        };
+      },
+    });
+    const result = await auditor.prepareExecution({
+      spec,
+      block: { number: 100, hash: `0x${"ab".repeat(32)}`, timestamp: 200 },
+      selected: {
+        funding: { ...spec.funding.candidates[0], feeBps: 1 },
+        route: spec.routes[0],
+        plan: {
+          strategyKind: "entry-swap",
+          locallyProfitable: true,
+          candidate: { amount: 1_000n },
+          principal: { amount: 2_000n },
+          localNetProfitBaseUnits: 100n,
+          marketFingerprint: {},
+        },
+      },
+      minimumProfit: 51n,
+      gasLimit: 150n,
+    });
+    expect(result.ready).to.equal(true);
+    expect(executionArguments[0]).to.equal(2_000n);
+  });
+});

@@ -121,6 +121,7 @@ describe("concentrated-liquidity replica set", function () {
       expectedPoolImplementationAddress:
         "0x0000000000000000000000000000000000000030",
       expectedPoolImplementationCodeHash: `0x${"12".repeat(32)}`,
+      multicallAddress: null,
     };
     const calls = [];
     const replicas = new ConcentratedLiquidityReplicaSet({
@@ -139,6 +140,7 @@ describe("concentrated-liquidity replica set", function () {
         pool.expectedPoolImplementationAddress,
       expectedPoolImplementationCodeHash:
         pool.expectedPoolImplementationCodeHash,
+      multicallAddress: null,
     });
   });
 
@@ -157,6 +159,21 @@ describe("concentrated-liquidity replica set", function () {
     expect((await oldView.quoteExactInput("pancake", "unused", 1n)).amountOut).to.equal(100n);
     expect((await currentView.quoteExactInput("pancake", "unused", 1n)).amountOut).to.equal(102n);
     expect(currentView.pools.map((pool) => pool.feePips)).to.deep.equal([100, 80]);
+  });
+
+  it("publishes a refreshed dynamic fee on a block without pool logs", async function () {
+    const { replicas } = harness();
+    await replicas.bootstrap(100);
+
+    await replicas.commitBlock({
+      block: block(101, "0x101", "0x100"),
+      logs: [],
+      feePipsByPool: new Map([["aerodrome", 125]]),
+    });
+
+    expect(
+      replicas.readView().pools.find(({ id }) => id === "aerodrome").feePips,
+    ).to.equal(125);
   });
 
   it("rebuilds every pool at the target block after a parent-hash mismatch", async function () {

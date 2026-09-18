@@ -3,6 +3,8 @@ import { expect } from "chai";
 import {
   BSC_REVIEW_MARKETS,
   BSC_REVIEW_MARKETS_BY_ID,
+  bscPoolFlashExecutorConfiguration,
+  supportsBscPoolFlashExecutor,
 } from "../src/config/markets/bscReviewMarkets.js";
 import { exactInputRoutes } from "../src/domain/exactInputRoute.js";
 
@@ -101,5 +103,53 @@ describe("BSC review market batch", function () {
         ),
       ).size,
     ).to.equal(10);
+  });
+
+  it("prices USDT settlement gas through one shared WBNB/USDT pool", function () {
+    for (const id of ["bsc-usdt-eth", "bsc-usdt-the"]) {
+      const market = BSC_REVIEW_MARKETS_BY_ID[id];
+      expect(market.gasPriceRoute).to.deep.equal({
+        id: "bsc-wbnb-usdt-gas",
+        poolIds: ["usdt-wbnb-1bp"],
+        tokenPath: [
+          "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
+          "0x55d398326f99059fF775485246999027B3197955",
+        ],
+        boundToLoadedLiquidity: true,
+      });
+      expect(market.auxiliaryPools.map(({ id: poolId }) => poolId)).to.deep.equal([
+        "usdt-wbnb-1bp",
+      ]);
+    }
+  });
+
+  it("binds all seven direct portfolios to Aave and immutable exits", function () {
+    const supported = BSC_REVIEW_MARKETS.filter(supportsBscPoolFlashExecutor);
+    expect(supported).to.have.length(7);
+    for (const market of supported) {
+      const config = bscPoolFlashExecutorConfiguration(market);
+      expect(config).to.include({
+        expectedChainId: 56,
+        lenderProtocol: 2,
+        expectedLenderFee: 5,
+        vaultAddress: market.vaultSpec.vaultAddress,
+      });
+      if (market.id === "bsc-usdt-the") {
+        expect(config).to.include({
+          primaryExitProtocol: 3,
+          secondaryExitProtocol: 0,
+          primaryExitPoolAddress: market.exitPools[0].poolAddress,
+          primaryExitRouterAddress: market.exitPools[0].poolAddress,
+          secondaryExitPoolAddress: "0x0000000000000000000000000000000000000000",
+        });
+      } else {
+        expect(config).to.include({
+          primaryExitProtocol: 0,
+          secondaryExitProtocol: 0,
+          primaryExitPoolAddress: market.exitPools[0].poolAddress,
+          secondaryExitPoolAddress: market.exitPools[1].poolAddress,
+        });
+      }
+    }
   });
 });

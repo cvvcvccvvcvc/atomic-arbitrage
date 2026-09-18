@@ -22,6 +22,15 @@ function childReplica({ model, poolId, failAt = null, hashFor = (number) => `0x$
       quoteExactInput(id, tokenIn, amountIn) {
         return { model, id, tokenIn, amountIn, blockNumber: captured.number };
       },
+      createQuoteSession() {
+        let calls = 0;
+        return Object.freeze({
+          quoteExactInput(id, tokenIn, amountIn) {
+            calls += 1;
+            return { model, id, tokenIn, amountIn, calls };
+          },
+        });
+      },
     });
   const update = async (argument) => {
     const number = Number(argument?.block?.number ?? argument?.number ?? argument);
@@ -93,6 +102,16 @@ describe("mixed exit-pool replica set", function () {
       model: "volatile-constant-product",
       blockNumber: 100,
     });
+  });
+
+  it("keeps independent sequential state for each curve owner", async function () {
+    const replica = mixed();
+    await replica.bootstrap(100);
+    const session = replica.readView().createQuoteSession();
+
+    expect(session.quoteExactInput("v3", TOKEN0, 1n)).to.include({ calls: 1 });
+    expect(session.quoteExactInput("classic", TOKEN0, 1n)).to.include({ calls: 1 });
+    expect(session.quoteExactInput("v3", TOKEN1, 1n)).to.include({ calls: 2 });
   });
 
   it("keeps the published generation when one curve model fails to advance", async function () {

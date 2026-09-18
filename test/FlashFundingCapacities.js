@@ -29,6 +29,7 @@ describe("flash funding capacities", function () {
       ]),
       blockTag: 101,
       from: "0x0000000000000000000000000000000000000003",
+      multicallAddress: null,
       async read(input) {
         observed = input;
         return [[123n]];
@@ -36,6 +37,7 @@ describe("flash funding capacities", function () {
     });
 
     expect(observed.blockTag).to.equal(101);
+    expect(observed.multicallAddress).to.equal(null);
     expect(observed.requests).to.deep.equal([request]);
     expect(result.get("shared")).to.equal(123n);
   });

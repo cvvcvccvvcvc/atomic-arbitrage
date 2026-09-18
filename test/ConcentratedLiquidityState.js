@@ -214,6 +214,39 @@ describe("concentrated-liquidity state", function () {
     ).to.deep.equal(expected);
   });
 
+  it("normalizes a Ramses indexed-position Mint event", function () {
+    const iface = new Interface([
+      "event Mint(address sender, address indexed owner, uint256 index, int24 indexed tickLower, int24 indexed tickUpper, uint128 amount, uint256 amount0, uint256 amount1)",
+    ]);
+    const encoded = iface.encodeEventLog(iface.getEvent("Mint"), [
+      "0x0000000000000000000000000000000000000001",
+      "0x0000000000000000000000000000000000000002",
+      297_118n,
+      7,
+      8,
+      1_710_973_942_528_000n,
+      1n,
+      2n,
+    ]);
+
+    expect(
+      decodeConcentratedLiquidityLog({
+        topics: encoded.topics,
+        data: encoded.data,
+        transactionIndex: 3,
+        logIndex: 4,
+      }),
+    ).to.deep.equal({
+      kind: "mint",
+      tickLower: 7,
+      tickUpper: 8,
+      liquidity: 1_710_973_942_528_000n,
+      owner: "0x0000000000000000000000000000000000000002",
+      transactionIndex: 3,
+      logIndex: 4,
+    });
+  });
+
   it("fails closed when a quote reaches an unloaded bitmap word", async function () {
     const incomplete = {
       chainId: 8453,

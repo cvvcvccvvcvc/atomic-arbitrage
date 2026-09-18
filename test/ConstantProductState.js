@@ -69,6 +69,7 @@ describe("constant-product local state", function () {
       transferFeeAmount: 100n,
       amountInReceived: received,
       amountInAfterFee: afterPoolFee,
+      reserve1After: state.reserve1 + received,
       amountOut:
         (afterPoolFee * state.reserve0) / (state.reserve1 + afterPoolFee),
     });

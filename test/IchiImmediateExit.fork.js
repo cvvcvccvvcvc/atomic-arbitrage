@@ -256,7 +256,7 @@ describe("local ICHI immediate-exit model on the Base fork", function () {
       if (process.env.REPORT_ICHI_MODEL === "1") console.log(JSON.stringify(metrics));
 
       // The view snapshot omits fees accrued since the last position poke. The
-      // model only selects a size; a full executor simulation remains required.
+      // model only selects a size; execution must first refresh the fee state.
       expect(BigInt(metrics.shareErrorPpm)).to.be.lessThan(1_000n);
       expect(BigInt(metrics.wethErrorPpm)).to.be.lessThan(1_000n);
       expect(BigInt(metrics.usdcErrorPpm)).to.be.lessThan(1_000n);

@@ -1,11 +1,11 @@
 import { expect } from "chai";
 
-import { evaluatePoolFlashCandidate } from "../src/app/services/evaluatePoolFlashCandidate.js";
+import { evaluateGasInclusiveExactCandidate } from "../src/app/services/evaluateGasInclusiveExactCandidate.js";
 
-describe("pool-flash candidate evaluator", function () {
+describe("gas-inclusive exact candidate evaluator", function () {
   it("rejects a micro-profit after one gas estimate without exact simulation", async function () {
     let exactCalls = 0;
-    const result = await evaluatePoolFlashCandidate({
+    const result = await evaluateGasInclusiveExactCandidate({
       localProfit: 179n,
       gasPriceWei: 650_000_000_000n,
       gasLimitMultiplierBps: 12_000n,
@@ -38,7 +38,7 @@ describe("pool-flash candidate evaluator", function () {
   it("uses the maximum gas cost as the exact and transaction profit floor", async function () {
     let exactMinimumProfit;
     let exactGasLimit;
-    const result = await evaluatePoolFlashCandidate({
+    const result = await evaluateGasInclusiveExactCandidate({
       localProfit: 20_000n,
       gasPriceWei: 10n,
       async estimateExecution() {
@@ -65,8 +65,44 @@ describe("pool-flash candidate evaluator", function () {
     });
   });
 
+  it("uses one final simulation with a reviewed production gas cap", async function () {
+    let estimates = 0;
+    let simulations = 0;
+    const result = await evaluateGasInclusiveExactCandidate({
+      localProfit: 20_000n,
+      gasPriceWei: 10n,
+      reviewedGasLimit: 1_500n,
+      async estimateExecution() {
+        estimates += 1;
+        throw new Error("production cap must skip estimation");
+      },
+      async simulateExecution({ minimumProfit, gasLimit }) {
+        simulations += 1;
+        expect(minimumProfit).to.equal(15_001n);
+        expect(gasLimit).to.equal(1_500n);
+        return { executable: true, profit: 19_000n };
+      },
+      async priceNativeCost({ nativeCostWei, gasLimit }) {
+        expect(nativeCostWei).to.equal(15_000n);
+        expect(gasLimit).to.equal(1_500n);
+        return 15_000n;
+      },
+    });
+
+    expect(estimates).to.equal(0);
+    expect(simulations).to.equal(1);
+    expect(result).to.include({
+      executable: true,
+      gasProfitable: true,
+      gasLimit: 1_500n,
+      gasLimitSource: "reviewed-cap",
+      exactNetAfterMaximumGas: 4_000n,
+    });
+    expect(result.estimate).to.equal(null);
+  });
+
   it("fails closed on an estimate or exact contract rejection", async function () {
-    const estimateRejected = await evaluatePoolFlashCandidate({
+    const estimateRejected = await evaluateGasInclusiveExactCandidate({
       localProfit: 10n,
       gasPriceWei: 1n,
       async estimateExecution() {
@@ -83,9 +119,10 @@ describe("pool-flash candidate evaluator", function () {
       executable: false,
       gasProfitable: false,
       reason: "gas-estimation-reverted",
+      gasLimitSource: "estimated",
     });
 
-    const exactRejected = await evaluatePoolFlashCandidate({
+    const exactRejected = await evaluateGasInclusiveExactCandidate({
       localProfit: 10_000n,
       gasPriceWei: 1n,
       async estimateExecution() {

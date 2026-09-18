@@ -182,6 +182,43 @@ describe("transient pool-flash simulation", function () {
     expect(failure.message).to.equal("rate limited");
   });
 
+  it("decodes providers that embed revert output only in the error message", async function () {
+    const prepared = await prepareTransientPoolFlashExecutor({
+      rpcClient: preparedRpc().client,
+      executorArtifact: artifact,
+      configuration,
+      blockParameter: block,
+    });
+    const revert = new Interface(["error Error(string)"]).encodeErrorResult(
+      "Error",
+      ["DTL"],
+    );
+    const rejected = await estimateTransientPoolFlashExecution({
+      rpcClient: {
+        async request() {
+          throw new JsonRpcError(
+            `Failed to estimate gas: RevertError { output: Some(${revert}) }`,
+            { code: -32603 },
+          );
+        },
+      },
+      prepared,
+      amount: 1_000n,
+      primarySharePpm: 1_000_000,
+      deadline: 2_000_000_000n,
+    });
+
+    expect(rejected).to.deep.include({
+      executable: false,
+      revert: {
+        name: "Error",
+        selector: revert.slice(0, 10),
+        args: ["DTL"],
+        message: `Failed to estimate gas: RevertError { output: Some(${revert}) }`,
+      },
+    });
+  });
+
   it("fails closed when the synthetic executor address is occupied", async function () {
     const rpc = preparedRpc();
     rpc.client.request = async (method, params) => {

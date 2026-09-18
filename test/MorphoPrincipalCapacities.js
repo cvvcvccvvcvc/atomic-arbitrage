@@ -7,6 +7,8 @@ import {
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const WETH = "0x4200000000000000000000000000000000000006";
+const HYPEREVM_MORPHO = "0x68e37dE8d93d3496ae143F2E900490f6280C57cD";
+const ETHEREUM_MORPHO = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb";
 
 function market(id, depositTokenIndex, token0 = WETH, token1 = USDC) {
   return {
@@ -56,9 +58,32 @@ describe("Morpho principal capacities", function () {
     expect(called).to.equal(false);
   });
 
+  it("uses the reviewed Ethereum Morpho deployment", function () {
+    const principal = morphoPrincipal({ ...market("ethereum", 1), chainId: 1 });
+
+    expect(principal.holder).to.equal(ETHEREUM_MORPHO);
+    expect(principal.token).to.equal(USDC);
+  });
+
   it("fails closed on an unreviewed Morpho chain", function () {
-    expect(() => morphoPrincipal({ ...market("x", 1), chainId: 1 })).to.throw(
-      "no reviewed Morpho deployment for chain 1",
+    expect(() => morphoPrincipal({ ...market("x", 1), chainId: 10 })).to.throw(
+      "no reviewed Morpho deployment for chain 10",
     );
+  });
+
+  it("uses the reviewed HyperEVM Morpho deployment", function () {
+    const principal = morphoPrincipal({ ...market("hyper", 1), chainId: 999 });
+
+    expect(principal.holder).to.equal(HYPEREVM_MORPHO);
+    expect(principal.token).to.equal(USDC);
+  });
+
+  it("can fund the paired token for an entry-swap strategy", function () {
+    const principal = morphoPrincipal({
+      ...market("entry", 1),
+      funding: { protocol: "morpho", tokenIndex: 0 },
+    });
+
+    expect(principal.token).to.equal(WETH);
   });
 });

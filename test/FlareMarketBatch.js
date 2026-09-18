@@ -104,7 +104,7 @@ describe("Flare review market batch", function () {
       });
       expect(config.expectedLenderFee).to.be.greaterThan(0);
       expect(config.expectedLenderPoolCodeHash).to.match(/^0x[0-9a-f]{64}$/);
-      expect(config.expectedPrimaryExitFee).to.be.greaterThan(0);
+      expect(config.expectedPrimaryExitRouteKey).to.be.greaterThan(0);
     }
     expect(() => flareExecutorConfiguration({})).to.throw(
       "market must be a reviewed Flare market descriptor",

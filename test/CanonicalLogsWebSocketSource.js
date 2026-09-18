@@ -186,4 +186,75 @@ describe("canonical logs WebSocket source", function () {
     ]);
     expect(socket.closed).to.equal(true);
   });
+
+  it("can hold heads briefly so provider-late logs arrive before block closure", async function () {
+    const socket = new FakeWebSocket();
+    const scheduled = [];
+    const cleared = [];
+    const events = [];
+    let now = 100;
+    const source = new CanonicalLogsWebSocketSource({
+      url: "wss://unused.invalid",
+      logFilters: [{ address: ["0x0000000000000000000000000000000000000001"] }],
+      headEmissionDelayMs: 150,
+      webSocketFactory() {
+        queueMicrotask(() => socket.emit("open"));
+        return socket;
+      },
+      setTimer(callback, milliseconds) {
+        const timer = { callback, milliseconds };
+        scheduled.push(timer);
+        return timer;
+      },
+      clearTimer(timer) {
+        cleared.push(timer);
+      },
+      now: () => now,
+    });
+
+    await source.start({ onEvent: (event) => events.push(event) });
+    socket.notify("subscription-1", {
+      number: "0x65",
+      hash: hash(101),
+      parentHash: hash(100),
+      timestamp: "0x44c",
+    });
+    now = 125;
+    socket.notify("subscription-2", {
+      address: "0x0000000000000000000000000000000000000001",
+      topics: [hash(9)],
+      data: "0x",
+      blockNumber: "0x64",
+      blockHash: hash(100),
+      transactionHash: hash(999),
+      transactionIndex: "0x2",
+      logIndex: "0x3",
+      removed: false,
+    });
+
+    expect(events.map(({ kind }) => kind)).to.deep.equal(["canonical-log"]);
+    expect(events[0].lateAfterChildHeadMs).to.equal(25);
+    const delayedHead = scheduled.find(({ milliseconds }) => milliseconds === 150);
+    expect(delayedHead).to.not.equal(undefined);
+    delayedHead.callback();
+    expect(events.map(({ kind }) => kind)).to.deep.equal([
+      "canonical-log",
+      "canonical-head",
+    ]);
+
+    socket.notify("subscription-1", {
+      number: "0x66",
+      hash: hash(102),
+      parentHash: hash(101),
+      timestamp: "0x44d",
+    });
+    const pendingHead = scheduled.filter(({ milliseconds }) => milliseconds === 150).at(-1);
+    source.stop();
+    expect(cleared).to.include(pendingHead);
+    pendingHead.callback();
+    expect(events.map(({ kind }) => kind)).to.deep.equal([
+      "canonical-log",
+      "canonical-head",
+    ]);
+  });
 });

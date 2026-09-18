@@ -3,6 +3,7 @@ import { expect } from "chai";
 import {
   localIchiExitFingerprint,
   localIchiPancakeFingerprint,
+  planLocalIchiEntrySwapCandidate,
   planLocalIchiExitCandidate,
   planLocalIchiParallelExitCandidate,
   planLocalIchiPancakeCandidate,
@@ -58,6 +59,79 @@ function marketView() {
 }
 
 describe("local ICHI Pancake candidate planner", function () {
+  it("plans an entry-swap candidate in principal-token units", async function () {
+    const view = marketView();
+    view.vaultSnapshot = {
+      ...view.vaultSnapshot,
+      token0: TOKEN0,
+      token1: "0x0000000000000000000000000000000000000002",
+      token0Decimals: 18,
+      token1Decimals: 6,
+      depositTokenIndex: 1,
+    };
+    view.pools = [{
+      id: "shared",
+      model: "volatile-constant-product",
+      token0: { address: TOKEN0 },
+      token1: { address: view.vaultSnapshot.token1 },
+      feePips: 3_000,
+      reserve0: 1_000n,
+      reserve1: 1_000n,
+    }];
+    view.exitRoutes = [{
+      id: "shared",
+      poolIds: ["shared"],
+      tokenPath: [TOKEN0, view.vaultSnapshot.token1],
+    }];
+    const session = { quoteExactInput() {} };
+    view.createQuoteSession = () => session;
+    let optimizerInput;
+    const result = await planLocalIchiEntrySwapCandidate({
+      marketView: view,
+      poolId: "shared",
+      minimumPrincipal: 10n ** 18n,
+      maximumPrincipal: 2n * 10n ** 18n,
+      principalResolution: 10n ** 16n,
+      now: (() => {
+        const values = [1, 2.5];
+        return () => values.shift();
+      })(),
+      async optimize(input) {
+        optimizerInput = input;
+        const optimum = {
+          principalAmount: 10n ** 18n,
+          depositAmount: 2_000_000n,
+          grossProfit: 20n,
+          totalCostPrincipal: 5n,
+          netProfit: 15n,
+          returnedPrincipalAmount: 8n,
+          returnedDepositAmount: 7n,
+          residualPrincipalAmount: 12n,
+        };
+        return {
+          optimum,
+          selected: optimum,
+          quoteCalls: 11,
+          evaluatedCandidates: 11,
+          boundedMaximum: 2n * 10n ** 18n,
+          quoteCapacityLimited: false,
+        };
+      },
+    });
+
+    expect(optimizerInput.createQuoteSession()).to.equal(session);
+    expect(result).to.include({
+      strategyKind: "entry-swap",
+      principalTokenAddress: TOKEN0,
+      localNetProfitBaseUnits: 15n,
+      entrySwapInputBaseUnits: 10n ** 18n,
+      entrySwapOutputBaseUnits: 2_000_000n,
+      plannerLatencyMs: 1.5,
+    });
+    expect(result.candidate).to.deep.equal({ display: "2.0", amount: 2_000_000n });
+    expect(result.principal).to.deep.equal({ display: "1.0", amount: 10n ** 18n });
+  });
+
   it("selects one executable candidate and records the exact market fingerprint", async function () {
     const view = marketView();
     let optimizerInput;

@@ -2,6 +2,7 @@ import { expect } from "chai";
 
 import {
   quoteAtTick,
+  isIchiDepositTemporarilyBlocked,
   quoteIchiToken0ImmediateExit,
   quoteIchiToken1ImmediateExit,
 } from "../src/domain/ichiImmediateExit.js";
@@ -74,6 +75,28 @@ describe("ICHI immediate token1 exit model", function () {
     expect(() =>
       quoteIchiToken1ImmediateExit(snapshot({ totalSupply: 0n }), 1_000n),
     ).to.throw("empty ICHI Vault");
+  });
+
+  it("reproduces the same-block ICHI hysteresis deposit guard", function () {
+    const blocked = snapshot({
+      blockTimestamp: 1_200,
+      sourcePriceTimestamp: 1_200,
+      hysteresis: 10n ** 15n,
+      auxTwapPeriod: 60,
+      spotTick: 100,
+      twapTick: 0,
+      auxTwapTick: 0,
+    });
+    expect(isIchiDepositTemporarilyBlocked(blocked)).to.equal(true);
+    expect(() => quoteIchiToken1ImmediateExit(blocked, 1_000n)).to.throw(
+      "temporarily blocks deposits",
+    );
+    expect(
+      isIchiDepositTemporarilyBlocked({
+        ...blocked,
+        sourcePriceTimestamp: 1_199,
+      }),
+    ).to.equal(false);
   });
 });
 

@@ -48,6 +48,21 @@ function childReplica({ kind, failAt, wrongHashAt, calls, delayAt } = {}) {
         tokenIn,
         amountIn,
       }),
+      createQuoteSession() {
+        let calls = 0n;
+        return Object.freeze({
+          quoteExactInput(poolId, tokenIn, amountIn) {
+            calls += 1n;
+            return {
+              generation: captured.number,
+              poolId,
+              tokenIn,
+              amountIn,
+              amountOut: amountIn + calls,
+            };
+          },
+        });
+      },
     });
   };
   return {
@@ -125,6 +140,23 @@ describe("ICHI exit-market replica set", function () {
       generation: 101,
       amountIn: 8n,
     });
+    expect(currentView.quotePoolExactInput("pancake", TOKEN1, 9n)).to.include({
+      generation: 101,
+      amountIn: 9n,
+    });
+  });
+
+  it("quotes forward and reverse routes through one isolated session", async function () {
+    const { replica } = harness();
+    await replica.bootstrap(100);
+    const view = replica.readView();
+    const session = view.createQuoteSession();
+
+    const forward = await session.quoteExactInput("pancake", TOKEN0, 8n);
+    const reverse = await session.quoteExactInput("pancake", TOKEN1, 9n);
+
+    expect(forward).to.include({ tokenIn: TOKEN0.toLowerCase(), amountOut: 9n });
+    expect(reverse).to.include({ tokenIn: TOKEN1.toLowerCase(), amountOut: 11n });
   });
 
   it("does not publish a partial child update", async function () {

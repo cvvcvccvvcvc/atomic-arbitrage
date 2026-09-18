@@ -89,6 +89,37 @@ describe("canonical market log filters", function () {
     ).to.equal(false);
   });
 
+  it("tracks auxiliary pricing pools without duplicating an exit", function () {
+    const spec = market(9);
+    spec.auxiliaryPools = [
+      spec.exitPools[0],
+      { id: "gas", poolAddress: address(609) },
+    ];
+    const filters = canonicalMarketLogFilters([spec]);
+
+    expect(filters[1].address).to.deep.equal([
+      spec.exitPools[0].poolAddress,
+      address(609),
+    ]);
+  });
+
+  it("shares two token-transfer filters across a market portfolio", function () {
+    const specs = [market(10), market(11)];
+    const filters = canonicalMarketLogFilters(specs);
+    const transfers = filters.slice(-2);
+
+    expect(filters).to.have.length(4);
+    expect(transfers[0].address).to.deep.equal([
+      specs[0].vaultSpec.token0Address,
+      specs[0].vaultSpec.token1Address,
+    ]);
+    expect(transfers[0].topics[1]).to.deep.equal([
+      zeroPadValue(specs[0].vaultSpec.vaultAddress, 32),
+      zeroPadValue(specs[1].vaultSpec.vaultAddress, 32),
+    ]);
+    expect(transfers[1].topics[2]).to.deep.equal(transfers[0].topics[1]);
+  });
+
   it("subscribes a constant-product exit only to Sync", function () {
     const spec = market(3, {
       exitPools: [

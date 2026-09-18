@@ -3,6 +3,8 @@ import { expect } from "chai";
 import {
   SONIC_REVIEW_MARKETS,
   SONIC_REVIEW_MARKETS_BY_ID,
+  sonicPoolFlashExecutorConfiguration,
+  supportsSonicPoolFlashExecutor,
 } from "../src/config/markets/sonicReviewMarkets.js";
 import { SONIC_FLASH_LENDERS } from "../src/config/sonicFlashLenders.js";
 import { exactInputRoutes } from "../src/domain/exactInputRoute.js";
@@ -139,5 +141,46 @@ describe("Sonic review market batch", function () {
         ({ reviewStatus }) => reviewStatus === "fixed-fork-reviewed",
       ),
     ).to.equal(true);
+  });
+
+  it("binds direct Shadow, Solidly and Balancer routes to zero-fee Silo flash lenders", function () {
+    const supported = SONIC_REVIEW_MARKETS.filter(
+      supportsSonicPoolFlashExecutor,
+    );
+    expect(supported).to.have.length(24);
+    for (const market of supported) {
+      const config = sonicPoolFlashExecutorConfiguration(market);
+      expect(config).to.include({
+        expectedChainId: 146,
+        lenderProtocol: 3,
+        expectedLenderFee: 0,
+      });
+      const sequential = market.routes[0].poolIds.length === 2;
+      expect(config.sequentialExit).to.equal(sequential);
+      if (sequential) {
+        expect(config.secondaryExitPoolAddress).not.to.equal(
+          "0x0000000000000000000000000000000000000000",
+        );
+        continue;
+      }
+      expect(config.secondaryExitProtocol).to.equal(0);
+      const solidly = ["sonic-swapx-os-ws", "sonic-swapx-ws-swpx"].includes(
+        market.id,
+      );
+      const balancer = config.primaryExitProtocol === 4;
+      expect(config.primaryExitProtocol).to.equal(balancer ? 4 : solidly ? 3 : 1);
+      if (balancer) {
+        expect(config.expectedPrimaryExitRouteKey).to.equal(0);
+        expect(config.primaryExitRouterAddress).not.to.equal(
+          config.primaryExitPoolAddress,
+        );
+      } else if (solidly) {
+        expect(config.primaryExitRouterAddress).to.equal(
+          config.primaryExitPoolAddress,
+        );
+      } else {
+        expect(config.expectedPrimaryExitRouteKey).to.be.greaterThan(0);
+      }
+    }
   });
 });

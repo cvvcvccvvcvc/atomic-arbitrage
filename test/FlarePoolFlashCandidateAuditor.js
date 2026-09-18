@@ -1,6 +1,7 @@
 import { expect } from "chai";
 
 import {
+  FlarePoolFlashCandidateAuditor,
   flarePrimarySharePpm,
   priceFlareNativeCost,
 } from "../src/app/services/flarePoolFlashCandidateAuditor.js";
@@ -24,6 +25,66 @@ function selection({ route, primarySharePpm = null, fundingId = "unused" }) {
 }
 
 describe("Flare pool-flash candidate auditor", function () {
+  it("bypasses the audit cache but reuses a verified deployed binding", async function () {
+    const spec = FLARE_REVIEW_MARKETS_BY_ID["flare-wflr-usdt0"];
+    const block = {
+      number: 100,
+      hash: `0x${"ab".repeat(32)}`,
+      timestamp: 2_000_000_000,
+    };
+    const selected = {
+      ...selection({
+        route: spec.routes[0],
+        fundingId: spec.funding.candidates[0].id,
+      }),
+      plan: {
+        ...selection({ route: spec.routes[0] }).plan,
+        localNetProfitBaseUnits: 1_000n,
+      },
+    };
+    let preparations = 0;
+    let estimates = 0;
+    const auditor = new FlarePoolFlashCandidateAuditor({
+      rpcClient: {
+        async request(method) {
+          if (method === "eth_getBlockByNumber") return { hash: block.hash };
+          if (method === "eth_gasPrice") return "0x1";
+          throw new Error(`unexpected RPC method ${method}`);
+        },
+      },
+      executorArtifact: { abi: [{}], bytecode: "0x01" },
+      async prepare() {
+        preparations += 1;
+        return { mode: "deployed", runtimeHash: "runtime" };
+      },
+      async estimate() {
+        estimates += 1;
+        return { executable: true, executionGas: 100n };
+      },
+      async simulate() {
+        return { executable: true, profit: 200n };
+      },
+    });
+
+    const ordinary = await auditor.audit({ spec, block, marketView: {}, selected });
+    const submissionFresh = await auditor.audit({
+      spec,
+      block,
+      marketView: {},
+      selected,
+      forceFresh: true,
+      reviewedGasLimit: 150n,
+    });
+
+    expect(ordinary.submissionFresh).to.equal(false);
+    expect(submissionFresh).to.include({
+      reused: false,
+      submissionFresh: true,
+    });
+    expect(preparations).to.equal(1);
+    expect(estimates).to.equal(1);
+  });
+
   it("maps direct and split routes to immutable executor shares", function () {
     const spec = FLARE_REVIEW_MARKETS_BY_ID["flare-usdt0-wflr"];
     const fundingId = spec.funding.candidates[0].id;
@@ -119,5 +180,59 @@ describe("Flare pool-flash candidate auditor", function () {
         },
       }),
     ).to.equal(5_100n);
+  });
+
+  it("prepares direct deployed calldata without route simulation", async function () {
+    const spec = FLARE_REVIEW_MARKETS_BY_ID["flare-wflr-usdt0"];
+    const block = {
+      number: 100,
+      hash: `0x${"ab".repeat(32)}`,
+      timestamp: 2_000_000_000,
+    };
+    const selected = {
+      ...selection({
+        route: spec.routes[0],
+        fundingId: spec.funding.candidates[0].id,
+      }),
+      plan: {
+        ...selection({ route: spec.routes[0] }).plan,
+        candidate: { amount: 1_000n },
+      },
+    };
+    const auditor = new FlarePoolFlashCandidateAuditor({
+      rpcClient: { async request() { throw new Error("unexpected route RPC"); } },
+      executorArtifact: { abi: [{}], bytecode: "0x01" },
+      async prepare() {
+        return {
+          mode: "deployed",
+          executorAddress: "0x2000000000000000000000000000000000000002",
+          operator: "0x4000000000000000000000000000000000000004",
+          runtimeHash: `0x${"11".repeat(32)}`,
+          executorInterface: {
+            encodeFunctionData(_name, args) {
+              expect(args).to.deep.equal([
+                1_000n,
+                1_000_000,
+                51n,
+                2_000_000_300n,
+              ]);
+              return "0x1234";
+            },
+          },
+        };
+      },
+      async estimate() { throw new Error("estimate must not run"); },
+      async simulate() { throw new Error("simulate must not run"); },
+    });
+
+    const result = await auditor.prepareExecution({
+      spec,
+      block,
+      selected,
+      minimumProfit: 51n,
+      gasLimit: 150n,
+    });
+    expect(result).to.include({ ready: true, preflighted: false, gasLimit: 150n });
+    expect(result.executionCall).to.include({ data: "0x1234", gas: "0x96" });
   });
 });
