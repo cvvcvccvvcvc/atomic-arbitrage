@@ -131,6 +131,10 @@ bytecode- and token-bound SwapX V2 Solidly-compatible pairs, and Balancer V2
 weighted/Gyro pools through the reviewed Vault. Three sequential routes combine
 a SwapX Algebra hop with a Shadow V3 or DeFive V2 hop and require the
 intermediate balance and both allowances to return to their starting state.
+Shadow's Ramses-derived router exposes a pool deployer rather than the
+Aerodrome-style `factory()` method. Its immutable binding therefore pins the
+router bytecode, official pool deployer, official factory, token pair and tick
+spacing, and requires the factory lookup to return the configured pool.
 Every route has local wS gas pricing. All 24 fixed-state calls reached execution
 or the economic profit guard; the three mixed routes also passed a pinned fork.
 A separate pinned fork completed the real Silo callback, ICHI cycle, Shadow

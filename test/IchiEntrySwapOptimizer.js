@@ -4,6 +4,7 @@ import {
   optimizeIchiEntrySwapPrincipal,
   quoteIchiEntrySwapCycle,
 } from "../src/domain/ichiEntrySwapOptimizer.js";
+import { MinimumQuoteCapacityExceeded } from "../src/domain/minimumQuoteCapacityExceeded.js";
 
 const PRINCIPAL = "0x0000000000000000000000000000000000000001";
 const DEPOSIT = "0x0000000000000000000000000000000000000002";
@@ -105,5 +106,32 @@ describe("ICHI entry-swap optimizer", function () {
     expect(result.quoteCapacityLimited).to.equal(true);
     expect(result.boundedMaximum).to.equal(650n);
     expect(result.optimum.principalAmount).to.equal(650n);
+  });
+
+  it("classifies a minimum size outside local route capacity", async function () {
+    const capacityError = new Error("bounded snapshot exhausted");
+    let failure;
+    try {
+      await optimizeIchiEntrySwapPrincipal({
+        vaultSnapshot: vaultSnapshot(),
+        routeId: "shared",
+        createQuoteSession() {},
+        minimumPrincipal: 100n,
+        maximumPrincipal: 1_000n,
+        principalResolution: 10n,
+        quoteCapacityFromError: (error) =>
+          error === capacityError ? true : null,
+        async quoteCycle() {
+          throw capacityError;
+        },
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).to.be.instanceOf(MinimumQuoteCapacityExceeded);
+    expect(failure.message).to.equal(
+      "minimum principal exceeds the quote capacity",
+    );
   });
 });

@@ -3,6 +3,7 @@ import { expect } from "chai";
 import {
   SONIC_REVIEW_MARKETS,
   SONIC_REVIEW_MARKETS_BY_ID,
+  sonicPoolFlashExitBindings,
   sonicPoolFlashExecutorConfiguration,
   supportsSonicPoolFlashExecutor,
 } from "../src/config/markets/sonicReviewMarkets.js";
@@ -161,6 +162,15 @@ describe("Sonic review market batch", function () {
         expect(config.secondaryExitPoolAddress).not.to.equal(
           "0x0000000000000000000000000000000000000000",
         );
+        const secondExit = sonicPoolFlashExitBindings(market)[1];
+        if (secondExit.protocol === "shadow-v3") {
+          expect(config.secondaryFirstPoolDeployer).to.equal(
+            "0x8BBDc15759a8eCf99A92E004E0C64ea9A5142d59",
+          );
+          expect(config.secondarySecondPoolDeployer).to.equal(
+            "0xcD2d0637c94fe77C2896BbCBB174cefFb08DE6d7",
+          );
+        }
         continue;
       }
       expect(config.secondaryExitProtocol).to.equal(0);
@@ -180,6 +190,12 @@ describe("Sonic review market batch", function () {
         );
       } else {
         expect(config.expectedPrimaryExitRouteKey).to.be.greaterThan(0);
+        expect(config.primaryFirstPoolDeployer).to.equal(
+          "0x8BBDc15759a8eCf99A92E004E0C64ea9A5142d59",
+        );
+        expect(config.primarySecondPoolDeployer).to.equal(
+          "0xcD2d0637c94fe77C2896BbCBB174cefFb08DE6d7",
+        );
       }
     }
   });

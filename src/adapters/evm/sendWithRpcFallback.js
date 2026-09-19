@@ -9,10 +9,23 @@ const RETRYABLE_CODES = new Set([
   "ENETUNREACH",
   "EHOSTUNREACH",
   "EAI_AGAIN",
+  "RPC_BLOCK_UNAVAILABLE",
 ]);
 const RETRYABLE_RPC_CODES = new Set([-32603, -32005]);
 const RETRYABLE_MESSAGE =
-  /(?:timeout|timed out|socket|connection|network|fetch failed|rate.?limit|too many requests|capacity limit|compute units|service unavailable|bad gateway|gateway timeout|temporarily unavailable)/iu;
+  /(?:timeout|timed out|socket|connection|network|fetch failed|rate.?limit|too many requests|capacity limit|compute units|service unavailable|bad gateway|gateway timeout|temporarily unavailable|no available upstreams|upstream lower height)/iu;
+
+function requireAvailableBlock(method, result) {
+  if (
+    result === null &&
+    (method === "eth_getBlockByNumber" || method === "eth_getBlockByHash")
+  ) {
+    throw Object.assign(new Error(`${method} returned no block`), {
+      code: "RPC_BLOCK_UNAVAILABLE",
+    });
+  }
+  return result;
+}
 
 export function isRetryableRpcError(error) {
   if (error?.code === "CALL_EXCEPTION" || error?.code === "BAD_DATA") return false;
@@ -38,7 +51,10 @@ export async function sendWithRpcFallback({
   for (let attempt = 0; attempt < attemptPlan.length; attempt += 1) {
     const { endpointIndex } = attemptPlan[attempt];
     try {
-      const result = await senders[endpointIndex](method, params);
+      const result = requireAvailableBlock(
+        method,
+        await senders[endpointIndex](method, params),
+      );
       onAttempt({ method, endpointIndex, attempt, failed: false });
       return result;
     } catch (error) {

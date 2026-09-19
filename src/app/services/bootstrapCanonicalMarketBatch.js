@@ -27,6 +27,16 @@ function isCoherenceFailure(error) {
   );
 }
 
+function isTransientStateFailure(error) {
+  return /cannot resolve block|no available upstreams|upstream lower height/i.test(
+    errorMessage(error),
+  );
+}
+
+function wait(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
 /** Pins one header across a market batch and retries only a changed-chain view. */
 export async function bootstrapCanonicalMarketBatch({
   resolveBlock,
@@ -34,6 +44,7 @@ export async function bootstrapCanonicalMarketBatch({
   refreshSharedState = async () => undefined,
   blockTag = "latest",
   maximumAttempts = 3,
+  retryDelayMs = 0,
   onAttempt = () => undefined,
 }) {
   if (typeof resolveBlock !== "function") {
@@ -44,6 +55,9 @@ export async function bootstrapCanonicalMarketBatch({
   }
   if (!Number.isInteger(maximumAttempts) || maximumAttempts < 1) {
     throw new TypeError("maximumAttempts must be a positive integer");
+  }
+  if (!Number.isInteger(retryDelayMs) || retryDelayMs < 0) {
+    throw new TypeError("retryDelayMs must be a non-negative integer");
   }
 
   let lastError;
@@ -84,12 +98,16 @@ export async function bootstrapCanonicalMarketBatch({
       );
     }
 
-    if (!isCoherenceFailure(lastError) || attempt === maximumAttempts) {
+    if (
+      (!isCoherenceFailure(lastError) && !isTransientStateFailure(lastError)) ||
+      attempt === maximumAttempts
+    ) {
       throw new Error(
         `failed to bootstrap canonical market batch: ${lastError.message}`,
         { cause: lastError },
       );
     }
+    if (retryDelayMs > 0) await wait(retryDelayMs * attempt);
   }
   throw lastError;
 }

@@ -111,6 +111,36 @@ describe("RPC endpoint configuration", function () {
     ]);
   });
 
+  it("falls back when a provider has announced a block but cannot serve it", async function () {
+    const calls = [];
+    const result = await sendWithRpcFallback({
+      method: "eth_getBlockByNumber",
+      params: ["0x64", false],
+      attemptPlan: rpcEndpointRetryPlan(["primary", "fallback"]),
+      senders: [
+        async () => {
+          calls.push("primary");
+          return null;
+        },
+        async () => {
+          calls.push("fallback");
+          return { number: "0x64" };
+        },
+      ],
+    });
+
+    expect(result).to.deep.equal({ number: "0x64" });
+    expect(calls).to.deep.equal(["primary", "primary", "fallback"]);
+  });
+
+  it("recognizes an upstream state-height mismatch as retryable", function () {
+    expect(
+      isRetryableRpcError(
+        new Error("no available upstreams: upstream lower height"),
+      ),
+    ).to.equal(true);
+  });
+
   it("retries a low-level connection reset on the primary", async function () {
     let calls = 0;
     const result = await sendWithRpcFallback({

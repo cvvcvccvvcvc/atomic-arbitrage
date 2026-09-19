@@ -1,4 +1,5 @@
 import { quoteIchiImmediateExit } from "./ichiImmediateExit.js";
+import { MinimumQuoteCapacityExceeded } from "./minimumQuoteCapacityExceeded.js";
 
 function requirePositiveBigInt(name, value) {
   if (typeof value !== "bigint" || value <= 0n) {
@@ -166,7 +167,9 @@ export async function optimizeIchiDeposit({
       quoteCapacityLimited = true;
       const minimumAttempt = await evaluateWithinCapacity(minimumDeposit);
       if (minimumAttempt.candidate === null) {
-        throw new RangeError("minimum deposit exceeds the exit quote capacity");
+        throw new MinimumQuoteCapacityExceeded(
+          "minimum deposit exceeds the exit quote capacity",
+        );
       }
 
       let highestValidIndex = minimumIndex - 1n;

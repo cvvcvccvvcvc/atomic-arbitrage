@@ -1,4 +1,5 @@
 import { quoteIchiImmediateExit } from "./ichiImmediateExit.js";
+import { MinimumQuoteCapacityExceeded } from "./minimumQuoteCapacityExceeded.js";
 
 const BPS_DENOMINATOR = 10_000n;
 
@@ -185,7 +186,9 @@ export async function optimizeIchiEntrySwapPrincipal({
     capacityLimited = true;
     const minimumAttempt = await capacityAttempt(minimumPrincipal);
     if (minimumAttempt.candidate === null) {
-      throw new RangeError("minimum principal exceeds the quote capacity");
+      throw new MinimumQuoteCapacityExceeded(
+        "minimum principal exceeds the quote capacity",
+      );
     }
     let valid = ceilDivide(minimumPrincipal, principalResolution);
     let invalid = maximumPrincipal / principalResolution + 1n;

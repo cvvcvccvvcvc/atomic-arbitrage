@@ -14,8 +14,11 @@ A partial child update is never published. Batch bootstrap resolves one header
 and passes that exact number/hash to every market. A gap, reorg, changed parent,
 unknown transition, or mismatched identity invalidates the generation and
 requires a reload anchored to one block. A changed header may restart the whole
-bootstrap batch within a strict bound; deterministic market failures fail
-immediately rather than consuming repeated RPC reads.
+bootstrap batch within a strict bound. A provider that has announced a block
+but cannot yet serve its state is retried with a bounded linear backoff and the
+configured fallback endpoints. Deterministic market, address, ABI, and
+implementation failures still fail immediately rather than consuming repeated
+RPC reads.
 
 ## Canonical pipeline
 
@@ -122,7 +125,9 @@ its own reviewed snapshot loader, decoder, transitions, quote math, and parity
 evidence.
 
 The current inventory belongs to `src/config/markets/index.js`. Temporary Vault
-closure is a market-local skip; malformed shared state remains fail-closed.
+closure and a reviewed route whose minimum size exceeds the locally loaded
+liquidity are market-local skips. Unexpected planner failures and malformed
+shared state remain fail-closed.
 
 ## Planning boundary
 

@@ -21,7 +21,11 @@ import {
 } from "./interfaces/IAlgebraIntegralPool.sol";
 import {IUniswapV3SwapRouter} from "./interfaces/IUniswapV3SwapRouter.sol";
 import {IUniswapV3SwapRouter02} from "./interfaces/IUniswapV3SwapRouter02.sol";
-import {ISlipstreamSwapRouter} from "./interfaces/ISlipstreamSwapRouter.sol";
+import {
+    ISlipstreamSwapRouter,
+    IRamsesV3SwapRouter,
+    IRamsesV3Factory
+} from "./interfaces/ISlipstreamSwapRouter.sol";
 import {IAlgebraIntegralSwapRouter} from "./interfaces/IAlgebraIntegralSwapRouter.sol";
 import {ISolidlyPair} from "./interfaces/ISolidlyPair.sol";
 import {
@@ -1181,13 +1185,28 @@ contract AtomicIchiPoolFlashExecutor is
                 binding.pool.fee() != expectedRouteKey
             ) revert InvalidPool();
         } else if (protocol == ExitProtocol.SlipstreamTickSpacing) {
+            bool usesRamsesDeployer = firstPoolDeployer != address(0) ||
+                secondPoolDeployer != address(0);
             if (
                 intermediateToken != address(0) ||
-                firstPoolDeployer != address(0) ||
-                secondPoolDeployer != address(0) ||
                 !_matchesPair(binding.pool, checkedDeposit, checkedPaired) ||
                 expectedRouteKey > uint24(type(int24).max) ||
-                binding.pool.tickSpacing() != int24(uint24(expectedRouteKey)) ||
+                binding.pool.tickSpacing() != int24(uint24(expectedRouteKey))
+            ) revert InvalidPool();
+            if (usesRamsesDeployer) {
+                if (
+                    firstPoolDeployer == address(0) ||
+                    secondPoolDeployer == address(0) ||
+                    IRamsesV3SwapRouter(routerAddress).deployer() !=
+                    firstPoolDeployer ||
+                    binding.pool.factory() != secondPoolDeployer ||
+                    IRamsesV3Factory(secondPoolDeployer).getPool(
+                        checkedDeposit,
+                        checkedPaired,
+                        int24(uint24(expectedRouteKey))
+                    ) != poolAddress
+                ) revert InvalidPool();
+            } else if (
                 ISlipstreamSwapRouter(routerAddress).factory() !=
                 binding.pool.factory()
             ) revert InvalidPool();

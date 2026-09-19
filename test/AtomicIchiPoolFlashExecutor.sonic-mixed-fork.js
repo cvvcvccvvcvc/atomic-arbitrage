@@ -49,4 +49,22 @@ describe("AtomicIchiPoolFlashExecutor mixed Sonic routes", function () {
       }
     });
   }
+
+  it("rejects a Shadow route whose reviewed pool deployer is missing", async function () {
+    const [owner, operator] = await ethers.getSigners();
+    const market = SONIC_REVIEW_MARKETS.find(
+      ({ id }) => id === "sonic-swapx-weth-ws",
+    );
+    const configuration = {
+      ...sonicPoolFlashExecutorConfiguration(market),
+      primaryFirstPoolDeployer: ethers.ZeroAddress,
+    };
+    const factory = await ethers.getContractFactory(
+      "AtomicIchiPoolFlashExecutor",
+    );
+
+    await expect(
+      factory.deploy(owner.address, operator.address, configuration),
+    ).to.be.revertedWithCustomError(factory, "InvalidPool");
+  });
 });

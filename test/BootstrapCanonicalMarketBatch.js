@@ -87,4 +87,25 @@ describe("canonical market batch bootstrap", function () {
     );
     expect(resolves).to.equal(1);
   });
+
+  it("retries a temporarily unavailable pinned state", async function () {
+    let attempts = 0;
+    const header = { number: 100, hash: "0x100" };
+    const markets = [
+      market("recovering", async (block) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("cannot resolve block 100");
+        return { blockNumber: block.number, blockHash: block.hash };
+      }),
+    ];
+
+    const result = await bootstrapCanonicalMarketBatch({
+      resolveBlock: async () => header,
+      markets,
+      retryDelayMs: 0,
+    });
+
+    expect(result).to.deep.equal({ block: header, attempts: 2 });
+    expect(attempts).to.equal(2);
+  });
 });

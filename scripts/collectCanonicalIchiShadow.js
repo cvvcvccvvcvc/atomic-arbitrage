@@ -34,6 +34,7 @@ import {
 } from "../src/adapters/evm/constantProductFeeReader.js";
 import { loadCanonicalGapBackfill } from "../src/adapters/evm/loadCanonicalGapBackfill.js";
 import { createSharedSnapshotLoader } from "../src/app/services/sharedSnapshotLoader.js";
+import { MinimumQuoteCapacityExceeded } from "../src/domain/minimumQuoteCapacityExceeded.js";
 import { FlarePoolFlashCandidateAuditor } from "../src/app/services/flarePoolFlashCandidateAuditor.js";
 import { BaseMorphoCandidateAuditor } from "../src/app/services/baseMorphoCandidateAuditor.js";
 import { BscPoolFlashCandidateAuditor } from "../src/app/services/bscPoolFlashCandidateAuditor.js";
@@ -413,6 +414,7 @@ function marketRuntime(
       lastBlock: null,
       lastError: null,
       routeQuoteFailures: 0,
+      routeCapacitySkips: 0,
       activeRouteErrors: 0,
       lastRouteError: null,
       fundingCapacityBaseUnits: null,
@@ -1317,6 +1319,7 @@ async function evaluate(runtime, block, logCount) {
       poolId: route.id,
       fundingId: funding.id,
       error: message,
+      capacityLimited: result.reason instanceof MinimumQuoteCapacityExceeded,
     });
     if (runtime.routeErrors.get(errorKey) !== message) {
       runtime.routeErrors.set(errorKey, message);
@@ -1333,6 +1336,40 @@ async function evaluate(runtime, block, logCount) {
   }
   runtime.stats.activeRouteErrors = runtime.routeErrors.size;
   if (routePlans.length === 0) {
+    if (
+      routeErrors.length === combinations.length &&
+      routeErrors.every(({ capacityLimited }) => capacityLimited)
+    ) {
+      runtime.stats.observations += 1;
+      runtime.stats.routeCapacitySkips += 1;
+      await writeLine(observations, {
+        observedAt: new Date().toISOString(),
+        sendsTransactions: stats.sendsTransactions,
+        marketId: runtime.spec.id,
+        blockNumber: block.number,
+        blockHash: block.hash,
+        blockTimestamp: block.timestamp,
+        marketLogCount: logCount,
+        fundingCapacityBaseUnits: maximumFundingCapacity,
+        configuredMaximumDepositBaseUnits: entrySwap
+          ? null
+          : configuredMaximumFunding,
+        configuredMaximumPrincipalBaseUnits: entrySwap
+          ? configuredMaximumFunding
+          : null,
+        fundingCapacityLimited:
+          maximumFundingCapacity < configuredMaximumFunding,
+        vaultDepositLimitBaseUnits: vaultDepositLimit,
+        locallyProfitable: false,
+        skippedReason: "route-quote-capacity-below-minimum",
+        evaluationLatencyMs: Number(
+          (performance.now() - startedAtMs).toFixed(3),
+        ),
+        routeCandidates: [],
+        routeErrors,
+      });
+      return null;
+    }
     throw new Error(`all exit routes failed for market ${runtime.spec.id}`);
   }
   routePlans.sort((left, right) => {
@@ -1702,6 +1739,11 @@ async function bootstrapMarkets(blockTag) {
       refreshFundingCapacities(blockNumber, true),
     blockTag,
     maximumAttempts: bootstrapMaximumAttempts,
+    retryDelayMs: nonNegativeInteger(
+      "SHADOW_BOOTSTRAP_RETRY_DELAY_MS",
+      process.env.SHADOW_BOOTSTRAP_RETRY_DELAY_MS,
+      1_000,
+    ),
     onAttempt({ attempt }) {
       stats.bootstrapAttempts += 1;
       if (attempt > 1) stats.bootstrapRetries += 1;

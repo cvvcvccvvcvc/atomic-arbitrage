@@ -4,6 +4,7 @@ import {
   optimizeIchiDeposit,
   optimizeIchiToken1Deposit,
 } from "../src/domain/ichiDepositOptimizer.js";
+import { MinimumQuoteCapacityExceeded } from "../src/domain/minimumQuoteCapacityExceeded.js";
 
 const TOKEN0 = "0x0000000000000000000000000000000000000001";
 const TOKEN1 = "0x0000000000000000000000000000000000000002";
@@ -187,5 +188,30 @@ describe("ICHI deposit optimizer", function () {
     expect(result.quoteCapacityFailures).to.be.greaterThan(1);
     expect(result.boundedMaximum).to.be.lessThan(10_000n);
     expect(result.quoteCalls).to.be.lessThan(30);
+  });
+
+  it("classifies a minimum size outside local exit capacity", async function () {
+    const capacityError = new Error("bounded snapshot exhausted");
+    let failure;
+    try {
+      await optimizeIchiDeposit({
+        vaultSnapshot: vaultSnapshot(),
+        quotePairedTokenExit() {
+          throw capacityError;
+        },
+        minimumDeposit: 100n,
+        maximumDeposit: 1_000n,
+        depositResolution: 100n,
+        quoteCapacityFromError: (error) =>
+          error === capacityError ? true : null,
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).to.be.instanceOf(MinimumQuoteCapacityExceeded);
+    expect(failure.message).to.equal(
+      "minimum deposit exceeds the exit quote capacity",
+    );
   });
 });

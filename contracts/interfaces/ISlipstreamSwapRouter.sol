@@ -20,3 +20,17 @@ interface ISlipstreamSwapRouter {
         ExactInputSingleParams calldata params
     ) external payable returns (uint256 amountOut);
 }
+
+/// @notice Ramses-derived routers expose the pool deployer instead of a factory.
+interface IRamsesV3SwapRouter {
+    function deployer() external view returns (address);
+}
+
+/// @notice Factory lookup used to bind a Ramses-derived pool to its router.
+interface IRamsesV3Factory {
+    function getPool(
+        address tokenA,
+        address tokenB,
+        int24 tickSpacing
+    ) external view returns (address);
+}

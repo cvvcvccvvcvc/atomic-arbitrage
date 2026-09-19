@@ -58,6 +58,9 @@ export const SONIC_TOKENS = Object.freeze({
 const SHADOW_V3_ROUTER = "0x5543c6176feb9b4b179078205d7c29eea2e2d695";
 const SHADOW_V3_ROUTER_CODE_HASH =
   "0xc3b9345bed4ee4bb58fb711d23e24a99b86e7a73b55497cc010b4e405300d4d6";
+const SHADOW_V3_POOL_DEPLOYER =
+  "0x8BBDc15759a8eCf99A92E004E0C64ea9A5142d59";
+const SHADOW_V3_FACTORY = "0xcD2d0637c94fe77C2896BbCBB174cefFb08DE6d7";
 const SHADOW_V3_TICK_SPACING = Object.freeze({
   "shadow-usdc-weth": 100,
   "shadow-wbtc-usdc": 50,
@@ -1567,6 +1570,8 @@ export function sonicPoolFlashExecutorConfiguration(market) {
   const solidly = exit.protocol === "swapx-v2";
   const balancer = exit.protocol.startsWith("beets-balancer-v2");
   const secondIsV2 = secondExit?.protocol === "defive-v2";
+  const primaryIsShadow = !sequential && exit.protocol === "shadow-v3";
+  const secondIsShadow = secondExit?.protocol === "shadow-v3";
   const sequentialRoute = sequential
     ? market.routes.find(
         ({ poolIds }) =>
@@ -1612,13 +1617,21 @@ export function sonicPoolFlashExecutorConfiguration(market) {
         : secondExit.expectedRouteKey
       : 0,
     primaryExitIntermediateToken: ZERO_ADDRESS,
-    primaryFirstPoolDeployer: ZERO_ADDRESS,
-    primarySecondPoolDeployer: ZERO_ADDRESS,
+    primaryFirstPoolDeployer: primaryIsShadow
+      ? SHADOW_V3_POOL_DEPLOYER
+      : ZERO_ADDRESS,
+    primarySecondPoolDeployer: primaryIsShadow
+      ? SHADOW_V3_FACTORY
+      : ZERO_ADDRESS,
     secondaryExitIntermediateToken: ZERO_ADDRESS,
     secondaryFirstPoolDeployer: secondIsV2
       ? secondExit.expectedFactoryAddress
+      : secondIsShadow
+        ? SHADOW_V3_POOL_DEPLOYER
       : ZERO_ADDRESS,
-    secondarySecondPoolDeployer: ZERO_ADDRESS,
+    secondarySecondPoolDeployer: secondIsShadow
+      ? SHADOW_V3_FACTORY
+      : ZERO_ADDRESS,
     sequentialIntermediateToken: sequential
       ? sequentialRoute.tokenPath[1]
       : ZERO_ADDRESS,
