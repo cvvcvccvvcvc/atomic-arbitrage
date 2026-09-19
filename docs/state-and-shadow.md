@@ -86,6 +86,10 @@ initialized ticks within a bounded window. Crossing that window is a classified
 capacity failure and may trigger recenter/reload; it never extrapolates. Other
 curve families keep their own snapshot/decoder/math but expose the same
 exact-input boundary. Pool fees are normalized at the adapter boundary.
+When the optimizer proves that a route cannot quote even its configured minimum,
+the collector records a capacity skip rather than an active route error. Provider,
+decoder, and model failures remain route errors and fail the market when every
+route fails.
 Protocol event variants are normalized there as well. In particular, Ramses V3
 adds a position index to `Mint`; omitting that topic silently loses liquidity
 additions and makes later standard `Burn` events corrupt local tick state.

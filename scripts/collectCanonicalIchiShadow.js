@@ -1292,6 +1292,22 @@ async function evaluate(runtime, block, logCount) {
     const { route, funding } = combinations[index];
     const errorKey = `${route.id}:${funding.id}`;
     const result = routeResults[index];
+    const capacityLimited =
+      result.status === "rejected" &&
+      result.reason instanceof MinimumQuoteCapacityExceeded;
+    if (
+      (result.status === "fulfilled" || capacityLimited) &&
+      runtime.routeErrors.delete(errorKey)
+    ) {
+      await writeLine(errors, {
+        observedAt: new Date().toISOString(),
+        kind: "route-quote-recovered",
+        marketId: runtime.spec.id,
+        poolId: route.id,
+        fundingId: funding.id,
+        blockNumber: block.number,
+      });
+    }
     if (result.status === "fulfilled") {
       if (
         route.kind === "parallel-split" &&
@@ -1300,27 +1316,18 @@ async function evaluate(runtime, block, logCount) {
         continue;
       }
       routePlans.push(result.value);
-      if (runtime.routeErrors.delete(errorKey)) {
-        await writeLine(errors, {
-          observedAt: new Date().toISOString(),
-          kind: "route-quote-recovered",
-          marketId: runtime.spec.id,
-          poolId: route.id,
-          fundingId: funding.id,
-          blockNumber: block.number,
-        });
-      }
       continue;
     }
     const message = safeErrorMessage(result.reason);
-    runtime.stats.routeQuoteFailures += 1;
-    runtime.stats.lastRouteError = message;
     routeErrors.push({
       poolId: route.id,
       fundingId: funding.id,
       error: message,
-      capacityLimited: result.reason instanceof MinimumQuoteCapacityExceeded,
+      capacityLimited,
     });
+    if (capacityLimited) continue;
+    runtime.stats.routeQuoteFailures += 1;
+    runtime.stats.lastRouteError = message;
     if (runtime.routeErrors.get(errorKey) !== message) {
       runtime.routeErrors.set(errorKey, message);
       await writeLine(errors, {
