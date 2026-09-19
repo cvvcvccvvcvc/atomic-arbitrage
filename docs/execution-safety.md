@@ -150,8 +150,11 @@ immutables and pins the router runtime hash. The reviewed router then derives
 the two pools from those values; this avoids dynamic storage that a transient
 state-override deployment cannot materialize. A pinned RPC test completed the
 real flash callback, Vault cycle, repayment, and economic guard for all seven
-routes. One direct route produced positive token profit before gas; the other
-direct routes reached `Unprofitable`, while the unprofitable entry routes were
+routes. The exact-audit admission boundary uses the planner's canonical
+`direct-deposit` and `entry-swap` strategy labels; an unknown label is rejected
+before any RPC execution. One direct route produced positive token profit
+before gas; the other direct routes reached `Unprofitable`, while the
+unprofitable entry routes were
 rejected by the router minimum-output bound derived from repayment and
 `minimumProfit`. Gas is priced locally through the configured WCBTC route.
 Citrea's tested `eth_estimateGas` may panic while binary-searching a low gas

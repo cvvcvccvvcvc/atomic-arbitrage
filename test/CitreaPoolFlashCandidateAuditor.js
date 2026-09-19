@@ -14,7 +14,7 @@ describe("Citrea pool-flash exact audit binding", function () {
         selected: {
           funding: { ...spec.funding.candidates[0], feeBps: 1 },
           route: spec.routes[0],
-          plan: { strategyKind: spec.strategy?.kind ?? "deposit" },
+          plan: { strategyKind: spec.strategy?.kind ?? "direct-deposit" },
         },
       }),
     );
@@ -29,6 +29,20 @@ describe("Citrea pool-flash exact audit binding", function () {
     ]);
   });
 
+  it("rejects a strategy label that cannot be executed by the immutable binding", function () {
+    const spec = CITREA_REVIEW_MARKETS[0];
+    expect(
+      supportsCitreaPoolFlashCandidate({
+        spec,
+        selected: {
+          funding: { ...spec.funding.candidates[0], feeBps: 1 },
+          route: spec.routes[0],
+          plan: { strategyKind: "entry-swap" },
+        },
+      }),
+    ).to.equal(false);
+  });
+
   it("exposes direct calldata preparation for reviewed Citrea markets", async function () {
     const spec = CITREA_REVIEW_MARKETS.find(
       ({ id }) => id === "citrea-wcbtc-ctusd",
@@ -37,7 +51,7 @@ describe("Citrea pool-flash exact audit binding", function () {
       funding: { ...spec.funding.candidates[0], feeBps: 1 },
       route: spec.routes[0],
       plan: {
-        strategyKind: "deposit",
+        strategyKind: "direct-deposit",
         locallyProfitable: true,
         candidate: { amount: 1_000n },
         localNetProfitBaseUnits: 100n,

@@ -213,7 +213,10 @@ Canonical collectors accept explicit `SHADOW_CANONICAL_RPC_URL` and
 separate `SHADOW_EXACT_RPC_URL` with optional
 `SHADOW_EXACT_RPC_FALLBACK_URLS`. A healthy primary serves traffic alone;
 fallbacks are tried only after retryable errors, while deterministic contract
-reverts are never replayed elsewhere. Current network aliases belong to
+reverts are never replayed elsewhere. A provider that temporarily reports an
+announced block as missing, behind its upstream, or unavailable is treated as
+a transport/state-height race and advances through the bounded read fallback
+plan. Current network aliases belong to
 `providerEnvironment` in market descriptors and to
 `src/config/configuredRpcUrls.js`.
 

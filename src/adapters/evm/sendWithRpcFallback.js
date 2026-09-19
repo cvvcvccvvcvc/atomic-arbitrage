@@ -13,7 +13,7 @@ const RETRYABLE_CODES = new Set([
 ]);
 const RETRYABLE_RPC_CODES = new Set([-32603, -32005]);
 const RETRYABLE_MESSAGE =
-  /(?:timeout|timed out|socket|connection|network|fetch failed|rate.?limit|too many requests|capacity limit|compute units|service unavailable|bad gateway|gateway timeout|temporarily unavailable|no available upstreams|upstream lower height)/iu;
+  /(?:timeout|timed out|socket|connection|network|fetch failed|rate.?limit|too many requests|capacity limit|compute units|service unavailable|bad gateway|gateway timeout|temporarily unavailable|no available upstreams|upstream lower height|block not found)/iu;
 
 function requireAvailableBlock(method, result) {
   if (

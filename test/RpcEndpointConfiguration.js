@@ -141,6 +141,12 @@ describe("RPC endpoint configuration", function () {
     ).to.equal(true);
   });
 
+  it("recognizes a provider block-availability race as retryable", function () {
+    expect(isRetryableRpcError(new Error("block not found: 0x311e329"))).to.equal(
+      true,
+    );
+  });
+
   it("retries a low-level connection reset on the primary", async function () {
     let calls = 0;
     const result = await sendWithRpcFallback({
