@@ -219,6 +219,9 @@ a transport/state-height race and advances through the bounded read fallback
 plan. Current network aliases belong to
 `providerEnvironment` in market descriptors and to
 `src/config/configuredRpcUrls.js`.
+Network exact-shadow wrappers use the first configured reviewed HTTP alias only
+when `SHADOW_EXACT_RPC_URL` is absent. If none exists, startup fails with the
+missing exact-role name instead of converting an absent value into a URL.
 
 The production runtime requires one explicit `EXECUTION_SUBMIT_RPC_URL` for
 raw bytes. It never automatically resubmits through a read fallback: a timeout

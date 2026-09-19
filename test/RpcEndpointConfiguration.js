@@ -10,6 +10,7 @@ import {
   sendWithRpcFallback,
 } from "../src/adapters/evm/sendWithRpcFallback.js";
 import { readLatestWithRpcFallback } from "../src/adapters/evm/readLatestWithRpcFallback.js";
+import { configureExactRpcDefault } from "../src/config/configureExactRpcDefault.js";
 
 const specs = [
   {
@@ -70,6 +71,42 @@ describe("RPC endpoint configuration", function () {
       "https://exact.invalid",
       "https://fallback.invalid",
     ]);
+  });
+
+  it("assigns the first configured exact-read alias without inventing a value", function () {
+    const environment = { FALLBACK_RPC: "https://fallback.invalid" };
+    expect(
+      configureExactRpcDefault({
+        providerNames: ["PRIMARY_RPC", "FALLBACK_RPC"],
+        environment,
+      }),
+    ).to.equal(true);
+    expect(environment.SHADOW_EXACT_RPC_URL).to.equal(
+      "https://fallback.invalid",
+    );
+
+    const missing = {};
+    expect(
+      configureExactRpcDefault({
+        providerNames: ["PRIMARY_RPC"],
+        environment: missing,
+      }),
+    ).to.equal(false);
+    expect(missing).not.to.have.property("SHADOW_EXACT_RPC_URL");
+  });
+
+  it("preserves an explicit exact-read endpoint", function () {
+    const environment = {
+      SHADOW_EXACT_RPC_URL: "https://exact.invalid",
+      PRIMARY_RPC: "https://primary.invalid",
+    };
+    expect(
+      configureExactRpcDefault({
+        providerNames: ["PRIMARY_RPC"],
+        environment,
+      }),
+    ).to.equal(false);
+    expect(environment.SHADOW_EXACT_RPC_URL).to.equal("https://exact.invalid");
   });
 
   it("retries primary once, checks fallbacks once, then returns to primary", function () {
