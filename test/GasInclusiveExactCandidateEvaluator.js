@@ -65,6 +65,69 @@ describe("gas-inclusive exact candidate evaluator", function () {
     });
   });
 
+  it("prices an estimator-supplied network fee into the same profit floor", async function () {
+    const result = await evaluateGasInclusiveExactCandidate({
+      localProfit: 500n,
+      gasPriceWei: 1n,
+      async estimateExecution() {
+        return {
+          executable: true,
+          executionGas: 100n,
+          additionalNativeCostWei: 50n,
+        };
+      },
+      async simulateExecution({ minimumProfit, gasLimit }) {
+        expect(minimumProfit).to.equal(171n);
+        expect(gasLimit).to.equal(120n);
+        return { executable: true, profit: 400n };
+      },
+      async priceNativeCost({ nativeCostWei }) {
+        expect(nativeCostWei).to.equal(170n);
+        return nativeCostWei;
+      },
+    });
+
+    expect(result).to.include({
+      gasProfitable: true,
+      maximumNativeGasCost: 120n,
+      additionalNativeCostWei: 50n,
+      maximumTotalNativeCost: 170n,
+      transactionMinimumProfit: 171n,
+      exactNetAfterMaximumGas: 230n,
+    });
+  });
+
+  it("traces a reviewed cap when the network has an execution-dependent fee", async function () {
+    let estimatedGasLimit;
+    const result = await evaluateGasInclusiveExactCandidate({
+      localProfit: 500n,
+      gasPriceWei: 1n,
+      reviewedGasLimit: 150n,
+      estimateReviewedExecution: true,
+      async estimateExecution({ gasLimit }) {
+        estimatedGasLimit = gasLimit;
+        return {
+          executable: true,
+          executionGas: 100n,
+          additionalNativeCostWei: 50n,
+        };
+      },
+      async simulateExecution() {
+        return { executable: true, profit: 400n };
+      },
+      async priceNativeCost({ nativeCostWei }) {
+        return nativeCostWei;
+      },
+    });
+
+    expect(estimatedGasLimit).to.equal(150n);
+    expect(result).to.include({
+      gasLimitSource: "reviewed-cap",
+      maximumTotalNativeCost: 200n,
+      transactionMinimumProfit: 201n,
+    });
+  });
+
   it("uses one final simulation with a reviewed production gas cap", async function () {
     let estimates = 0;
     let simulations = 0;

@@ -81,6 +81,7 @@ export class CanonicalPoolFlashCandidateAuditor {
   #isCandidateSupported;
   #priceNativeCost;
   #gasLimitMultiplierBps;
+  #estimateReviewedExecution;
   #refreshBlocks;
   #prepare;
   #estimate;
@@ -96,6 +97,7 @@ export class CanonicalPoolFlashCandidateAuditor {
     isCandidateSupported,
     priceNativeCost,
     gasLimitMultiplierBps = 12_000n,
+    estimateReviewedExecution = false,
     refreshBlocks = 60,
     prepare = prepareTransientPoolFlashExecutor,
     estimate = estimateTransientPoolFlashExecution,
@@ -126,12 +128,16 @@ export class CanonicalPoolFlashCandidateAuditor {
     if (!Number.isInteger(refreshBlocks) || refreshBlocks <= 0) {
       throw new TypeError("refreshBlocks must be a positive integer");
     }
+    if (typeof estimateReviewedExecution !== "boolean") {
+      throw new TypeError("estimateReviewedExecution must be a boolean");
+    }
     this.#rpcClient = rpcClient;
     this.#executorArtifact = executorArtifact;
     this.#configurationForSpec = configurationForSpec;
     this.#isCandidateSupported = isCandidateSupported;
     this.#priceNativeCost = priceNativeCost;
     this.#gasLimitMultiplierBps = gasLimitMultiplierBps;
+    this.#estimateReviewedExecution = estimateReviewedExecution;
     this.#refreshBlocks = refreshBlocks;
     this.#prepare = prepare;
     this.#estimate = estimate;
@@ -203,14 +209,20 @@ export class CanonicalPoolFlashCandidateAuditor {
       primarySharePpm,
       deadline: BigInt(block.timestamp) + 300n,
       blockParameter,
+      blockHeader: header,
     };
     const result = await this.#evaluate({
       localProfit: selected.plan.localNetProfitBaseUnits,
       gasPriceWei,
       gasLimitMultiplierBps: this.#gasLimitMultiplierBps,
       reviewedGasLimit,
-      estimateExecution: ({ minimumProfit }) =>
-        this.#estimate({ ...common, minimumProfit }),
+      estimateReviewedExecution: this.#estimateReviewedExecution,
+      estimateExecution: ({ minimumProfit, gasLimit }) =>
+        this.#estimate({
+          ...common,
+          minimumProfit,
+          ...(gasLimit === undefined ? {} : { gasLimit }),
+        }),
       simulateExecution: ({ minimumProfit, gasLimit }) =>
         this.#simulate({ ...common, minimumProfit, gasLimit }),
       priceNativeCost: (gas) =>

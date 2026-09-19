@@ -21,6 +21,7 @@ export async function evaluateGasInclusiveExactCandidate({
   gasPriceWei,
   gasLimitMultiplierBps = 12_000n,
   reviewedGasLimit = null,
+  estimateReviewedExecution = false,
   estimateExecution,
   simulateExecution,
   priceNativeCost,
@@ -36,7 +37,13 @@ export async function evaluateGasInclusiveExactCandidate({
   if (reviewedGasLimit !== null) {
     requireBigInt("reviewedGasLimit", reviewedGasLimit, { positive: true });
   }
-  if (reviewedGasLimit === null && typeof estimateExecution !== "function") {
+  if (typeof estimateReviewedExecution !== "boolean") {
+    throw new TypeError("estimateReviewedExecution must be a boolean");
+  }
+  if (
+    (reviewedGasLimit === null || estimateReviewedExecution) &&
+    typeof estimateExecution !== "function"
+  ) {
     throw new TypeError("estimateExecution must be a function");
   }
   if (typeof simulateExecution !== "function") {
@@ -48,29 +55,47 @@ export async function evaluateGasInclusiveExactCandidate({
 
   let estimate = null;
   let gasLimit = reviewedGasLimit;
-  if (gasLimit === null) {
-    estimate = await estimateExecution({ minimumProfit: 1n });
+  if (gasLimit === null || estimateReviewedExecution) {
+    estimate = await estimateExecution({
+      minimumProfit: 1n,
+      ...(gasLimit === null ? {} : { gasLimit }),
+    });
     if (estimate?.executable !== true) {
       return Object.freeze({
         executable: false,
         gasProfitable: false,
         reason: "gas-estimation-reverted",
         estimate,
-        gasLimitSource: "estimated",
+        gasLimitSource: gasLimit === null ? "estimated" : "reviewed-cap",
       });
     }
     requireBigInt("estimated execution gas", estimate.executionGas, {
       positive: true,
     });
-    gasLimit = divideRoundingUp(
-      estimate.executionGas * gasLimitMultiplierBps,
-      10_000n,
-    );
+    if (gasLimit === null) {
+      gasLimit = divideRoundingUp(
+        estimate.executionGas * gasLimitMultiplierBps,
+        10_000n,
+      );
+    } else if (estimate.executionGas > gasLimit) {
+      return Object.freeze({
+        executable: false,
+        gasProfitable: false,
+        reason: "reviewed-gas-cap-exceeded",
+        estimate,
+        gasLimitSource: "reviewed-cap",
+        gasLimit,
+      });
+    }
   }
   const gasLimitSource = reviewedGasLimit === null ? "estimated" : "reviewed-cap";
   const maximumNativeGasCost = gasLimit * gasPriceWei;
+  const additionalNativeCostWei = estimate?.additionalNativeCostWei ?? 0n;
+  requireBigInt("additionalNativeCostWei", additionalNativeCostWei);
+  const maximumTotalNativeCost =
+    maximumNativeGasCost + additionalNativeCostWei;
   const maximumGasCostDepositToken = await priceNativeCost({
-    nativeCostWei: maximumNativeGasCost,
+    nativeCostWei: maximumTotalNativeCost,
     gasLimit,
     gasPriceWei,
     estimate,
@@ -90,6 +115,8 @@ export async function evaluateGasInclusiveExactCandidate({
       gasLimitSource,
       gasLimit,
       maximumNativeGasCost,
+      additionalNativeCostWei,
+      maximumTotalNativeCost,
       maximumGasCostDepositToken,
       transactionMinimumProfit,
       localNetAfterMaximumGas: localProfit - maximumGasCostDepositToken,
@@ -110,6 +137,8 @@ export async function evaluateGasInclusiveExactCandidate({
       gasLimitSource,
       gasLimit,
       maximumNativeGasCost,
+      additionalNativeCostWei,
+      maximumTotalNativeCost,
       maximumGasCostDepositToken,
       transactionMinimumProfit,
     });
@@ -127,6 +156,8 @@ export async function evaluateGasInclusiveExactCandidate({
     gasLimitSource,
     gasLimit,
     maximumNativeGasCost,
+    additionalNativeCostWei,
+    maximumTotalNativeCost,
     maximumGasCostDepositToken,
     transactionMinimumProfit,
     exactNetAfterMaximumGas: exact.profit - maximumGasCostDepositToken,

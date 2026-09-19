@@ -102,6 +102,44 @@ describe("canonical pool-flash candidate auditor", function () {
     });
   });
 
+  it("passes a reviewed cap to a network-specific execution estimator", async function () {
+    let estimatedGasLimit = null;
+    const auditor = new CanonicalPoolFlashCandidateAuditor({
+      rpcClient: {
+        async request(method) {
+          if (method === "eth_getBlockByNumber") {
+            return { hash: block.hash, gasLimit: "0x100", l1FeeRate: "0x1" };
+          }
+          if (method === "eth_gasPrice") return "0x1";
+          throw new Error(`unexpected RPC method ${method}`);
+        },
+      },
+      executorArtifact: artifact,
+      configurationForSpec() { return {}; },
+      isCandidateSupported: () => true,
+      estimateReviewedExecution: true,
+      async priceNativeCost({ nativeCostWei }) { return nativeCostWei; },
+      async prepare() { return { mode: "deployed", runtimeHash: "runtime" }; },
+      async estimate({ gasLimit, blockHeader }) {
+        estimatedGasLimit = gasLimit;
+        expect(blockHeader).to.include({ gasLimit: "0x100", l1FeeRate: "0x1" });
+        return { executable: true, executionGas: 100n };
+      },
+      async simulate() { return { executable: true, profit: 900n }; },
+    });
+
+    const result = await auditor.audit({
+      spec,
+      block,
+      marketView: {},
+      selected: selected(),
+      reviewedGasLimit: 150n,
+    });
+
+    expect(estimatedGasLimit).to.equal(150n);
+    expect(result).to.include({ gasProfitable: true, gasLimit: 150n });
+  });
+
   it("returns a classified skip without exact RPC when no route is supported", async function () {
     let rpcCalls = 0;
     const auditor = new CanonicalPoolFlashCandidateAuditor({

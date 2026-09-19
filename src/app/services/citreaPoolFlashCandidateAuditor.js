@@ -1,5 +1,6 @@
 import { getAddress } from "ethers";
 
+import { estimateCitreaTransientPoolFlashExecution } from "../../adapters/evm/estimateCitreaTransientPoolFlashExecution.js";
 import {
   priceReviewedWrappedNativeExecutionGas,
   supportsReviewedWrappedNativeGasPricing,
@@ -39,6 +40,9 @@ export class CitreaPoolFlashCandidateAuditor {
       ...options,
       configurationForSpec: citreaPoolFlashExecutorConfiguration,
       isCandidateSupported: supportsCitreaPoolFlashCandidate,
+      estimate:
+        options.estimate ?? estimateCitreaTransientPoolFlashExecution,
+      estimateReviewedExecution: true,
       priceNativeCost: (input) =>
         priceReviewedWrappedNativeExecutionGas({
           ...input,

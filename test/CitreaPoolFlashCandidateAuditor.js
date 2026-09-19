@@ -5,8 +5,68 @@ import {
   supportsCitreaPoolFlashCandidate,
 } from "../src/app/services/citreaPoolFlashCandidateAuditor.js";
 import { CITREA_REVIEW_MARKETS } from "../src/config/markets/citreaReviewMarkets.js";
+import {
+  conservativeCitreaL1DiffSize,
+  estimateCitreaTransientPoolFlashExecution,
+} from "../src/adapters/evm/estimateCitreaTransientPoolFlashExecution.js";
 
 describe("Citrea pool-flash exact audit binding", function () {
+  it("upper-bounds Citrea state-diff bytes from all trace touches", function () {
+    expect(
+      conservativeCitreaL1DiffSize({ accounts: 2n, storageSlots: 3n }),
+    ).to.equal(122n);
+  });
+
+  it("gets gas and a conservative L1 fee from one Citrea mux trace", async function () {
+    let request;
+    const prepared = {
+      mode: "transient",
+      blockParameter: "0x64",
+      operator: "0x1000000000000000000000000000000000000001",
+      executorAddress: "0x2000000000000000000000000000000000000002",
+      stateOverrides: {
+        "0x2000000000000000000000000000000000000002": { code: "0x01" },
+      },
+      executorInterface: {
+        encodeFunctionData() { return "0x1234"; },
+        decodeFunctionResult() { return [500n]; },
+      },
+    };
+    const estimate = await estimateCitreaTransientPoolFlashExecution({
+      rpcClient: {
+        async request(method, params) {
+          request = { method, params };
+          return {
+            callTracer: { gasUsed: "0x64", output: "0xabcd" },
+            prestateTracer: {
+              "0x1000000000000000000000000000000000000001": {},
+              "0x2000000000000000000000000000000000000002": {
+                storage: { "0x01": "0x00", "0x02": "0x00", "0x03": "0x00" },
+              },
+            },
+          };
+        },
+      },
+      prepared,
+      amount: 1_000n,
+      primarySharePpm: 1_000_000,
+      minimumProfit: 1n,
+      deadline: 200n,
+      blockHeader: { gasLimit: "0x3e8", l1FeeRate: "0x0a" },
+      now: () => 1,
+    });
+
+    expect(request.method).to.equal("debug_traceCall");
+    expect(request.params[2]).to.deep.include({ tracer: "muxTracer" });
+    expect(estimate).to.include({
+      executable: true,
+      executionGas: 100n,
+      l1DiffSizeUpperBound: 122n,
+      additionalNativeCostWei: 1_220n,
+      traceProfit: 500n,
+    });
+  });
+
   it("admits all seven immutable two-hop routes", function () {
     const supported = CITREA_REVIEW_MARKETS.filter((spec) =>
       supportsCitreaPoolFlashCandidate({

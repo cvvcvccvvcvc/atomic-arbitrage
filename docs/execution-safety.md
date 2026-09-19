@@ -157,9 +157,17 @@ before gas; the other direct routes reached `Unprofitable`, while the
 unprofitable entry routes were
 rejected by the router minimum-output bound derived from repayment and
 `minimumProfit`. Gas is priced locally through the configured WCBTC route.
-Citrea's tested `eth_estimateGas` may panic while binary-searching a low gas
-limit even when the same call with a reviewed cap reaches that economic guard;
-fixed-state route evidence therefore uses the full capped `eth_call`.
+Citrea's `eth_estimateGas` and `eth_estimateDiffSize` binary searches can reach
+the executor's economic guard at an artificially low gas limit and report a
+false revert even though a block-capped call succeeds. Citrea exact audit uses
+one block-capped `muxTracer` execution instead. Its call trace supplies gas and
+return data; its prestate trace supplies all touched accounts and storage. The
+fee calculation deliberately treats every touch as a state change, every
+account as contract-sized and newly indexed, then applies Citrea's published
+discount/compression formula and the block's `l1FeeRate`. This is an upper
+bound for the separate L1 state-diff fee, which is added to EVM gas before the
+deposit-token profit floor is derived. A reviewed production gas cap still
+runs this trace because Citrea's L1 fee depends on the executed state diff.
 
 The Ink profile binds all five directions to asset-specific Slipstream flash
 pools and a single direct Uniswap V3 Router02 or Slipstream exit. Uniswap's
