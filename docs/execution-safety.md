@@ -325,7 +325,10 @@ than process environment. Both files stay outside Git.
 pins the chain and block, reads the deployer's pending nonce, predicts every
 sequential address, rejects occupied addresses, simulates each constructor,
 adds a gas limit, and emits unsigned deployment data plus the exact manifest.
-The plan must be regenerated if the nonce or launch state changes.
+The plan must be regenerated if the nonce or launch state changes. Signed
+deployment bytes are durable before the first send. After hash and nonce
+reconciliation, one uncertain head may be resent once as the identical signed
+transaction; a hash mismatch and every second unknown result stay blocked.
 
 ## Failure and disclosure boundary
 

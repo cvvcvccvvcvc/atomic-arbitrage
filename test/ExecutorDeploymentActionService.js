@@ -8,6 +8,7 @@ import { Transaction, Wallet, keccak256 } from "ethers";
 import { FileExecutionQueue } from "../src/adapters/persistence/fileExecutionQueue.js";
 import {
   executePreparedExecutorDeploymentBatch,
+  resubmitPreparedExecutorDeploymentQueueHead,
   resumePreparedExecutorDeploymentQueue,
 } from "../src/app/services/executorDeploymentActionService.js";
 
@@ -137,9 +138,62 @@ describe("executor deployment action service", function () {
     const queued = await queue.entries();
     expect(queued).to.have.length(2);
     expect(queued[0]).to.include({ phase: "submission-unknown" });
-    expect(queued[0].lastObservation).to.deep.equal({ errorCode: "TIMEOUT" });
+    expect(queued[0].lastObservation).to.deep.equal({
+      errorCode: "TIMEOUT",
+      submissionAttempts: 1,
+    });
     expect(queued[1]).to.include({ phase: "signed" });
     expect(queued[1].details.signedSerialized).to.match(/^0x[0-9a-f]+$/u);
+  });
+
+  it("resubmits an uncertain head once with the exact persisted bytes", async function () {
+    let firstRaw;
+    try {
+      await executePreparedExecutorDeploymentBatch({
+        queue,
+        signer: wallet,
+        submitter: {
+          async submitRawTransaction(raw) {
+            firstRaw = raw;
+            throw Object.assign(new Error("response lost"), { code: "TIMEOUT" });
+          },
+        },
+        batch: batch(),
+      });
+    } catch (error) {
+      expect(error.message).to.equal("response lost");
+    }
+    const pending = await queue.pending();
+    const result = await resubmitPreparedExecutorDeploymentQueueHead({
+      queue,
+      operationId: pending.operationId,
+      expectedSubmissionAttempts: 1,
+      submitter: {
+        async submitRawTransaction(raw) {
+          expect(raw).to.equal(firstRaw);
+          return Transaction.from(raw).hash;
+        },
+      },
+    });
+    expect(result).to.deep.equal({ transactionHash: pending.operationId });
+    expect((await queue.pending()).lastObservation).to.deep.equal({
+      transactionHash: pending.operationId,
+      submissionAttempts: 2,
+    });
+    let failure = null;
+    try {
+      await resubmitPreparedExecutorDeploymentQueueHead({
+        queue,
+        operationId: pending.operationId,
+        expectedSubmissionAttempts: 2,
+        submitter: { async submitRawTransaction() {} },
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure?.message).to.equal(
+      "maximum exact deployment submission attempts reached",
+    );
   });
 
   it("rejects a signer mutation before any durable or network effect", async function () {

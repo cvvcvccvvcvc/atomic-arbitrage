@@ -86,4 +86,40 @@ describe("executor deployment wave orchestrator", function () {
     }
     expect(failure?.message).to.equal("signer must implement signTransaction");
   });
+
+  it("resubmits one reconciled uncertain head without rebuilding the wave", async function () {
+    const operationId = `0x${"44".repeat(32)}`;
+    const queue = { async entries() { return [{ operationId }]; } };
+    const submitter = { async submitRawTransaction() {} };
+    const result = await advanceExecutorDeploymentWave({
+      queue,
+      outcomeStore: { async readOutcomes() { return []; } },
+      readRpcClient: { async request() {} },
+      submitter,
+      wave: wave(),
+      async reconcileQueue(input) {
+        expect(input).to.include({ queue });
+        return {
+          resolved: false,
+          phase: "resubmittable",
+          operationId,
+          submissionAttempts: 1,
+        };
+      },
+      async resubmitQueueHead(input) {
+        expect(input).to.include({
+          queue,
+          submitter,
+          operationId,
+          expectedSubmissionAttempts: 1,
+        });
+        return { transactionHash: operationId };
+      },
+    });
+    expect(result).to.deep.equal({
+      phase: "resubmitted",
+      resumed: true,
+      transactionHashes: [operationId],
+    });
+  });
 });

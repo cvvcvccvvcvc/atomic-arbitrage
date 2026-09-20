@@ -270,6 +270,31 @@ describe("execution intent reconciliation", function () {
       submissionAttempts: 1,
     });
     expect((await retryQueue.pending()).phase).to.equal("submission-unknown");
+
+    await retryQueue.withLease(async (held) => {
+      await held.observe({
+        operationId: signed.hash,
+        phase: "submission-hash-mismatch",
+        details: {
+          submittedHash: HASH("9"),
+          submissionAttempts: 1,
+        },
+      });
+    });
+    const terminal = await reconcileExecutionIntentQueue({
+      queue: retryQueue,
+      rpcClient: client,
+      outcomeStore,
+    });
+    expect(terminal).to.include({
+      resolved: false,
+      phase: "submission-hash-mismatch",
+      operationId: signed.hash,
+      submissionAttempts: 1,
+    });
+    expect((await retryQueue.pending()).phase).to.equal(
+      "submission-hash-mismatch",
+    );
   });
 
   it("finds and finalizes an equivalent fee replacement by sender and nonce", async function () {

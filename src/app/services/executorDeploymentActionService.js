@@ -1,5 +1,11 @@
 import { Transaction, getAddress, keccak256 } from "ethers";
 
+import {
+  MAXIMUM_EXACT_SUBMISSION_ATTEMPTS,
+  persistedSubmissionAttempts,
+  permitsExactResubmissionPhase,
+} from "./exactSubmissionRecovery.js";
+
 const HASH = /^0x[0-9a-f]{64}$/iu;
 
 function requireMethod(owner, method, label) {
@@ -70,7 +76,44 @@ function persistedDetails(entry) {
   });
 }
 
-async function submitPersistedDeployment({ held, submitter, signed }) {
+function verifiedPersistedDeployment(record) {
+  const raw = record.details.signedSerialized;
+  let transaction;
+  try {
+    transaction = Transaction.from(raw);
+  } catch (error) {
+    throw new Error("deployment queue contains invalid signed bytes", {
+      cause: error,
+    });
+  }
+  if (
+    transaction.hash === null ||
+    hash(transaction.hash, "persisted signed deployment hash") !==
+      record.operationId ||
+    getAddress(transaction.from) !== getAddress(record.details.sender) ||
+    BigInt(transaction.chainId) !== BigInt(record.details.chainId) ||
+    BigInt(transaction.nonce) !== BigInt(record.details.nonce) ||
+    transaction.to !== null ||
+    transaction.value !== 0n ||
+    transaction.gasLimit !== BigInt(record.details.gasLimit) ||
+    keccak256(transaction.data) !== record.details.deploymentDataHash ||
+    keccak256(transaction.unsignedSerialized) !==
+      record.details.unsignedTransactionHash
+  ) {
+    throw new Error("persisted signed deployment identity changed");
+  }
+  return Object.freeze({
+    transactionHash: record.operationId,
+    signedSerialized: raw,
+  });
+}
+
+async function submitPersistedDeployment({
+  held,
+  submitter,
+  signed,
+  submissionAttempt,
+}) {
   let submitted;
   try {
     submitted = await submitter.submitRawTransaction(signed.signedSerialized);
@@ -78,7 +121,10 @@ async function submitPersistedDeployment({ held, submitter, signed }) {
     await held.observe({
       operationId: signed.transactionHash,
       phase: "submission-unknown",
-      details: { errorCode: safeErrorCode(error) },
+      details: {
+        errorCode: safeErrorCode(error),
+        submissionAttempts: submissionAttempt,
+      },
     });
     throw error;
   }
@@ -90,14 +136,17 @@ async function submitPersistedDeployment({ held, submitter, signed }) {
     await held.observe({
       operationId: signed.transactionHash,
       phase: "submission-hash-mismatch",
-      details: { submittedHash },
+      details: { submittedHash, submissionAttempts: submissionAttempt },
     });
     throw new Error("deployment submission returned a different hash");
   }
   await held.observe({
     operationId: signed.transactionHash,
     phase: "submitted",
-    details: { transactionHash: submittedHash },
+    details: {
+      transactionHash: submittedHash,
+      submissionAttempts: submissionAttempt,
+    },
   });
   return Object.freeze({ transactionHash: submittedHash });
 }
@@ -159,7 +208,12 @@ export async function executePreparedExecutorDeploymentBatch({
     const submitted = [];
     for (const { signed } of signedEntries) {
       submitted.push(
-        await submitPersistedDeployment({ held, submitter, signed }),
+        await submitPersistedDeployment({
+          held,
+          submitter,
+          signed,
+          submissionAttempt: 1,
+        }),
       );
     }
     return Object.freeze(submitted);
@@ -188,35 +242,61 @@ export async function resumePreparedExecutorDeploymentQueue({ queue, submitter }
       if (record.phase !== "signed") {
         throw new Error("deployment queue contains a non-signed tail entry");
       }
-      const raw = record.details.signedSerialized;
-      let transaction;
-      try {
-        transaction = Transaction.from(raw);
-      } catch (error) {
-        throw new Error("deployment queue contains invalid signed bytes", {
-          cause: error,
-        });
-      }
-      if (
-        transaction.hash === null ||
-        hash(transaction.hash, "persisted signed deployment hash") !==
-          record.operationId ||
-        getAddress(transaction.from) !== getAddress(record.details.sender) ||
-        BigInt(transaction.nonce) !== BigInt(record.details.nonce) ||
-        transaction.to !== null ||
-        transaction.value !== 0n ||
-        keccak256(transaction.data) !== record.details.deploymentDataHash
-      ) {
-        throw new Error("persisted signed deployment identity changed");
-      }
-      const signed = Object.freeze({
-        transactionHash: record.operationId,
-        signedSerialized: raw,
-      });
+      const signed = verifiedPersistedDeployment(record);
       submitted.push(
-        await submitPersistedDeployment({ held, submitter, signed }),
+        await submitPersistedDeployment({
+          held,
+          submitter,
+          signed,
+          submissionAttempt: 1,
+        }),
       );
     }
     return Object.freeze(submitted);
+  });
+}
+
+/** Resends one uncertain deployment as the exact same signed transaction. */
+export async function resubmitPreparedExecutorDeploymentQueueHead({
+  queue,
+  submitter,
+  operationId,
+  expectedSubmissionAttempts,
+}) {
+  requireMethod(queue, "withLease", "queue");
+  requireMethod(submitter, "submitRawTransaction", "submitter");
+  const expectedHash = hash(operationId, "deployment resubmission operation id");
+  if (
+    !Number.isSafeInteger(expectedSubmissionAttempts) ||
+    expectedSubmissionAttempts < 0
+  ) {
+    throw new TypeError("expectedSubmissionAttempts must be non-negative");
+  }
+  return queue.withLease(async (held) => {
+    const record = await held.pending();
+    if (record === null || record.operationId !== expectedHash) {
+      throw new Error("deployment queue changed before exact resubmission");
+    }
+    const attempts = persistedSubmissionAttempts(record);
+    if (attempts !== expectedSubmissionAttempts) {
+      throw new Error(
+        "deployment submission attempt count changed before exact resubmission",
+      );
+    }
+    if (!permitsExactResubmissionPhase(record.phase) || record.phase === "signed") {
+      throw new Error(
+        `deployment queue phase ${record.phase} cannot be resubmitted as uncertain`,
+      );
+    }
+    if (attempts >= MAXIMUM_EXACT_SUBMISSION_ATTEMPTS) {
+      throw new Error("maximum exact deployment submission attempts reached");
+    }
+    const signed = verifiedPersistedDeployment(record);
+    return submitPersistedDeployment({
+      held,
+      submitter,
+      signed,
+      submissionAttempt: attempts + 1,
+    });
   });
 }

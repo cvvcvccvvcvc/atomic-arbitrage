@@ -1,4 +1,8 @@
-import { executePreparedExecutorDeploymentBatch, resumePreparedExecutorDeploymentQueue } from "./executorDeploymentActionService.js";
+import {
+  executePreparedExecutorDeploymentBatch,
+  resubmitPreparedExecutorDeploymentQueueHead,
+  resumePreparedExecutorDeploymentQueue,
+} from "./executorDeploymentActionService.js";
 import { finalizeExecutorDeploymentManifest } from "./finalizeExecutorDeploymentManifest.js";
 import { prepareExecutorDeploymentBatch } from "./prepareExecutorDeploymentBatch.js";
 import { reconcileExecutorDeploymentQueue } from "./reconcileExecutorDeploymentAction.js";
@@ -25,24 +29,48 @@ export async function advanceExecutorDeploymentWave({
   requiredConfirmations,
   maximumReplacementScanBlocks,
   maximumConcurrentChecks = 4,
+  reconcileQueue = reconcileExecutorDeploymentQueue,
+  resubmitQueueHead = resubmitPreparedExecutorDeploymentQueueHead,
+  resumeQueue = resumePreparedExecutorDeploymentQueue,
 }) {
   requireMethod(queue, "entries", "queue");
   requireMethod(outcomeStore, "readOutcomes", "outcomeStore");
   if (!wave || !Array.isArray(wave.deployments)) {
     throw new TypeError("parsed executor deployment wave is required");
   }
+  for (const [value, label] of [
+    [reconcileQueue, "reconcileQueue"],
+    [resubmitQueueHead, "resubmitQueueHead"],
+    [resumeQueue, "resumeQueue"],
+  ]) {
+    if (typeof value !== "function") throw new TypeError(`${label} is required`);
+  }
 
   if ((await queue.entries()).length > 0) {
     requireMethod(readRpcClient, "request", "readRpcClient");
-    const reconciliation = await reconcileExecutorDeploymentQueue({
+    const reconciliation = await reconcileQueue({
       queue,
       rpcClient: readRpcClient,
       outcomeStore,
     });
     if (reconciliation.resolved !== true) {
+      if (reconciliation.phase === "resubmittable") {
+        requireMethod(submitter, "submitRawTransaction", "submitter");
+        const submitted = await resubmitQueueHead({
+          queue,
+          submitter,
+          operationId: reconciliation.operationId,
+          expectedSubmissionAttempts: reconciliation.submissionAttempts,
+        });
+        return Object.freeze({
+          phase: "resubmitted",
+          resumed: true,
+          transactionHashes: Object.freeze([submitted.transactionHash]),
+        });
+      }
       if (reconciliation.phase === "signed") {
         requireMethod(submitter, "submitRawTransaction", "submitter");
-        const submitted = await resumePreparedExecutorDeploymentQueue({
+        const submitted = await resumeQueue({
           queue,
           submitter,
         });

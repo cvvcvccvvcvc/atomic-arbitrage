@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { keccak256 } from "ethers";
+import { Transaction, Wallet, keccak256 } from "ethers";
 
 import { FileExecutionOutcomeStore } from "../src/adapters/persistence/fileExecutionOutcomeStore.js";
 import { FileExecutionQueue } from "../src/adapters/persistence/fileExecutionQueue.js";
@@ -159,6 +159,107 @@ describe("executor deployment reconciliation", function () {
     });
     expect(result).to.include({ resolved: false, phase: "signed" });
     expect(await queue.pending()).to.include({ phase: "signed" });
+  });
+
+  it("offers one exact retry for a dropped submitted deployment", async function () {
+    const signer = new Wallet(`0x${"77".repeat(32)}`);
+    const unsigned = Transaction.from({
+      type: 0,
+      chainId: 14n,
+      nonce: 7,
+      gasPrice: 10n,
+      gasLimit: 120_000n,
+      to: null,
+      value: 0n,
+      data: deploymentData,
+    });
+    const signedSerialized = await signer.signTransaction(unsigned);
+    const signed = Transaction.from(signedSerialized);
+    const retryQueue = new FileExecutionQueue({
+      statePath: path.join(directory, "retry-queue.json"),
+    });
+    await retryQueue.withLease(async (held) => {
+      await held.append({
+        operationId: signed.hash,
+        details: {
+          actionKind: "executor-deployment",
+          chainId: "14",
+          marketId: "market",
+          artifactName: "Executor",
+          nonce: "7",
+          sender: signer.address,
+          executorAddress,
+          runtimeHash: keccak256(runtime),
+          deploymentDataHash: keccak256(deploymentData),
+          preparationBlockNumber: 100,
+          preparationBlockHash: `0x${"33".repeat(32)}`,
+          gasLimit: "120000",
+          requiredConfirmations: 2,
+          maximumReplacementScanBlocks: 128,
+          unsignedTransactionHash: keccak256(unsigned.unsignedSerialized),
+          signedSerialized,
+        },
+      });
+      await held.observe({
+        operationId: signed.hash,
+        phase: "submission-unknown",
+        details: { errorCode: "TIMEOUT", submissionAttempts: 1 },
+      });
+    });
+    const result = await reconcileExecutorDeploymentQueue({
+      queue: retryQueue,
+      outcomeStore,
+      rpcClient: rpc((method) => {
+        if (method === "eth_chainId") return "0xe";
+        if (method === "eth_getTransactionReceipt") return null;
+        if (method === "eth_getTransactionByHash") return null;
+        if (method === "eth_getTransactionCount") return "0x7";
+        if (method === "eth_getBlockByNumber") {
+          return { number: "0x65", hash: BLOCK_HASH };
+        }
+        throw new Error(`unexpected RPC ${method}`);
+      }),
+    });
+    expect(result).to.include({
+      resolved: false,
+      phase: "resubmittable",
+      operationId: signed.hash,
+      submissionAttempts: 1,
+    });
+
+    await retryQueue.withLease(async (held) => {
+      await held.observe({
+        operationId: signed.hash,
+        phase: "submission-hash-mismatch",
+        details: {
+          submittedHash: `0x${"99".repeat(32)}`,
+          submissionAttempts: 1,
+        },
+      });
+    });
+    const terminal = await reconcileExecutorDeploymentQueue({
+      queue: retryQueue,
+      outcomeStore,
+      rpcClient: rpc((method) => {
+        if (method === "eth_chainId") return "0xe";
+        if (method === "eth_getTransactionReceipt") return null;
+        if (method === "eth_getTransactionByHash") return null;
+        if (method === "eth_getTransactionCount") return "0x7";
+        if (method === "eth_getBlockByNumber") {
+          return { number: "0x65", hash: BLOCK_HASH };
+        }
+        throw new Error(`unexpected RPC ${method}`);
+      }),
+    });
+    expect(terminal).to.include({
+      resolved: false,
+      phase: "submission-hash-mismatch",
+      operationId: signed.hash,
+      submissionAttempts: 1,
+    });
+    expect((await retryQueue.pending()).phase).to.equal(
+      "submission-hash-mismatch",
+    );
   });
 
   it("fails closed when the created runtime differs from the reviewed wave", async function () {

@@ -1,16 +1,12 @@
 import { Transaction, getAddress, keccak256 } from "ethers";
 
-const HASH = /^0x[0-9a-f]{64}$/iu;
-export const MAXIMUM_EXACT_SUBMISSION_ATTEMPTS = 2;
+import {
+  MAXIMUM_EXACT_SUBMISSION_ATTEMPTS,
+  persistedSubmissionAttempts,
+  permitsExactResubmissionPhase,
+} from "./exactSubmissionRecovery.js";
 
-export function permitsExactResubmissionPhase(value) {
-  return [
-    "signed",
-    "submitted",
-    "submission-unknown",
-    "submitted-not-seen",
-  ].includes(value);
-}
+const HASH = /^0x[0-9a-f]{64}$/iu;
 
 function requireMethod(owner, method, label) {
   if (!owner || typeof owner[method] !== "function") {
@@ -319,15 +315,6 @@ export async function executeUnsignedExecutionIntentBatch({
     }
     return Object.freeze(submitted);
   });
-}
-
-function persistedSubmissionAttempts(record) {
-  const fallback = record.phase === "signed" ? 0 : 1;
-  const value = record.lastObservation?.submissionAttempts ?? fallback;
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new Error("persisted submission attempt count is invalid");
-  }
-  return value;
 }
 
 /** Resubmits the exact durable bytes once; it never rebuilds or reprices. */

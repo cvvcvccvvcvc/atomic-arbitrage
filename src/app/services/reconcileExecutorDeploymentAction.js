@@ -1,5 +1,11 @@
 import { getAddress, keccak256 } from "ethers";
 
+import {
+  MAXIMUM_EXACT_SUBMISSION_ATTEMPTS,
+  persistedSubmissionAttempts,
+  permitsExactResubmissionPhase,
+} from "./exactSubmissionRecovery.js";
+
 const HASH = /^0x[0-9a-f]{64}$/iu;
 const DATA = /^0x(?:[0-9a-f]{2})*$/iu;
 
@@ -66,6 +72,7 @@ function storedIdentity(record) {
     throw new Error("pending action is not an executor deployment");
   }
   const details = record.details;
+  const submissionAttempts = persistedSubmissionAttempts(record);
   return Object.freeze({
     operationId: hash(record.operationId, "deployment operation id"),
     chainId: quantity(details.chainId, "stored chain id"),
@@ -95,6 +102,10 @@ function storedIdentity(record) {
       details.maximumReplacementScanBlocks,
       "stored maximum replacement scan blocks",
     ),
+    hasSignedSerialized:
+      typeof details.signedSerialized === "string" &&
+      /^0x[0-9a-f]+$/iu.test(details.signedSerialized),
+    submissionAttempts,
   });
 }
 
@@ -166,8 +177,16 @@ function receiptIdentity(receipt, expectedHash) {
 }
 
 async function observe(held, expected, phase, details) {
-  await held.observe({ operationId: expected.operationId, phase, details });
-  return Object.freeze({ resolved: false, phase, ...details });
+  const observation = {
+    ...details,
+    submissionAttempts: expected.submissionAttempts,
+  };
+  await held.observe({
+    operationId: expected.operationId,
+    phase,
+    details: observation,
+  });
+  return Object.freeze({ resolved: false, phase, ...observation });
 }
 
 async function findConfirmedNonceTransaction({
@@ -264,6 +283,27 @@ export async function reconcileHeldExecutorDeployment({
         (pendingNonce === null || pendingNonce <= expected.nonce)
       ) {
         return Object.freeze({ resolved: false, phase: "signed" });
+      }
+      if (!permitsExactResubmissionPhase(record.phase)) {
+        return Object.freeze({
+          resolved: false,
+          phase: record.phase,
+          operationId: expected.operationId,
+          submissionAttempts: expected.submissionAttempts,
+        });
+      }
+      if (
+        expected.hasSignedSerialized &&
+        expected.submissionAttempts < MAXIMUM_EXACT_SUBMISSION_ATTEMPTS &&
+        pendingNonce !== null &&
+        pendingNonce <= expected.nonce
+      ) {
+        return Object.freeze({
+          resolved: false,
+          phase: "resubmittable",
+          operationId: expected.operationId,
+          submissionAttempts: expected.submissionAttempts,
+        });
       }
       return observe(
         held,
@@ -405,6 +445,7 @@ export async function reconcileExecutorDeploymentQueue({
       reconciled.push(result);
       if (result?.resolved !== true) {
         return Object.freeze({
+          ...result,
           resolved: false,
           phase: result?.phase ?? "unresolved",
           reconciled: Object.freeze(reconciled),

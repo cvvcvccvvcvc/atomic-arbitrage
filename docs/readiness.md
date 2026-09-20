@@ -206,7 +206,9 @@ persists every exact signed transaction in a private chain-and-wave-scoped
 queue, and only then sends the first nonce. Submission remains sequential and
 stops at the first unknown response, so a later deployment cannot cross an
 unresolved nonce gap. A restart reconciles anything possibly observed by the
-chain and may resend only the untouched tail's identical signed bytes. The
+chain, may resend one uncertain head's identical bytes once, and may then send
+only the untouched tail's identical signed bytes. It never rebuilds, reprices,
+or changes submit endpoints during recovery. The
 deployment queue is separate from trading state and must be reconciled before
 its manifest can be used. A crash may leave its exclusive `.lock` directory;
 remove that lock only after verifying the recorded process is gone, then rerun
