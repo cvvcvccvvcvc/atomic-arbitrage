@@ -197,6 +197,20 @@ limit, an explicit fee envelope, and enough deployer balance for the whole
 worst-case wave plus any chain-specific fee reserve. Checks use bounded
 parallelism. This preparation loads no key and sends no transaction.
 
+The deployment action boundary signs the complete contiguous wave before the
+first send, then durably appends each transaction hash before submitting that
+nonce. Submission remains sequential and stops at the first unknown response,
+so a later deployment cannot cross an unresolved nonce gap. The deployment
+queue is separate from trading state and must be reconciled before its manifest
+can be used.
+
+Deployment reconciliation resolves that queue strictly from canonical chain
+evidence. It accepts the original transaction, an identical-data fee
+replacement, or an explicit self-cancellation; another nonce replacement stays
+blocked. A successful receipt is finalized only after the configured
+confirmations, expected CREATE address, and deployed runtime hash all match.
+The immutable outcome is written before the nonce is removed from the queue.
+
 The shared pool-flash executor's deployed runtime is 21,632 bytes after adding
 Balancer, mixed Sonic, and no-deadline Uniswap V3 routes, below the EIP-170
 limit of 24,576 bytes.
