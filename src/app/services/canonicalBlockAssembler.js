@@ -77,6 +77,23 @@ export class CanonicalBlockAssembler {
     });
   }
 
+  /**
+   * Returns the unsealed direct child of the committed anchor. This is a
+   * current-head execution candidate only; the normal drain path remains the
+   * sole owner of canonical commits.
+   */
+  currentProjection() {
+    if (this.#anchor === null || this.#pendingBackfill !== null) return null;
+    const number = this.#anchor.number + 1;
+    const block = this.#heads.get(number);
+    if (!block || block.parentHash !== this.#anchor.hash) return null;
+    return Object.freeze({
+      kind: "canonical-projection",
+      block,
+      logs: Object.freeze(orderedLogs(this.#logs.get(number) ?? new Map())),
+    });
+  }
+
   #acceptHead(head) {
     const normalized = Object.freeze({
       ...head,

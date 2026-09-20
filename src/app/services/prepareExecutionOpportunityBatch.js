@@ -117,6 +117,15 @@ export async function prepareExecutionOpportunityBatch({
     if (BigInt(opportunity.spec.chainId) !== chainId) {
       throw new Error("execution opportunity belongs to another chain");
     }
+    if (
+      opportunity.signalMode !== undefined &&
+      opportunity.signalMode !== "sealed-canonical" &&
+      opportunity.signalMode !== "current-canonical-head"
+    ) {
+      throw new Error(
+        `execution opportunity ${opportunity.marketId} has an unknown signal mode`,
+      );
+    }
   }
   const preliminaryPolicy = normalizeExecutionLaunchPolicy(
     await policyReader.readPolicy(),
@@ -139,6 +148,15 @@ export async function prepareExecutionOpportunityBatch({
       if (!approved) return { opportunity, skipped: skip(opportunity, "market-not-approved") };
       if (approved.market.state !== "armed") {
         return { opportunity, skipped: skip(opportunity, "market-paused") };
+      }
+      if (
+        opportunity.signalMode === "current-canonical-head" &&
+        approved.market.preflightMode !== "required"
+      ) {
+        return {
+          opportunity,
+          skipped: skip(opportunity, "current-head-requires-preflight"),
+        };
       }
       const consecutiveFailures = await failureReader.readConsecutiveFailures(
         opportunity.marketId,

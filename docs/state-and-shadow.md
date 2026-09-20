@@ -27,6 +27,15 @@ orders and deduplicates events, closes a block only after its head, and requests
 bounded backfill for an admissible gap. It must not guess missing logs or repair
 a changed chain locally.
 
+The production entrypoint also reads the assembler's unsealed direct child as
+a low-latency candidate. It projects that child without publishing it and
+coalesces repeated head/log revisions so execution cannot build a backlog.
+Sealed blocks remain the only source of durable replica state and recovery.
+Because a provider may still deliver another log for the current head, this
+candidate is accepted only by fresh-preflight policy; direct mode is rejected
+before any RPC, signature, or submission. Ordinary shadow entrypoints never use
+the unsealed path.
+
 When a chain has no usable subscription endpoint, the HTTP polling source reads
 the latest head, catches up every intermediate block within a strict bound, and
 loads all configured log filters at each block. It emits the same typed log/head
@@ -58,6 +67,9 @@ prevents false late-log recovery; the default remains zero because the grace
 also delays observation by the configured duration. The canonical status
 records the count and maximum observed delay of logs that arrived during this
 grace so the value can be reduced from evidence rather than guesswork.
+Production WSS profiles use a 100–250 ms grace before projecting the current
+head; HTTP polling already emits a block's complete filtered logs before its
+head.
 The head-silence guard must cover several normal block intervals. The Ethereum
 profile uses 45 seconds so an ordinary long slot does not trigger a portfolio
 reload; faster networks keep the 15-second default.

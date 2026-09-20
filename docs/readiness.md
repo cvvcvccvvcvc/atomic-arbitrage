@@ -42,6 +42,16 @@ on the first six networks; BSC accepted the fields but reported a zero base fee,
 so it keeps the simpler legacy envelope. Neither path raises the price above
 the value already included in exact PnL.
 
+A 2026-09-20 Base production-path probe ran all 57 reviewed markets with a
+read-only final adapter. It committed 59 buffered/live blocks and evaluated 20
+current-head projections, yielding 180 local candidates with zero projection,
+route, RPC, or process failures. The latest-only queue coalesced four
+intermediate revisions and completed every retained projection; bootstrap took
+75 seconds and the process used about 395 MiB on the loaded Selectel host. The
+probe validates the local same-head handoff and bounded queue only: its final
+adapter deliberately skipped candidates, so deployed preflight, signing, and
+submission remain release gates.
+
 ## Evidence policy
 
 New evidence records the code revision, period/block range, chain, market IDs,

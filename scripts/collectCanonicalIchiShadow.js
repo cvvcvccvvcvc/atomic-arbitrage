@@ -465,6 +465,7 @@ let exactRpcClient = null;
 let executorDeploymentManifest = null;
 let executionOpportunityHandler = null;
 let executionRunner = null;
+let executionProjectionRunner = null;
 const exactRpc = {
   enabled: false,
   total: 0,
@@ -947,6 +948,8 @@ for (const runtime of markets) {
 }
 let fundingCapacities = new Map();
 let fundingCapacityLastReadBlock = null;
+let dynamicFeeReadCache = null;
+let balancerRateReadCache = null;
 const balancerGyroPools = new Map();
 for (const runtime of markets) {
   for (const pool of runtime.pools.filter(
@@ -963,6 +966,8 @@ let assembler = new CanonicalBlockAssembler();
 let generation = 0;
 let accepting = true;
 let work = Promise.resolve();
+let lastExecutionProjectionIdentity = null;
+const executionProjectionErrors = new Map();
 let stopResolve;
 const stop = new Promise((resolve) => {
   stopResolve = resolve;
@@ -994,6 +999,8 @@ const stats = {
   backfilledBlocks: 0,
   backfillFailures: 0,
   executionCandidates: 0,
+  executionProjections: 0,
+  executionProjectionFailures: 0,
   executionAttempts: 0,
   executionSubmissions: 0,
   executionReconciliations: 0,
@@ -1019,6 +1026,7 @@ function statusSnapshot(kind) {
     rpc: { ...rpc, byMethod: { ...rpc.byMethod } },
     exactRpc: { ...exactRpc, byMethod: { ...exactRpc.byMethod } },
     executionRunner: executionRunner?.status() ?? null,
+    executionProjectionRunner: executionProjectionRunner?.status() ?? null,
     assembler: assembler.status(),
   };
 }
@@ -1038,9 +1046,19 @@ function enqueue(operation) {
     });
     fail(error);
   });
+  return work;
 }
 
-async function evaluate(runtime, block, logCount) {
+async function evaluate(
+  runtime,
+  block,
+  logCount,
+  {
+    marketView: projectedMarketView = null,
+    recordObservation = true,
+    signalMode = "sealed-canonical",
+  } = {},
+) {
   const startedAtMs = performance.now();
   const entrySwap = runtime.spec.strategy?.kind === "entry-swap";
   if (runtime.spec.strategy !== undefined && !entrySwap) {
@@ -1093,9 +1111,10 @@ async function evaluate(runtime, block, logCount) {
   runtime.stats.fundingCapacityLimited =
     maximumFundingCapacity < configuredMaximumFunding;
   if (usableFunding.length === 0) {
-    runtime.stats.observations += 1;
-    runtime.stats.fundingCapacitySkips += 1;
-    await writeLine(observations, {
+    if (recordObservation) {
+      runtime.stats.observations += 1;
+      runtime.stats.fundingCapacitySkips += 1;
+      await writeLine(observations, {
       observedAt: new Date().toISOString(),
       sendsTransactions: stats.sendsTransactions,
       marketId: runtime.spec.id,
@@ -1124,10 +1143,11 @@ async function evaluate(runtime, block, logCount) {
       evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
       routeCandidates: [],
       routeErrors: [],
-    });
+      });
+    }
     return;
   }
-  const marketView = runtime.market.readView();
+  const marketView = projectedMarketView ?? runtime.market.readView();
   const depositTokenIndex =
     runtime.spec.vaultSpec.expectedDepositTokenIndex ?? 1;
   const vaultDepositLimit =
@@ -1142,9 +1162,10 @@ async function evaluate(runtime, block, logCount) {
     vaultDepositLimit <=
     (entrySwap ? 1n : runtime.spec.sizing.minimumDeposit)
   ) {
-    runtime.stats.observations += 1;
-    runtime.stats.vaultDepositLimitSkips += 1;
-    await writeLine(observations, {
+    if (recordObservation) {
+      runtime.stats.observations += 1;
+      runtime.stats.vaultDepositLimitSkips += 1;
+      await writeLine(observations, {
       observedAt: new Date().toISOString(),
       sendsTransactions: stats.sendsTransactions,
       marketId: runtime.spec.id,
@@ -1167,13 +1188,15 @@ async function evaluate(runtime, block, logCount) {
       evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
       routeCandidates: [],
       routeErrors: [],
-    });
+      });
+    }
     return;
   }
   if (isIchiDepositTemporarilyBlocked(marketView.vaultSnapshot)) {
-    runtime.stats.observations += 1;
-    runtime.stats.vaultDepositGuardSkips += 1;
-    await writeLine(observations, {
+    if (recordObservation) {
+      runtime.stats.observations += 1;
+      runtime.stats.vaultDepositGuardSkips += 1;
+      await writeLine(observations, {
       observedAt: new Date().toISOString(),
       sendsTransactions: stats.sendsTransactions,
       marketId: runtime.spec.id,
@@ -1196,7 +1219,8 @@ async function evaluate(runtime, block, logCount) {
       evaluationLatencyMs: Number((performance.now() - startedAtMs).toFixed(3)),
       routeCandidates: [],
       routeErrors: [],
-    });
+      });
+    }
     return;
   }
   const combinations = [...runtime.routes, ...runtime.splits].flatMap((route) =>
@@ -1326,9 +1350,10 @@ async function evaluate(runtime, block, logCount) {
       routeErrors.length === combinations.length &&
       routeErrors.every(({ capacityLimited }) => capacityLimited)
     ) {
-      runtime.stats.observations += 1;
-      runtime.stats.routeCapacitySkips += 1;
-      await writeLine(observations, {
+      if (recordObservation) {
+        runtime.stats.observations += 1;
+        runtime.stats.routeCapacitySkips += 1;
+        await writeLine(observations, {
         observedAt: new Date().toISOString(),
         sendsTransactions: stats.sendsTransactions,
         marketId: runtime.spec.id,
@@ -1353,7 +1378,8 @@ async function evaluate(runtime, block, logCount) {
         ),
         routeCandidates: [],
         routeErrors,
-      });
+        });
+      }
       return null;
     }
     throw new Error(`all exit routes failed for market ${runtime.spec.id}`);
@@ -1371,8 +1397,10 @@ async function evaluate(runtime, block, logCount) {
   const selected = routePlans[0];
   runtime.stats.selectedFundingId = selected.funding.id;
   runtime.stats.selectedFundingFeeBps = selected.funding.feeBps;
-  runtime.stats.observations += 1;
-  if (selected.plan.locallyProfitable) runtime.stats.profitable += 1;
+  if (recordObservation) {
+    runtime.stats.observations += 1;
+    if (selected.plan.locallyProfitable) runtime.stats.profitable += 1;
+  }
   let exactAudit = null;
   const executionPipelineOwnsPreflight = executionOpportunityHandler !== null;
   if (
@@ -1413,7 +1441,7 @@ async function evaluate(runtime, block, logCount) {
       });
     }
   }
-  await writeLine(observations, {
+  if (recordObservation) await writeLine(observations, {
     observedAt: new Date().toISOString(),
     sendsTransactions: stats.sendsTransactions,
     marketId: runtime.spec.id,
@@ -1502,6 +1530,7 @@ async function evaluate(runtime, block, logCount) {
   }
   return Object.freeze({
     marketId: runtime.spec.id,
+    signalMode,
     spec: runtime.spec,
     marketView,
     selected,
@@ -1520,6 +1549,12 @@ function refreshedFeesFor(runtime, feesByAddress) {
 
 async function readDynamicFees(block, logs) {
   if (dynamicPools.size === 0) return new Map();
+  if (
+    dynamicFeeReadCache?.blockNumber === block.number &&
+    dynamicFeeReadCache.blockHash === block.hash
+  ) {
+    return dynamicFeeReadCache.values;
+  }
   const logAddresses = new Set(
     logs.map(({ address }) => address.toLowerCase()),
   );
@@ -1562,6 +1597,11 @@ async function readDynamicFees(block, logs) {
   }
   stats.dynamicFeeBatches += 1;
   stats.dynamicFeePoolReads += due.length;
+  dynamicFeeReadCache = Object.freeze({
+    blockNumber: block.number,
+    blockHash: block.hash,
+    values: result,
+  });
   return result;
 }
 
@@ -1585,6 +1625,13 @@ async function refreshFundingCapacities(blockNumber, force = false) {
 
 async function readBalancerTokenRates(block, logs, force = false) {
   if (balancerGyroPools.size === 0) return new Map();
+  if (
+    !force &&
+    balancerRateReadCache?.blockNumber === block.number &&
+    balancerRateReadCache.blockHash === block.hash
+  ) {
+    return balancerRateReadCache.values;
+  }
   const logAddresses = new Set(
     logs.map(({ address }) => address.toLowerCase()),
   );
@@ -1628,7 +1675,110 @@ async function readBalancerTokenRates(block, logs, force = false) {
   });
   stats.balancerRateBatches += 1;
   stats.balancerRatePoolReads += due.length;
+  balancerRateReadCache = Object.freeze({
+    blockNumber: block.number,
+    blockHash: block.hash,
+    values: result,
+  });
   return result;
+}
+
+function offerExecutionOpportunities(opportunities, label) {
+  if (executionOpportunityHandler === null) return;
+  stats.executionCandidates += opportunities.filter(Boolean).length;
+  if (!executionRunner?.trigger(opportunities)) {
+    throw new Error(`execution runner rejected ${label}`);
+  }
+}
+
+async function applyExecutionProjection(projection, eventGeneration) {
+  if (
+    executionOpportunityHandler === null ||
+    eventGeneration !== generation
+  ) {
+    stats.staleWork += 1;
+    return;
+  }
+  let feesByAddress;
+  let balancerTokenRatesByPool;
+  try {
+    [feesByAddress, balancerTokenRatesByPool] = await Promise.all([
+      readDynamicFees(projection.block, projection.logs),
+      readBalancerTokenRates(projection.block, projection.logs),
+      refreshFundingCapacities(projection.block.number),
+    ]);
+  } catch (error) {
+    stats.executionProjectionFailures += 1;
+    await writeLine(errors, {
+      observedAt: new Date().toISOString(),
+      kind: "execution-projection-failed",
+      blockNumber: projection.block.number,
+      error: safeErrorMessage(error),
+    });
+    return;
+  }
+  if (eventGeneration !== generation) {
+    stats.staleWork += 1;
+    return;
+  }
+  const opportunities = await Promise.all(
+    markets.map(async (runtime) => {
+      const marketLogs = projection.logs.filter(runtime.matchesLog);
+      try {
+        const marketView = runtime.market.projectBlock({
+          block: projection.block,
+          logs: marketLogs,
+          feePipsByPool: refreshedFeesFor(runtime, feesByAddress),
+          balancerTokenRatesByPool,
+        });
+        if (executionProjectionErrors.delete(runtime.spec.id)) {
+          await writeLine(errors, {
+            observedAt: new Date().toISOString(),
+            kind: "execution-projection-recovered",
+            marketId: runtime.spec.id,
+            blockNumber: projection.block.number,
+          });
+        }
+        return evaluate(runtime, projection.block, marketLogs.length, {
+          marketView,
+          recordObservation: false,
+          signalMode: "current-canonical-head",
+        });
+      } catch (error) {
+        const message = safeErrorMessage(error);
+        stats.executionProjectionFailures += 1;
+        if (executionProjectionErrors.get(runtime.spec.id) !== message) {
+          executionProjectionErrors.set(runtime.spec.id, message);
+          await writeLine(errors, {
+            observedAt: new Date().toISOString(),
+            kind: "execution-projection-skipped",
+            marketId: runtime.spec.id,
+            blockNumber: projection.block.number,
+            error: message,
+          });
+        }
+        return null;
+      }
+    }),
+  );
+  if (eventGeneration !== generation) {
+    stats.staleWork += 1;
+    return;
+  }
+  stats.executionProjections += 1;
+  offerExecutionOpportunities(opportunities, "current canonical projection");
+}
+
+function scheduleExecutionProjection() {
+  if (executionProjectionRunner === null) return;
+  const projection = assembler.currentProjection();
+  if (projection === null) return;
+  const identity = `${projection.block.hash}:${projection.logs.length}`;
+  if (identity === lastExecutionProjectionIdentity) return;
+  lastExecutionProjectionIdentity = identity;
+  if (!executionProjectionRunner.trigger({ projection, generation })) {
+    throw new Error("execution projection runner is closed");
+  }
 }
 
 async function applyMarketBlock(
@@ -1671,6 +1821,7 @@ async function applyMarketBlock(
   runtime.stats.lastBlock = event.block.number;
   runtime.stats.marketLogs += marketLogs.length;
   if (marketLogs.length > 0) runtime.stats.marketLogBlocks += 1;
+  if (executionOpportunityHandler !== null) return null;
   return evaluate(runtime, event.block, marketLogs.length);
 }
 
@@ -1703,15 +1854,6 @@ async function applyBlock(event, eventGeneration) {
         )
         .join("; "),
     );
-  }
-  if (executionOpportunityHandler !== null) {
-    const opportunities = results.map((result) =>
-      result.status === "fulfilled" ? result.value : null,
-    );
-    stats.executionCandidates += opportunities.filter(Boolean).length;
-    if (!executionRunner?.trigger(opportunities)) {
-      throw new Error("execution runner rejected a canonical block");
-    }
   }
   stats.blocks += 1;
   stats.lastBlock = event.block.number;
@@ -1746,6 +1888,7 @@ function scheduleFullRecovery(reason, countGap = true) {
   if (countGap) stats.gaps += 1;
   stats.lastGapReason = reason;
   generation += 1;
+  lastExecutionProjectionIdentity = null;
   const recoveryGeneration = generation;
   assembler = new CanonicalBlockAssembler();
   enqueue(async () => {
@@ -1756,6 +1899,7 @@ function scheduleFullRecovery(reason, countGap = true) {
       assembler.anchor({ number: block.number, hash: block.hash }),
       recoveryGeneration,
     );
+    scheduleExecutionProjection();
   });
 }
 
@@ -1794,6 +1938,7 @@ async function backfillCanonicalGap(event, eventGeneration) {
       blocks: loaded.length,
     });
     dispatch(emitted, eventGeneration);
+    scheduleExecutionProjection();
   } catch (error) {
     if (eventGeneration !== generation) return;
     stats.backfillFailures += 1;
@@ -1939,6 +2084,20 @@ export async function runCanonicalIchiShadow({
         fail(error);
       },
     });
+    executionProjectionRunner = new LatestOnlyAsyncRunner({
+      worker: ({ projection, generation: eventGeneration }) =>
+        enqueue(() =>
+          applyExecutionProjection(projection, eventGeneration),
+        ),
+      async onError(error) {
+        await writeLine(errors, {
+          observedAt: new Date().toISOString(),
+          kind: "execution-projection-runner-failed",
+          error: safeErrorMessage(error),
+        });
+        fail(error);
+      },
+    });
   }
 
   await source.start({
@@ -1963,6 +2122,7 @@ export async function runCanonicalIchiShadow({
         return;
       }
       dispatch(assembler.acceptEvent(event));
+      scheduleExecutionProjection();
     },
     onConnection(connection) {
       stats.connections += 1;
@@ -1982,6 +2142,7 @@ export async function runCanonicalIchiShadow({
   const bootstrapStartedAtMs = performance.now();
   const initial = await bootstrapMarkets("latest");
   dispatch(assembler.anchor({ number: initial.number, hash: initial.hash }));
+  scheduleExecutionProjection();
   stats.bootstrapLatencyMs = Number(
     (performance.now() - bootstrapStartedAtMs).toFixed(3),
   );
@@ -2006,6 +2167,9 @@ export async function runCanonicalIchiShadow({
   if (timeout !== null) clearTimeout(timeout);
   clearInterval(statusTimer);
   source.stop();
+  if (executionProjectionRunner !== null) {
+    await executionProjectionRunner.close({ drainLatest: false });
+  }
   await work;
   if (executionRunner !== null) {
     await executionRunner.close({ drainLatest: false });

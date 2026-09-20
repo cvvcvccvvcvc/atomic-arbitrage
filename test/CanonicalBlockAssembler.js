@@ -36,7 +36,7 @@ describe("canonical block assembler", function () {
       block: head(101),
       logs: [log(101)],
     });
-    expect(assembler.status()).to.include({
+    expect(assembler.status()).to.deep.include({
       ready: true,
       committedBlocks: 1,
       gapCount: 0,
@@ -54,6 +54,34 @@ describe("canonical block assembler", function () {
     ).to.deep.equal([
       { kind: "canonical-block", block: head(101), logs: [] },
     ]);
+  });
+
+  it("exposes the unsealed direct child without committing it", function () {
+    const assembler = new CanonicalBlockAssembler();
+    assembler.anchor(head(100));
+    assembler.acceptEvent({ kind: "canonical-log", payload: log(101) });
+    assembler.acceptEvent({ kind: "canonical-head", head: head(101) });
+
+    expect(assembler.currentProjection()).to.deep.equal({
+      kind: "canonical-projection",
+      block: head(101),
+      logs: [log(101)],
+    });
+    expect(assembler.status()).to.deep.include({
+      anchor: { number: 100, hash: hash(100) },
+      committedBlocks: 0,
+    });
+  });
+
+  it("does not project a head outside the anchored parent chain", function () {
+    const assembler = new CanonicalBlockAssembler();
+    assembler.anchor(head(100));
+    assembler.acceptEvent({
+      kind: "canonical-head",
+      head: { ...head(101), parentHash: hash(99) },
+    });
+
+    expect(assembler.currentProjection()).to.equal(null);
   });
 
   it("deduplicates repeated log notifications", function () {

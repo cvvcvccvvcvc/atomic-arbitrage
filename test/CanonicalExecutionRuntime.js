@@ -60,6 +60,7 @@ describe("canonical execution runtime", function () {
       BASE_CANONICAL_RPC_URL: "https://base.example",
       BASE_CANONICAL_WSS_URL: "wss://base.example",
       SHADOW_DURATION_SECONDS: "0",
+      SHADOW_CANONICAL_HEAD_DELAY_MS: "100",
     });
     expect(environment.SHADOW_MARKET_IDS).to.equal("base-usdc-weth");
   });
@@ -150,6 +151,7 @@ describe("canonical execution runtime", function () {
       INK_RPC_URL: "https://rpc-qnd.inkonchain.com",
       INK_WSS_URL: "wss://rpc-qnd.inkonchain.com",
       SHADOW_MARKET_IDS: "ink-usdce-weth-reservoir",
+      SHADOW_CANONICAL_HEAD_DELAY_MS: "100",
     });
   });
 

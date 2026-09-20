@@ -285,9 +285,13 @@ boundary. It still receives the signer, submitter, market auditor, and fee
 policy as explicit dependencies; importing the runtime cannot discover a key
 or enable execution. `collectCanonicalIchiShadow.js` accepts an execution
 handler factory only as a programmatic argument. It evaluates one block's
-markets in parallel, then offers locally profitable candidates to that handler
-in descriptor order. The handler applies the market's configured gate; this
-avoids running a shadow audit and then repeating it before signing. The handoff
+markets in parallel. With that handler present, candidate search uses the
+unsealed current canonical head while the ordinary child-sealed stream keeps
+the replicas recoverable. Current-head candidates carry an explicit signal
+mode and are rejected unless policy requires one fresh exact preflight; direct
+mode remains available only to a future complete-state trigger. The handler
+applies that gate once, avoiding a shadow audit followed by a duplicate
+pre-sign audit. The handoff
 reconciles an unresolved identity even when the
 block has no candidate, processes effects sequentially, and stops after the
 first submission or reconciliation so markets cannot race for the same nonce.

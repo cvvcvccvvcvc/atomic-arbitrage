@@ -40,6 +40,7 @@ const NETWORKS = Object.freeze({
     canonicalRpcAlias: "BASE_CANONICAL_RPC_URL",
     canonicalWssAlias: "BASE_CANONICAL_WSS_URL",
     canonicalWssEnvironment: "BASE_CHAINSTACK_WSS",
+    headDelayMs: "100",
   }),
   bsc: Object.freeze({
     chainId: 56,
@@ -53,18 +54,21 @@ const NETWORKS = Object.freeze({
     markets: SONIC_REVIEW_MARKETS,
     profile: "sonic-silo-shadow",
     exactRpcEnvironment: "SONIC_CHAINSTACK_RPC",
+    headDelayMs: "100",
   }),
   flare: Object.freeze({
     chainId: 14,
     markets: FLARE_REVIEW_MARKETS,
     profile: "flare-pool-flash",
     exactRpcEnvironment: "FLARE_EVM_ANCR_RPC",
+    headDelayMs: "150",
   }),
   hyperevm: Object.freeze({
     chainId: 999,
     markets: HYPEREVM_REVIEW_MARKETS,
     profile: "canonical-morpho-v3",
     exactRpcEnvironment: "HYPEREVM_CHAINSTACK_JSON_RPC_API_default_RPC",
+    headDelayMs: "100",
   }),
   citrea: Object.freeze({
     chainId: 4_114,
@@ -78,6 +82,7 @@ const NETWORKS = Object.freeze({
     markets: ETHEREUM_REVIEW_MARKETS,
     profile: "canonical-morpho-v3",
     exactRpcEnvironment: "ETH_CHAINSTACK_RPC",
+    headDelayMs: "250",
     maximumHeadSilenceMs: "45000",
   }),
   ink: Object.freeze({
@@ -88,6 +93,7 @@ const NETWORKS = Object.freeze({
     canonicalRpcAlias: "INK_RPC_URL",
     canonicalWssAlias: "INK_WSS_URL",
     defaultCanonicalWss: "wss://rpc-qnd.inkonchain.com",
+    headDelayMs: "100",
   }),
 });
 

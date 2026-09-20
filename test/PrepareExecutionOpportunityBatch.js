@@ -38,7 +38,7 @@ function opportunity({ id, vault, source, pools, routePlans }) {
   };
 }
 
-function marketPolicy(marketId, state = "armed") {
+function marketPolicy(marketId, state = "armed", overrides = {}) {
   return {
     marketId,
     state,
@@ -50,6 +50,7 @@ function marketPolicy(marketId, state = "armed") {
     maximumConsecutiveFailures: 2,
     requiredConfirmations: 2,
     maximumReplacementScanBlocks: 256,
+    ...overrides,
   };
 }
 
@@ -152,6 +153,10 @@ describe("prepare execution opportunity batch", function () {
 
   it("shares RPC reads, schedules exact routes, and assigns contiguous nonces", async function () {
     const { opportunities, exactSelection } = fixture();
+    opportunities[0] = {
+      ...opportunities[0],
+      signalMode: "current-canonical-head",
+    };
     const client = rpc();
     const policies = policy(opportunities.map(({ marketId }) => marketPolicy(marketId)));
     const result = await prepareExecutionOpportunityBatch({
@@ -172,6 +177,9 @@ describe("prepare execution opportunity batch", function () {
       "first",
       "second",
     ]);
+    expect(result.entries[0].opportunity.signalMode).to.equal(
+      "current-canonical-head",
+    );
     expect(result.entries.map(({ intent }) => intent.nonce)).to.deep.equal([7, 8]);
     expect(result.skipped.find(({ marketId }) => marketId === "third")).to.include({
       marketId: "third",
@@ -242,5 +250,44 @@ describe("prepare execution opportunity batch", function () {
     expect(result.skipped.filter(({ reason }) =>
       reason === "head-changed-during-batch-preparation"
     )).to.have.length(2);
+  });
+
+  it("requires a fresh preflight for a current-head projection", async function () {
+    const { opportunities } = fixture();
+    const candidate = {
+      ...opportunities[0],
+      signalMode: "current-canonical-head",
+    };
+    const client = rpc();
+    const result = await prepareExecutionOpportunityBatch({
+      opportunities: [candidate],
+      chainId: 8453n,
+      readRpcClient: client,
+      policyReader: {
+        async readPolicy() {
+          return policy([
+            marketPolicy(candidate.marketId, "armed", {
+              preflightMode: "disabled",
+              minimumProfitBaseUnits: "1",
+            }),
+          ]);
+        },
+      },
+      failureReader: { async readConsecutiveFailures() { return 0; } },
+      auditorForMarket() {
+        throw new Error("current-head direct mode must not reach the auditor");
+      },
+      feePolicyForMarket() {
+        throw new Error("current-head direct mode must not reach fee policy");
+      },
+    });
+
+    expect(result.entries).to.deep.equal([]);
+    expect(result.skipped).to.have.length(1);
+    expect(result.skipped[0]).to.include({
+      marketId: candidate.marketId,
+      reason: "current-head-requires-preflight",
+    });
+    expect(client.calls).to.deep.equal([]);
   });
 });
