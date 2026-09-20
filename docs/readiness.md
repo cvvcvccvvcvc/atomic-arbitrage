@@ -104,6 +104,7 @@ submission path.
 | `npm run prepare:deployment-wave` | Simulate one chain's reviewed executor deployments and write an exclusive unsigned plan plus deployed-mode manifest; requires `DEPLOYMENT_*`, never signs or sends |
 | `npm run deploy:executors` | **Capital-moving:** after an exact `DEPLOYMENT_APPROVED_WAVE_HASH`, revalidate, sign, durably submit/reconcile one chain's wave, and release its manifest only after all deployments finalize |
 | `npm run prepare:launch-policy` | Bind a chain manifest to one reviewed calibration entry per executor and write an exclusive mode-`0600` policy with the global and every market state paused; requires `LAUNCH_POLICY_*`, never reads RPC, signs, or sends |
+| `npm run analyze:shadow -- <shadow.jsonl[.gz]>...` | Stream one non-overlapping run per market into per-market fresh gas/latency distributions and contiguous gas-positive opportunity episodes; set `SHADOW_ANALYSIS_OUTPUT_FILE` for an exclusive mode-`0600` JSON artifact |
 | `npm run probe:pending` | One Base transient Morpho simulation probe |
 | `npm run probe:stream` | Short Base signal transport check |
 | `npm run collect:shadow` | Base filtered receipt → local plan → exact Morpho audit |
@@ -259,9 +260,10 @@ when `SHADOW_EXACT_RPC_URL` is absent. If none exists, startup fails with the
 missing exact-role name instead of converting an absent value into a URL.
 
 The production runtime requires one explicit `EXECUTION_SUBMIT_RPC_URL` for
-raw bytes. It never automatically resubmits through a read fallback: a timeout
-or unknown response remains durably unresolved and is checked through the
-multi-provider reconciliation path.
+raw bytes. It never switches submission to a read fallback. After independent
+hash and nonce reconciliation, it may resend the exact persisted bytes once
+through that same submit endpoint; it never rebuilds or reprices the
+transaction. Any second unknown result remains durably unresolved.
 
 A non-mutating method probe on 2026-09-17 found no standard private-transaction
 method across the configured Base, BSC, Sonic, Flare, HyperEVM, Ethereum, and

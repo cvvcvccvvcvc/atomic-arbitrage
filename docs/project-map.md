@@ -64,6 +64,7 @@ files. Do not copy those mutable lists into documentation.
 | change canonical assembly or recovery | `canonicalBlockAssembler.js`, `loadCanonicalGapBackfill.js`, canonical WSS adapters | `CanonicalBlockAssembler.js`, `CanonicalGapBackfill.js`, `CanonicalLogsWebSocketSource.js` |
 | change Base pending projection | `scripts/collectPendingMorphoShadow.js`, `pendingReceiptIchiShadowCoordinator.js`, Base adapters | pending coordinator/projection and filtered receipt tests via `npm run test:shadow` |
 | change multi-market canonical shadow | `scripts/collectCanonicalIchiShadow.js`, replica factories, market descriptors | market batch tests plus `npm run test:planner` and `npm run test:shadow` |
+| change shadow calibration analysis | `canonicalShadowAnalysis.js`, `scripts/analyzeCanonicalShadow.js` | `CanonicalShadowAnalysis.js` |
 | change direct Morpho/V3 exact audit | `canonicalMorphoV3CandidateAuditor.js`, `morphoV3ExecutorBindings.js`, restricted-executor simulation and manifest binding | `CanonicalMorphoV3CandidateAuditor.js`, `MorphoV3Simulation.js`, `DeployedRestrictedExecutor.js`, `ManifestDeployedExecutor.js`, `MorphoV3ExecutorBindings.js` |
 | change legacy Base exact audit | `src/app/services/baseMorphoCandidateAuditor.js`, transient Morpho simulation | `BaseMorphoCandidateAuditor.js`, `PendingMorphoSimulation.js` |
 | change Flare exact audit | `flarePoolFlashCandidateAuditor.js`, pool-flash simulation, FTSO reader | Flare auditor/reader tests and `npm run test:flare:fork` |
