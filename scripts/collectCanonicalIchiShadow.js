@@ -64,7 +64,10 @@ import {
   createManifestDeployedExecutorPreparer,
   parseExecutorDeploymentManifest,
 } from "../src/adapters/evm/manifestDeployedExecutor.js";
-import { sendWithRpcFallback } from "../src/adapters/evm/sendWithRpcFallback.js";
+import {
+  isRetryableCanonicalReadError,
+  sendWithRpcFallback,
+} from "../src/adapters/evm/sendWithRpcFallback.js";
 import {
   configuredExplicitRpcUrls,
   configuredRpcUrls,
@@ -843,6 +846,7 @@ provider.send = (method, params) =>
     params,
     attemptPlan: rpcRetryPlan,
     senders: rpcSenders,
+    shouldRetry: (error) => isRetryableCanonicalReadError(method, error),
     onAttempt({ endpointIndex, failed }) {
       rpc.total += 1;
       rpc.byMethod[method] = (rpc.byMethod[method] ?? 0) + 1;

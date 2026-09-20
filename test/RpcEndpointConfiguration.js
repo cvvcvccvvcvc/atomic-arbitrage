@@ -6,6 +6,7 @@ import {
 } from "../src/config/configuredRpcUrls.js";
 import { rpcEndpointRetryPlan } from "../src/config/rpcEndpointRetryPlan.js";
 import {
+  isRetryableCanonicalReadError,
   isRetryableRpcError,
   sendWithRpcFallback,
 } from "../src/adapters/evm/sendWithRpcFallback.js";
@@ -236,6 +237,45 @@ describe("RPC endpoint configuration", function () {
     expect(caught).to.equal(error);
     expect(calls).to.deep.equal(["primary"]);
     expect(isRetryableRpcError(error)).to.equal(false);
+  });
+
+  it("falls back for an eth_call failure without EVM revert evidence", async function () {
+    const calls = [];
+    const error = Object.assign(new Error("missing revert data"), {
+      code: "CALL_EXCEPTION",
+      data: null,
+      reason: null,
+      revert: null,
+    });
+    const result = await sendWithRpcFallback({
+      method: "eth_call",
+      params: [],
+      attemptPlan: rpcEndpointRetryPlan(["primary", "fallback"]),
+      senders: [
+        async () => {
+          calls.push("primary");
+          throw error;
+        },
+        async () => {
+          calls.push("fallback");
+          return "ok";
+        },
+      ],
+      shouldRetry: (failure) =>
+        isRetryableCanonicalReadError("eth_call", failure),
+    });
+
+    expect(result).to.equal("ok");
+    expect(calls).to.deep.equal(["primary", "primary", "fallback"]);
+  });
+
+  it("does not replay a canonical call with concrete revert data", function () {
+    const error = Object.assign(new Error("execution reverted"), {
+      code: "CALL_EXCEPTION",
+      data: "0x08c379a0",
+      reason: "reverted",
+    });
+    expect(isRetryableCanonicalReadError("eth_call", error)).to.equal(false);
   });
 
   it("keeps a latest-block snapshot on one fallback and closes every provider", async function () {

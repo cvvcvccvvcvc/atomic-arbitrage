@@ -39,6 +39,23 @@ export function isRetryableRpcError(error) {
   return RETRYABLE_MESSAGE.test(String(error?.message ?? error));
 }
 
+/**
+ * Canonical state reads may receive a provider-generated CALL_EXCEPTION with
+ * no EVM revert payload. The absence of revert evidence makes that response
+ * ambiguous, so a bounded retry/fallback is safer than terminating a
+ * long-running replica. Reverts carrying data remain deterministic.
+ */
+export function isRetryableCanonicalReadError(method, error) {
+  if (isRetryableRpcError(error)) return true;
+  return (
+    method === "eth_call" &&
+    error?.code === "CALL_EXCEPTION" &&
+    (error?.data === null || error?.data === undefined || error?.data === "0x") &&
+    error?.reason == null &&
+    error?.revert == null
+  );
+}
+
 /** Executes one logical read sequentially; healthy requests never fan out. */
 export async function sendWithRpcFallback({
   method,

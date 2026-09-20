@@ -254,7 +254,9 @@ fallbacks are tried only after retryable errors, while deterministic contract
 reverts are never replayed elsewhere. A provider that temporarily reports an
 announced block as missing, behind its upstream, or unavailable is treated as
 a transport/state-height race and advances through the bounded read fallback
-plan. Current network aliases belong to
+plan. A canonical `eth_call` failure with no revert data is equally ambiguous
+and uses that bounded plan; a revert carrying EVM data still fails immediately.
+Current network aliases belong to
 `providerEnvironment` in market descriptors and to
 `src/config/configuredRpcUrls.js`.
 Network exact-shadow wrappers use the first configured reviewed HTTP alias only
