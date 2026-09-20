@@ -13,6 +13,7 @@ import { ReconnectingWebSocketSource } from "../src/adapters/evm/reconnectingWeb
 import { bootstrapCanonicalMarketBatch } from "../src/app/services/bootstrapCanonicalMarketBatch.js";
 import { CanonicalBlockAssembler } from "../src/app/services/canonicalBlockAssembler.js";
 import { executeOpportunityBatch } from "../src/app/services/executionOpportunityOrchestrator.js";
+import { exactAuditProfileBinding } from "../src/app/services/exactAuditProfile.js";
 import { createExitPoolReplicaSet } from "../src/app/services/createExitPoolReplicaSet.js";
 import { IchiExitMarketReplicaSet } from "../src/app/services/ichiExitMarketReplicaSet.js";
 import { IchiVaultReplica } from "../src/app/services/ichiVaultReplica.js";
@@ -471,29 +472,14 @@ const exactRpc = {
   byMethod: {},
 };
 if (exactAuditProfile !== undefined) {
-  const isFlare = exactAuditProfile === "flare-pool-flash" && chainId === 14;
-  const isBase = exactAuditProfile === "base-morpho-pancake" && chainId === 8453;
-  const isBsc = exactAuditProfile === "bsc-aave-pancake" && chainId === 56;
-  const isSonic = exactAuditProfile === "sonic-silo-shadow" && chainId === 146;
-  const isCitrea =
-    exactAuditProfile === "citrea-algebra-path" && chainId === 4_114;
-  const isInk = exactAuditProfile === "ink-pool-flash" && chainId === 57_073;
-  const isCanonicalMorphoV3 =
-    exactAuditProfile === "canonical-morpho-v3" &&
-    (chainId === 1 || chainId === 8453 || chainId === 999);
-  if (
-    !isFlare &&
-    !isBase &&
-    !isBsc &&
-    !isSonic &&
-    !isCitrea &&
-    !isInk &&
-    !isCanonicalMorphoV3
-  ) {
-    throw new Error(
-      `unsupported exact audit profile ${exactAuditProfile} for chain ${chainId}`,
-    );
-  }
+  const profileBinding = exactAuditProfileBinding(exactAuditProfile, chainId);
+  const isFlare = exactAuditProfile === "flare-pool-flash";
+  const isBase = exactAuditProfile === "base-morpho-pancake";
+  const isBsc = exactAuditProfile === "bsc-aave-pancake";
+  const isSonic = exactAuditProfile === "sonic-silo-shadow";
+  const isCitrea = exactAuditProfile === "citrea-algebra-path";
+  const isInk = exactAuditProfile === "ink-pool-flash";
+  const isCanonicalMorphoV3 = exactAuditProfile === "canonical-morpho-v3";
   const exactRpcUrls = configuredExplicitRpcUrls({
     primaryName: "SHADOW_EXACT_RPC_URL",
     fallbackName: "SHADOW_EXACT_RPC_FALLBACK_URLS",
@@ -502,19 +488,8 @@ if (exactAuditProfile !== undefined) {
   if (isBase && (specs.length !== 1 || specs[0].id !== "base-usdc-weth")) {
     throw new Error("base-morpho-pancake exact audit requires only base-usdc-weth");
   }
-  const artifactName = isFlare || isBsc || isSonic || isCitrea
-    ? "AtomicIchiPoolFlashExecutor"
-    : isCanonicalMorphoV3
-      ? "AtomicIchiMorphoV3Executor"
-      : "AtomicIchiPancakeMorphoExecutor";
-  const artifactNames = isCanonicalMorphoV3 && chainId === 999
-    ? [
-        "AtomicIchiMorphoV3HyperRouterExecutor",
-        "AtomicIchiMorphoV3HyperSolidlyExecutor",
-        "AtomicIchiMorphoV3HyperAlgebraExecutor",
-        "AtomicIchiMorphoV3HyperAlgebraTwoHopExecutor",
-      ]
-    : [artifactName];
+  const artifactNames = profileBinding.artifactNames;
+  const artifactName = artifactNames[0];
   const artifacts = new Map(
     artifactNames.map((name) => [
       name,
@@ -529,7 +504,7 @@ if (exactAuditProfile !== undefined) {
     ]),
   );
   const artifact = artifacts.get(artifactNames[0]);
-  const artifactNameForCandidate = isCanonicalMorphoV3 && chainId === 999
+  const artifactNameForCandidate = profileBinding.selectsArtifactForCandidate
     ? morphoV3ExecutorArtifactName
     : null;
   const exactTimeoutMs = positiveInteger(
