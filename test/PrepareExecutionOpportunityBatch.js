@@ -157,7 +157,7 @@ describe("prepare execution opportunity batch", function () {
     const result = await prepareExecutionOpportunityBatch({
       opportunities,
       chainId: 8453n,
-      submitRpcClient: client,
+      readRpcClient: client,
       policyReader: { async readPolicy() { return policies; } },
       failureReader: { async readConsecutiveFailures() { return 0; } },
       auditorForMarket: (marketId) => ({
@@ -197,7 +197,7 @@ describe("prepare execution opportunity batch", function () {
     const result = await prepareExecutionOpportunityBatch({
       opportunities,
       chainId: 8453n,
-      submitRpcClient: rpc(),
+      readRpcClient: rpc(),
       policyReader: { async readPolicy() { return policies.shift(); } },
       failureReader: { async readConsecutiveFailures() { return 0; } },
       auditorForMarket: (marketId) => ({
@@ -223,7 +223,7 @@ describe("prepare execution opportunity batch", function () {
     const result = await prepareExecutionOpportunityBatch({
       opportunities,
       chainId: 8453n,
-      submitRpcClient: rpc({ secondBlock: 101 }),
+      readRpcClient: rpc({ secondBlock: 101 }),
       policyReader: {
         async readPolicy() {
           return policy(opportunities.map(({ marketId }) => marketPolicy(marketId)));

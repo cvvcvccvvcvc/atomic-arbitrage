@@ -83,7 +83,7 @@ function sameBlock(left, right) {
 export async function prepareExecutionOpportunityBatch({
   opportunities,
   chainId,
-  submitRpcClient,
+  readRpcClient,
   policyReader,
   failureReader,
   auditorForMarket,
@@ -95,7 +95,7 @@ export async function prepareExecutionOpportunityBatch({
   if (typeof chainId !== "bigint" || chainId <= 0n) {
     throw new TypeError("chainId must be a positive bigint");
   }
-  requireMethod(submitRpcClient, "request", "submitRpcClient");
+  requireMethod(readRpcClient, "request", "readRpcClient");
   requireMethod(policyReader, "readPolicy", "policyReader");
   requireMethod(failureReader, "readConsecutiveFailures", "failureReader");
   if (typeof auditorForMarket !== "function") {
@@ -172,7 +172,7 @@ export async function prepareExecutionOpportunityBatch({
   }
 
   const exactBlock = await readExecutionChainHead({
-    rpcClient: submitRpcClient,
+    rpcClient: readRpcClient,
     chainId,
   });
   const prepared = await Promise.all(
@@ -256,9 +256,9 @@ export async function prepareExecutionOpportunityBatch({
   }
   const operator = [...operators][0];
   const [currentBlock, nonceHex, balanceHex, finalRawPolicy] = await Promise.all([
-    readExecutionChainHead({ rpcClient: submitRpcClient, chainId }),
-    submitRpcClient.request("eth_getTransactionCount", [operator, "pending"]),
-    submitRpcClient.request("eth_getBalance", [operator, "pending"]),
+    readExecutionChainHead({ rpcClient: readRpcClient, chainId }),
+    readRpcClient.request("eth_getTransactionCount", [operator, "pending"]),
+    readRpcClient.request("eth_getBalance", [operator, "pending"]),
     policyReader.readPolicy(),
   ]);
   if (!sameBlock(currentBlock, exactBlock)) {

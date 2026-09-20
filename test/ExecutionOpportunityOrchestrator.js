@@ -89,6 +89,7 @@ describe("execution opportunity orchestrator", function () {
 
   it("composes one prepared batch into one durable submission call", async function () {
     const calls = [];
+    const readRpcClient = { async request() {} };
     const handler = createExecutionOpportunityHandler({
       chainId: 1n,
       queue: { async pending() { return null; } },
@@ -97,7 +98,7 @@ describe("execution opportunity orchestrator", function () {
         async readConsecutiveFailures() { return 0; },
         async recordOutcome() {},
       },
-      submitRpcClient: { async request() {} },
+      readRpcClient,
       signer: { async signTransaction() {} },
       submitter: { async submitRawTransaction() {} },
       auditorForMarket(marketId) {
@@ -107,6 +108,7 @@ describe("execution opportunity orchestrator", function () {
         calls.push(["fees", marketId]);
       },
       async prepareBatch(input) {
+        expect(input.readRpcClient).to.equal(readRpcClient);
         calls.push(["prepare", input.chainId, input.opportunities.length]);
         return {
           entries: [
@@ -153,6 +155,36 @@ describe("execution opportunity orchestrator", function () {
     ]);
   });
 
+  it("uses the provider-neutral read client for reconciliation", async function () {
+    const readRpcClient = { async request() {} };
+    const pending = { transactionHash: runtimeHash };
+    const handler = createExecutionOpportunityHandler({
+      chainId: 1n,
+      queue: { async pending() { return pending; } },
+      policyReader: { async readPolicy() {} },
+      outcomeStore: {
+        async readConsecutiveFailures() { return 0; },
+        async recordOutcome() {},
+      },
+      readRpcClient,
+      signer: { async signTransaction() {} },
+      submitter: { async submitRawTransaction() {} },
+      auditorForMarket() {},
+      feePolicyForMarket() {},
+      async prepareBatch() {},
+      async reconcileQueue(input) {
+        expect(input.rpcClient).to.equal(readRpcClient);
+        return { resolved: false, phase: "submitted-pending" };
+      },
+      async executeUnsignedBatch() {},
+    });
+
+    expect(await handler.reconcilePending()).to.deep.equal({
+      resolved: false,
+      phase: "submitted-pending",
+    });
+  });
+
   it("surfaces prepared skips without invoking the signer boundary", async function () {
     let submissions = 0;
     const handler = createExecutionOpportunityHandler({
@@ -163,7 +195,7 @@ describe("execution opportunity orchestrator", function () {
         async readConsecutiveFailures() { return 0; },
         async recordOutcome() {},
       },
-      submitRpcClient: { async request() {} },
+      readRpcClient: { async request() {} },
       signer: { async signTransaction() {} },
       submitter: { async submitRawTransaction() {} },
       auditorForMarket() {},

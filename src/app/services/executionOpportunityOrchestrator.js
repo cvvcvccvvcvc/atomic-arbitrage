@@ -60,7 +60,7 @@ export function createExecutionOpportunityHandler({
   queue,
   policyReader,
   outcomeStore,
-  submitRpcClient,
+  readRpcClient,
   signer,
   submitter,
   auditorForMarket,
@@ -76,7 +76,7 @@ export function createExecutionOpportunityHandler({
   requireMethod(policyReader, "readPolicy", "policyReader");
   requireMethod(outcomeStore, "readConsecutiveFailures", "outcomeStore");
   requireMethod(outcomeStore, "recordOutcome", "outcomeStore");
-  requireMethod(submitRpcClient, "request", "submitRpcClient");
+  requireMethod(readRpcClient, "request", "readRpcClient");
   requireMethod(signer, "signTransaction", "signer");
   requireMethod(submitter, "submitRawTransaction", "submitter");
   for (const [value, label] of [
@@ -94,7 +94,7 @@ export function createExecutionOpportunityHandler({
       if ((await queue.pending()) === null) return null;
       return reconcileQueue({
         queue,
-        rpcClient: submitRpcClient,
+        rpcClient: readRpcClient,
         outcomeStore,
       });
     },
@@ -103,7 +103,7 @@ export function createExecutionOpportunityHandler({
       const prepared = await prepareBatch({
         opportunities,
         chainId,
-        submitRpcClient,
+        readRpcClient,
         policyReader,
         failureReader: outcomeStore,
         auditorForMarket,

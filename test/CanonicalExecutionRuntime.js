@@ -205,6 +205,45 @@ describe("canonical execution runtime", function () {
     ]);
   });
 
+  it("keeps fallback reads separate from the dedicated submit transport", async function () {
+    const keystorePath = path.join(directory, "operator.json");
+    const passwordPath = path.join(directory, "password");
+    await writeFile(keystorePath, "{}", { mode: 0o600 });
+    await writeFile(passwordPath, "secret\n", { mode: 0o600 });
+    const operatorAddress = "0x4000000000000000000000000000000000000004";
+    const executionRpcClient = { async request() {} };
+    const expectedHandler = { executeBatch() {}, reconcilePending() {} };
+    let composition = null;
+
+    const handler = await createFileBackedExecutionHandler({
+      environment: {
+        EXECUTION_STATE_DIRECTORY: path.join(directory, "state"),
+        EXECUTION_POLICY_FILE: path.join(directory, "policy.json"),
+        EXECUTION_KEYSTORE_FILE: keystorePath,
+        EXECUTION_KEYSTORE_PASSWORD_FILE: passwordPath,
+        EXECUTION_SUBMIT_RPC_URL: "https://submit.example",
+      },
+      context: {
+        chainId: 8_453,
+        executionRpcClient,
+        exactCandidateAuditor: { async audit() {} },
+        executorDeploymentManifest: { chainId: 8_453, operatorAddress },
+      },
+      async signerLoader() {
+        return { address: operatorAddress, async signTransaction() {} };
+      },
+      executionHandlerFactory(input) {
+        composition = input;
+        return expectedHandler;
+      },
+    });
+
+    expect(handler).to.equal(expectedHandler);
+    expect(composition.readRpcClient).to.equal(executionRpcClient);
+    expect(composition.submitter).to.respondTo("submitRawTransaction");
+    expect(composition).not.to.have.property("submitRpcClient");
+  });
+
   it("rejects an exposed execution state directory", async function () {
     const stateDirectory = path.join(directory, "state");
     await writeFile(path.join(directory, "password"), "secret", { mode: 0o600 });

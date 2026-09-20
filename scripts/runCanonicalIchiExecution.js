@@ -212,6 +212,7 @@ export async function createFileBackedExecutionHandler({
   context,
   environment = process.env,
   signerLoader = loadEncryptedJsonExecutionSigner,
+  executionHandlerFactory = createExecutionOpportunityHandler,
 }) {
   if (!context || !Number.isSafeInteger(context.chainId)) {
     throw new TypeError("canonical execution context is required");
@@ -268,14 +269,14 @@ export async function createFileBackedExecutionHandler({
       10_000,
     ),
   });
-  return createExecutionOpportunityHandler({
+  return executionHandlerFactory({
     chainId: BigInt(context.chainId),
     queue,
     policyReader: new FileExecutionLaunchPolicy({
       policyPath: launchPolicyPath,
     }),
     outcomeStore,
-    submitRpcClient,
+    readRpcClient: context.executionRpcClient,
     signer,
     submitter: new RawTransactionRpcSubmitter({ rpcClient: submitRpcClient }),
     auditorForMarket: () => context.exactCandidateAuditor,
