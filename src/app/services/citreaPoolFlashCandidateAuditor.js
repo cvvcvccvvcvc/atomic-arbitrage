@@ -17,8 +17,9 @@ export function supportsCitreaPoolFlashCandidate({ spec, selected }) {
   if (!supportsCitreaPoolFlashExecutor(spec)) return false;
   const lender = spec.funding.candidates[0];
   const expectedStrategyKind = spec.strategy?.kind ?? "direct-deposit";
+  const strategyKind = selected?.plan?.strategyKind ?? "direct-deposit";
   return (
-    selected?.plan?.strategyKind === expectedStrategyKind &&
+    strategyKind === expectedStrategyKind &&
     selected?.funding?.protocol === "algebra-integral-pool" &&
     selected?.funding?.feeBps === 1 &&
     getAddress(selected?.funding?.lenderAddress) ===

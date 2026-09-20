@@ -74,7 +74,10 @@ describe("Citrea pool-flash exact audit binding", function () {
         selected: {
           funding: { ...spec.funding.candidates[0], feeBps: 1 },
           route: spec.routes[0],
-          plan: { strategyKind: spec.strategy?.kind ?? "direct-deposit" },
+          plan:
+            spec.strategy?.kind === undefined
+              ? {}
+              : { strategyKind: spec.strategy.kind },
         },
       }),
     );
