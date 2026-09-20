@@ -23,7 +23,7 @@ authorized.
 | Ethereum Morpho portfolio | All 10 open directions, about $149.4k structural TVL, have immutable direct or two-hop Morpho execution, local WETH gas pricing, coherent fixed-state model evidence, full-call economic-boundary evidence, and deployment plans | Longer economics and reviewed submission transport |
 | Ink pool-flash portfolio | All 5 directions, about $24.1k structural TVL, have immutable Slipstream-funded execution, local WETH gas pricing, fixed-state full-call and fork evidence, deployment plans, and a 61-block public-WSS smoke with zero gaps or errors | Longer gas-inclusive economics and reviewed public submission/availability policy |
 | Contract security | Restricted interfaces and targeted tests exist; Slither 0.11.6 reports zero findings for the compact HyperEVM executors and the previously reviewed restricted executors with Solidity 0.8.28 | Current fork/negative evidence for every launch binding, fuzz/invariant coverage, and independent adversarial review |
-| Launch path | Deployment-wave plan, deployed identity binding, policy-selected fresh preflight or reviewed direct intent with unchanged-head check, bounded fee envelope, unsigned intent, encrypted hot-operator signer with private-file password delivery, durable sign/submit and reconciliation, double-read arming policy, durable failure circuit, latest-only sequential collector handoff, a separate fail-closed production entrypoint, atomic off-chain global pause, and unsigned full-manifest on-chain pause/rotation/unpause plans | Approved per-chain submit endpoints and available MEV toggles, reviewed per-market gas caps and direct profit floors, approved chain confirmation values, actual owner/operator material and policy/manifests, and the owner wallet/batching choice for emergency calls |
+| Launch path | Deployment-wave plan, deployed identity binding, policy-selected fresh preflight or reviewed direct intent with unchanged-head check, bounded fee envelope, unsigned intent, encrypted hot-operator signer with private-file password delivery, durable sign/submit and reconciliation, double-read arming policy, durable failure circuit, latest-only sequential collector handoff, a separate fail-closed production entrypoint, hash-approved atomic policy activation, atomic off-chain global pause, and unsigned full-manifest on-chain pause/rotation/unpause plans | Approved per-chain submit endpoints and available MEV toggles, reviewed per-market gas caps and direct profit floors, approved chain confirmation values, actual owner/operator material and policy/manifests, and the owner wallet/batching choice for emergency calls |
 
 A canary is blocked until every relevant row is closed explicitly. Its success
 metric is realized net PnL after gas and failed attempts, not call count.
@@ -123,6 +123,8 @@ submission path.
 | `npm run prepare:deployment-wave` | Simulate one chain's reviewed executor deployments and write an exclusive unsigned plan plus deployed-mode manifest; requires `DEPLOYMENT_*`, never signs or sends |
 | `npm run deploy:executors` | **Capital-moving:** after an exact `DEPLOYMENT_APPROVED_WAVE_HASH`, revalidate, sign, durably submit/reconcile one chain's wave, and release its manifest only after all deployments finalize |
 | `npm run prepare:launch-policy` | Bind a chain manifest to one reviewed calibration entry per executor and write an exclusive mode-`0600` policy with the global and every market state paused; requires `LAUNCH_POLICY_*`, never reads RPC, signs, or sends |
+| `npm run prepare:activation` | Build a mode-`0600` activation plan for an explicit market set (or `all`), binding the exact current and target policy hashes; never changes policy, signs, or sends |
+| `npm run activate:execution` | **Capital-moving:** atomically replace the exact unchanged source policy only when `EXECUTION_APPROVED_ACTIVATION_HASH` matches the reviewed plan; retry after a successful replacement is idempotent |
 | `npm run prepare:owner-actions` | Produce an exclusive mode-`0600`, wallet-neutral unsigned `pause`, `set-operator`, or `unpause` call set for every executor in one chain manifest; never reads RPC, signs, or sends |
 | `npm run analyze:shadow -- <shadow.jsonl[.gz]>...` | Stream one non-overlapping run per market into per-market fresh gas/latency distributions and contiguous gas-positive opportunity episodes; set `SHADOW_ANALYSIS_OUTPUT_FILE` for an exclusive mode-`0600` JSON artifact |
 | `npm run probe:pending` | One Base transient Morpho simulation probe |
@@ -146,6 +148,12 @@ submission path.
 | `npm run collect:shadow:ethereum:exact` | Ethereum portfolio plus reviewed direct Morpho/Uniswap exact routes |
 | `npm run run:execution:canonical` | Explicit live entrypoint for one `EXECUTION_NETWORK`; requires a deployed manifest, private signer files, private state, and policy. Do not run during shadow work |
 | `npm run pause:execution` | Atomically set the shared launch policy to global `paused`; preserves all markets and any unresolved transaction identity |
+
+Activation preparation reads `EXECUTION_POLICY_FILE`, takes either `all` or a
+comma-separated exact list in `EXECUTION_ACTIVATION_MARKET_IDS`, and writes
+`EXECUTION_ACTIVATION_PLAN_FILE`. Applying that private plan requires the same
+policy and plan paths plus its printed `EXECUTION_APPROVED_ACTIVATION_HASH`.
+Prepare a new plan after any policy change; do not reuse a stale hash.
 
 `SHADOW_FULL_TRANSACTIONS=1` enables the expensive Base diagnostic reference
 stream; it is not the default operating mode.

@@ -282,6 +282,15 @@ required mode derives its floor from the gas-inclusive audit. Direct mode
 requires an explicit fixed token-profit floor because it deliberately skips
 that audit.
 
+Policy activation is an explicit two-step boundary. `prepare:activation`
+names the complete armed-market set and binds both the current policy and its
+target into one review hash. `activate:execution` changes the policy only when
+that exact hash is supplied and the source policy has not changed; replacement
+is atomic and a retry after success is idempotent. This supports one-market
+validation followed by the prepared launch wave without hand-editing a live
+JSON policy. Applying an activation can enable real trades and therefore
+requires the same explicit operator approval as a live submission.
+
 `createExecutionOpportunityHandler` composes those owners into one callable
 boundary. It still receives the signer, submitter, market auditor, and fee
 policy as explicit dependencies; importing the runtime cannot discover a key

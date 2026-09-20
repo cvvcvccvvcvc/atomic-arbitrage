@@ -3,6 +3,10 @@ import { open, readFile, rename, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import { normalizeExecutionLaunchPolicy } from "../../app/services/executionLaunchPolicy.js";
+import {
+  executionLaunchPolicyHash,
+  parseExecutionLaunchActivation,
+} from "../../app/services/executionLaunchActivation.js";
 
 const PAUSED = Object.freeze({ version: 1, globalState: "paused", markets: [] });
 
@@ -15,7 +19,7 @@ async function syncDirectory(directory) {
   }
 }
 
-function encodedPolicy(policy, globalState) {
+function encodedPolicy(policy, globalState = policy.globalState) {
   return `${JSON.stringify({
     version: policy.version,
     globalState,
@@ -30,6 +34,28 @@ function encodedPolicy(policy, globalState) {
           : market.minimumProfitBaseUnits.toString(),
     })),
   }, null, 2)}\n`;
+}
+
+async function replacePrivatePolicy(policyPath, encoded) {
+  const directory = path.dirname(policyPath);
+  const temporary = path.join(
+    directory,
+    `.${path.basename(policyPath)}.${process.pid}.${randomUUID()}.tmp`,
+  );
+  let handle = null;
+  try {
+    handle = await open(temporary, "wx", 0o600);
+    await handle.writeFile(encoded, "utf8");
+    await handle.sync();
+    await handle.close();
+    handle = null;
+    await rename(temporary, policyPath);
+    await syncDirectory(directory);
+  } catch (error) {
+    if (handle !== null) await handle.close().catch(() => {});
+    await unlink(temporary).catch(() => {});
+    throw error;
+  }
 }
 
 async function readPrivatePolicy(policyPath) {
@@ -88,24 +114,52 @@ export async function pauseFileExecutionLaunchPolicy({ policyPath }) {
   if (policy.globalState === "paused") {
     return Object.freeze({ paused: true, changed: false, policyMissing: false });
   }
-  const directory = path.dirname(policyPath);
-  const temporary = path.join(
-    directory,
-    `.${path.basename(policyPath)}.${process.pid}.${randomUUID()}.tmp`,
-  );
-  let handle = null;
-  try {
-    handle = await open(temporary, "wx", 0o600);
-    await handle.writeFile(encodedPolicy(policy, "paused"), "utf8");
-    await handle.sync();
-    await handle.close();
-    handle = null;
-    await rename(temporary, policyPath);
-    await syncDirectory(directory);
-    return Object.freeze({ paused: true, changed: true, policyMissing: false });
-  } catch (error) {
-    if (handle !== null) await handle.close().catch(() => {});
-    await unlink(temporary).catch(() => {});
-    throw error;
+  await replacePrivatePolicy(policyPath, encodedPolicy(policy, "paused"));
+  return Object.freeze({ paused: true, changed: true, policyMissing: false });
+}
+
+/**
+ * Atomically applies one explicitly approved activation plan. A stale source
+ * policy fails closed; retry after a completed replacement is idempotent.
+ */
+export async function applyFileExecutionLaunchActivation({
+  policyPath,
+  plan,
+  approvedActivationHash,
+}) {
+  if (typeof policyPath !== "string" || !path.isAbsolute(policyPath)) {
+    throw new TypeError("policyPath must be an absolute path");
   }
+  const activation = parseExecutionLaunchActivation(plan);
+  if (
+    typeof approvedActivationHash !== "string" ||
+    approvedActivationHash.toLowerCase() !== activation.activationHash
+  ) {
+    throw new Error("approved activation hash does not match this plan");
+  }
+  const current = await readPrivatePolicy(policyPath);
+  const currentHash = executionLaunchPolicyHash(current);
+  if (currentHash === activation.targetPolicyHash) {
+    return Object.freeze({
+      activated: true,
+      changed: false,
+      chainId: activation.chainId,
+      armedMarketCount: activation.armedMarketIds.length,
+      targetPolicyHash: activation.targetPolicyHash,
+    });
+  }
+  if (currentHash !== activation.sourcePolicyHash) {
+    throw new Error("execution policy changed after activation planning");
+  }
+  await replacePrivatePolicy(
+    policyPath,
+    encodedPolicy(activation.targetPolicy),
+  );
+  return Object.freeze({
+    activated: true,
+    changed: true,
+    chainId: activation.chainId,
+    armedMarketCount: activation.armedMarketIds.length,
+    targetPolicyHash: activation.targetPolicyHash,
+  });
 }
