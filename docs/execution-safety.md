@@ -258,9 +258,11 @@ profit, their delta, and gas-limit headroom; direct-mode outcomes leave the
 prediction null. This measures whether preflight adds information without any
 extra RPC call. `FileExecutionOutcomeStore` durably records the immutable result
 before the action guard is cleared and is idempotent across a crash between
-those two writes. Runtime polling remains unwired; confirmation depth is now
-part of the persisted launch policy, but first-wave values still require
-operator approval.
+those two writes. Production reconciliation runs on every retained current-head
+projection, including a block with no candidate, so a submitted action does not
+depend on another profitable opportunity before its receipt is checked.
+Confirmation depth is part of the persisted launch policy; first-wave values
+still require operator approval.
 
 `executionOpportunityOrchestrator.js` defines the future effect order. It
 reconciles any unresolved action before considering new work, reads the global

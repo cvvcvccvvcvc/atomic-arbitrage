@@ -38,6 +38,32 @@ describe("execution opportunity orchestrator", function () {
     ]);
   });
 
+  it("reconciles a pending action when the new block has no opportunity", async function () {
+    let executions = 0;
+    const results = await executeOpportunityBatch({
+      handler: {
+        async reconcilePending() {
+          return { resolved: false, phase: "submitted-pending" };
+        },
+        async executeBatch() {
+          executions += 1;
+        },
+      },
+      opportunities: [],
+    });
+
+    expect(executions).to.equal(0);
+    expect(results).to.deep.equal([
+      {
+        marketId: null,
+        result: {
+          kind: "reconciliation",
+          reconciliation: { resolved: false, phase: "submitted-pending" },
+        },
+      },
+    ]);
+  });
+
   it("returns every independent submission and market-local skip", async function () {
     const values = [opportunity("first"), null, opportunity("second")];
     const results = await executeOpportunityBatch({
