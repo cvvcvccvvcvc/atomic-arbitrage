@@ -3,6 +3,10 @@ import fs from "node:fs";
 import { expect } from "chai";
 import { getCreateAddress, keccak256 } from "ethers";
 
+import {
+  jsonExecutorDeploymentWave,
+  parseExecutorDeploymentWave,
+} from "../src/app/services/executorDeploymentWave.js";
 import { planExecutorDeploymentWave } from "../src/app/services/planExecutorDeploymentWave.js";
 import {
   FLARE_REVIEW_MARKETS_BY_ID,
@@ -92,6 +96,37 @@ describe("executor deployment wave", function () {
     expect(wave.deployments.every(({ runtimeHash }) => runtimeHash === keccak256(runtimeCode))).to.equal(true);
     expect(wave.manifest.executors).to.have.length(2);
     expect(transport.requests.filter((method) => method === "eth_call")).to.have.length(2);
+
+    const parsed = parseExecutorDeploymentWave(
+      jsonExecutorDeploymentWave(wave),
+      14,
+    );
+    expect(parsed.deployments.map(({ nonce }) => nonce)).to.deep.equal([7n, 8n]);
+    expect(parsed.manifest).to.deep.equal(wave.manifest);
+  });
+
+  it("rejects a persisted wave whose transaction or manifest changed", async function () {
+    const wave = await planExecutorDeploymentWave({
+      rpcClient: rpc().client,
+      chainId: 14,
+      plans: plans(),
+      artifacts: { [artifactName]: artifact },
+      ownerAddress,
+      operatorAddress,
+      deployerAddress,
+    });
+    const encoded = jsonExecutorDeploymentWave(wave);
+    const changedTransaction = structuredClone(encoded);
+    changedTransaction.deployments[0].transaction.data = "0x6000";
+    expect(() => parseExecutorDeploymentWave(changedTransaction, 14)).to.throw(
+      "transaction data changed",
+    );
+
+    const changedManifest = structuredClone(encoded);
+    changedManifest.manifest.executors[0].runtimeHash = `0x${"22".repeat(32)}`;
+    expect(() => parseExecutorDeploymentWave(changedManifest, 14)).to.throw(
+      "deployment manifest changed",
+    );
   });
 
   it("caps the buffer at the network block gas limit", async function () {

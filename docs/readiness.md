@@ -188,6 +188,15 @@ instructions. Regenerate the wave at
 the actual sender nonce and current fee policy immediately before deployment;
 Base also requires a separate allowance for L1 data fees.
 
+Before any deployment signature, the persisted wave is parsed back through its
+derived invariants: contiguous nonce, CREATE address, creation-data hash,
+runtime hash, gas totals, and manifest identity must agree. A fresh read-only
+preparation then requires the same pending nonce, empty destination addresses,
+the same constructor runtime and pinned-state gas estimate within the planned
+limit, an explicit fee envelope, and enough deployer balance for the whole
+worst-case wave plus any chain-specific fee reserve. Checks use bounded
+parallelism. This preparation loads no key and sends no transaction.
+
 The shared pool-flash executor's deployed runtime is 21,632 bytes after adding
 Balancer, mixed Sonic, and no-deadline Uniswap V3 routes, below the EIP-170
 limit of 24,576 bytes.

@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { HttpJsonRpcClient } from "../src/adapters/base/httpJsonRpcClient.js";
+import { jsonExecutorDeploymentWave } from "../src/app/services/executorDeploymentWave.js";
 import { planExecutorDeploymentWave } from "../src/app/services/planExecutorDeploymentWave.js";
 import { reviewedExecutorDeploymentPlans } from "../src/app/services/reviewedExecutorDeploymentPlans.js";
 
@@ -51,9 +52,7 @@ const outputFile = path.resolve(required("DEPLOYMENT_OUTPUT_FILE"));
 mkdirSync(path.dirname(outputFile), { recursive: true });
 writeFileSync(
   outputFile,
-  `${JSON.stringify(wave, (_, value) =>
-    typeof value === "bigint" ? value.toString() : value,
-  2)}\n`,
+  `${JSON.stringify(jsonExecutorDeploymentWave(wave), null, 2)}\n`,
   { flag: "wx", mode: 0o600 },
 );
 console.log(

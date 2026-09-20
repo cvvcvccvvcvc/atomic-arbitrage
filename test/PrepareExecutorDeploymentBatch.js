@@ -1,0 +1,158 @@
+import fs from "node:fs";
+
+import { expect } from "chai";
+import { keccak256 } from "ethers";
+
+import { parseExecutorDeploymentWave } from "../src/app/services/executorDeploymentWave.js";
+import { planExecutorDeploymentWave } from "../src/app/services/planExecutorDeploymentWave.js";
+import { prepareExecutorDeploymentBatch } from "../src/app/services/prepareExecutorDeploymentBatch.js";
+import {
+  FLARE_REVIEW_MARKETS_BY_ID,
+  flareExecutorConfiguration,
+} from "../src/config/markets/flareReviewMarkets.js";
+
+const artifactName = "AtomicIchiPoolFlashExecutor";
+const artifact = JSON.parse(
+  fs.readFileSync(`artifacts/contracts/${artifactName}.sol/${artifactName}.json`),
+);
+const ownerAddress = "0x3000000000000000000000000000000000000003";
+const operatorAddress = "0x4000000000000000000000000000000000000004";
+const deployerAddress = "0x5000000000000000000000000000000000000005";
+const blockHash = `0x${"11".repeat(32)}`;
+const runtimeCode = "0x60006000f3";
+
+function plans() {
+  return ["flare-usdt0-wflr", "flare-wflr-usdt0"].map((marketId) => ({
+    chainId: 14,
+    marketId,
+    artifactName,
+    configuration: flareExecutorConfiguration(FLARE_REVIEW_MARKETS_BY_ID[marketId]),
+  }));
+}
+
+function rpc({
+  nonce = "0x7",
+  balance = "0x3b9aca00",
+  runtime = runtimeCode,
+  onRequest = () => {},
+} = {}) {
+  return {
+    async request(method, params = []) {
+      onRequest(method, params);
+      if (method === "eth_chainId") return "0xe";
+      if (method === "eth_getBlockByNumber") {
+        return {
+          number: "0x64",
+          hash: blockHash,
+          gasLimit: "0x1e8480",
+          baseFeePerGas: "0x2",
+        };
+      }
+      if (method === "eth_getTransactionCount") return nonce;
+      if (method === "eth_getBalance") return balance;
+      if (method === "eth_getCode") return "0x";
+      if (method === "eth_call") return runtime;
+      if (method === "eth_estimateGas") return "0x186a0";
+      throw new Error(`unexpected method ${method}`);
+    },
+  };
+}
+
+async function wave() {
+  return planExecutorDeploymentWave({
+    rpcClient: rpc(),
+    chainId: 14,
+    plans: plans(),
+    artifacts: { [artifactName]: artifact },
+    ownerAddress,
+    operatorAddress,
+    deployerAddress,
+  });
+}
+
+async function expectFailure(action, message) {
+  let failure = null;
+  try {
+    await action();
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure?.message).to.include(message);
+}
+
+describe("prepare executor deployment batch", function () {
+  it("revalidates and freezes the whole unsigned deployment wave", async function () {
+    const planned = parseExecutorDeploymentWave(await wave(), 14);
+    const observed = [];
+    const result = await prepareExecutorDeploymentBatch({
+      rpcClient: rpc({
+        onRequest(method, params) {
+          observed.push({ method, params });
+        },
+      }),
+      wave: planned,
+      feePolicy: {
+        mode: "eip1559",
+        maxFeePerGasWei: 10n,
+        maxPriorityFeePerGasWei: 1n,
+      },
+      additionalNetworkFeeReserveWei: 20n,
+      requiredConfirmations: 3,
+      maximumReplacementScanBlocks: 128,
+    });
+
+    expect(result).to.include({
+      chainId: 14n,
+      sender: deployerAddress,
+      preparationBlockNumber: 100,
+      preparationBlockHash: blockHash,
+      maximumGasCostWei: 2_400_020n,
+    });
+    expect(result.entries).to.have.length(2);
+    expect(result.entries[0]).to.include({
+      kind: "executor-deployment",
+      nonce: 7n,
+      requiredConfirmations: 3,
+      maximumReplacementScanBlocks: 128,
+    });
+    expect(result.entries[0].unsignedTransactionHash).to.equal(
+      keccak256(result.entries[0].unsignedSerialized),
+    );
+    expect(
+      observed
+        .filter(({ method }) =>
+          ["eth_getCode", "eth_call", "eth_estimateGas"].includes(method),
+        )
+        .every(({ params }) => params.at(-1) === "0x64"),
+    ).to.equal(true);
+  });
+
+  it("fails before signing when nonce, runtime, or balance changed", async function () {
+    const planned = parseExecutorDeploymentWave(await wave(), 14);
+    const prepare = (client) =>
+      prepareExecutorDeploymentBatch({
+        rpcClient: client,
+        wave: planned,
+        feePolicy: {
+          mode: "eip1559",
+          maxFeePerGasWei: 10n,
+          maxPriorityFeePerGasWei: 1n,
+        },
+        requiredConfirmations: 3,
+        maximumReplacementScanBlocks: 128,
+      });
+
+    await expectFailure(
+      () => prepare(rpc({ nonce: "0x8" })),
+      "deployment nonce changed",
+    );
+    await expectFailure(
+      () => prepare(rpc({ runtime: "0x6001" })),
+      "deployment runtime changed",
+    );
+    await expectFailure(
+      () => prepare(rpc({ balance: "0x1" })),
+      "insufficient deployer balance",
+    );
+  });
+});
