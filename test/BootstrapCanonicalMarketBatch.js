@@ -108,4 +108,29 @@ describe("canonical market batch bootstrap", function () {
     expect(result).to.deep.equal({ block: header, attempts: 2 });
     expect(attempts).to.equal(2);
   });
+
+  it("retries when an announced block has not reached the read upstream", async function () {
+    let attempts = 0;
+    const header = { number: 100, hash: "0x100" };
+    const markets = [
+      market("recovering", async (block) => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error(
+            'could not coalesce error (error={ "code": -32001, "message": "block not found: 0x64" })',
+          );
+        }
+        return { blockNumber: block.number, blockHash: block.hash };
+      }),
+    ];
+
+    const result = await bootstrapCanonicalMarketBatch({
+      resolveBlock: async () => header,
+      markets,
+      retryDelayMs: 0,
+    });
+
+    expect(result).to.deep.equal({ block: header, attempts: 2 });
+    expect(attempts).to.equal(2);
+  });
 });

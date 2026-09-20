@@ -28,7 +28,7 @@ function isCoherenceFailure(error) {
 }
 
 function isTransientStateFailure(error) {
-  return /cannot resolve block|no available upstreams|upstream lower height/i.test(
+  return /cannot resolve block|no available upstreams|upstream lower height|block not found/i.test(
     errorMessage(error),
   );
 }
