@@ -113,6 +113,7 @@ export async function executePreparedExecutorDeploymentBatch({
   batch,
 }) {
   requireMethod(queue, "withLease", "queue");
+  requireMethod(queue, "appendBatch", "queue");
   requireMethod(signer, "signTransaction", "signer");
   requireMethod(submitter, "submitRawTransaction", "submitter");
   if (!batch || !Array.isArray(batch.entries) || batch.entries.length === 0) {
@@ -146,11 +147,71 @@ export async function executePreparedExecutorDeploymentBatch({
         signed: verifySignedDeployment(entry, signedSerialized),
       });
     }
-    const submitted = [];
-    for (const { details, signed } of signedEntries) {
-      await held.append({
+    await held.appendBatch(
+      signedEntries.map(({ details, signed }) => ({
         operationId: signed.transactionHash,
-        details,
+        details: {
+          ...details,
+          signedSerialized: signed.signedSerialized,
+        },
+      })),
+    );
+    const submitted = [];
+    for (const { signed } of signedEntries) {
+      submitted.push(
+        await submitPersistedDeployment({ held, submitter, signed }),
+      );
+    }
+    return Object.freeze(submitted);
+  });
+}
+
+/**
+ * Resubmits only the untouched signed tail after earlier nonces were
+ * reconciled. Unknown or submitted heads must be reconciled first.
+ */
+export async function resumePreparedExecutorDeploymentQueue({ queue, submitter }) {
+  requireMethod(queue, "withLease", "queue");
+  requireMethod(submitter, "submitRawTransaction", "submitter");
+  return queue.withLease(async (held) => {
+    const entries = await held.entries();
+    if (entries.length === 0) {
+      return Object.freeze([]);
+    }
+    if (entries[0].phase !== "signed") {
+      throw new Error(
+        `deployment queue head is ${entries[0].phase}; reconcile it before resume`,
+      );
+    }
+    const submitted = [];
+    for (const record of entries) {
+      if (record.phase !== "signed") {
+        throw new Error("deployment queue contains a non-signed tail entry");
+      }
+      const raw = record.details.signedSerialized;
+      let transaction;
+      try {
+        transaction = Transaction.from(raw);
+      } catch (error) {
+        throw new Error("deployment queue contains invalid signed bytes", {
+          cause: error,
+        });
+      }
+      if (
+        transaction.hash === null ||
+        hash(transaction.hash, "persisted signed deployment hash") !==
+          record.operationId ||
+        getAddress(transaction.from) !== getAddress(record.details.sender) ||
+        BigInt(transaction.nonce) !== BigInt(record.details.nonce) ||
+        transaction.to !== null ||
+        transaction.value !== 0n ||
+        keccak256(transaction.data) !== record.details.deploymentDataHash
+      ) {
+        throw new Error("persisted signed deployment identity changed");
+      }
+      const signed = Object.freeze({
+        transactionHash: record.operationId,
+        signedSerialized: raw,
       });
       submitted.push(
         await submitPersistedDeployment({ held, submitter, signed }),

@@ -2,7 +2,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { HttpJsonRpcClient } from "../src/adapters/base/httpJsonRpcClient.js";
-import { jsonExecutorDeploymentWave } from "../src/app/services/executorDeploymentWave.js";
+import {
+  executorDeploymentWaveHash,
+  jsonExecutorDeploymentWave,
+} from "../src/app/services/executorDeploymentWave.js";
 import { planExecutorDeploymentWave } from "../src/app/services/planExecutorDeploymentWave.js";
 import { reviewedExecutorDeploymentPlans } from "../src/app/services/reviewedExecutorDeploymentPlans.js";
 
@@ -63,6 +66,7 @@ console.log(
     executorCount: wave.deployments.length,
     totalEstimatedGas: wave.totalEstimatedGas.toString(),
     totalGasLimit: wave.totalGasLimit.toString(),
+    waveHash: executorDeploymentWaveHash(wave),
     outputFile,
   }),
 );

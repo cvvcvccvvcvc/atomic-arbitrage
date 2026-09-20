@@ -102,6 +102,7 @@ submission path.
 | Command | Purpose |
 |---|---|
 | `npm run prepare:deployment-wave` | Simulate one chain's reviewed executor deployments and write an exclusive unsigned plan plus deployed-mode manifest; requires `DEPLOYMENT_*`, never signs or sends |
+| `npm run deploy:executors` | **Capital-moving:** after an exact `DEPLOYMENT_APPROVED_WAVE_HASH`, revalidate, sign, durably submit/reconcile one chain's wave, and release its manifest only after all deployments finalize |
 | `npm run prepare:launch-policy` | Bind a chain manifest to one reviewed calibration entry per executor and write an exclusive mode-`0600` policy with the global and every market state paused; requires `LAUNCH_POLICY_*`, never reads RPC, signs, or sends |
 | `npm run probe:pending` | One Base transient Morpho simulation probe |
 | `npm run probe:stream` | Short Base signal transport check |
@@ -197,12 +198,18 @@ limit, an explicit fee envelope, and enough deployer balance for the whole
 worst-case wave plus any chain-specific fee reserve. Checks use bounded
 parallelism. This preparation loads no key and sends no transaction.
 
-The deployment action boundary signs the complete contiguous wave before the
-first send, then durably appends each transaction hash before submitting that
-nonce. Submission remains sequential and stops at the first unknown response,
-so a later deployment cannot cross an unresolved nonce gap. The deployment
-queue is separate from trading state and must be reconciled before its manifest
-can be used.
+The operator must copy the printed canonical wave hash into
+`DEPLOYMENT_APPROVED_WAVE_HASH`; a changed wave fails before loading the key.
+The deployment action boundary signs the complete contiguous wave, atomically
+persists every exact signed transaction in a private chain-and-wave-scoped
+queue, and only then sends the first nonce. Submission remains sequential and
+stops at the first unknown response, so a later deployment cannot cross an
+unresolved nonce gap. A restart reconciles anything possibly observed by the
+chain and may resend only the untouched tail's identical signed bytes. The
+deployment queue is separate from trading state and must be reconciled before
+its manifest can be used. A crash may leave its exclusive `.lock` directory;
+remove that lock only after verifying the recorded process is gone, then rerun
+the same approved wave rather than creating new transactions.
 
 Deployment reconciliation resolves that queue strictly from canonical chain
 evidence. It accepts the original transaction, an identical-data fee

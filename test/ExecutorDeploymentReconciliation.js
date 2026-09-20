@@ -139,6 +139,28 @@ describe("executor deployment reconciliation", function () {
     expect(await queue.pending()).to.include({ phase: "submitted-pending" });
   });
 
+  it("leaves a never-submitted signed head available for exact resume", async function () {
+    await queue.withLease(async (held) => {
+      await held.observe({ operationId: OPERATION_HASH, phase: "signed" });
+    });
+    const result = await reconcileExecutorDeploymentQueue({
+      queue,
+      outcomeStore,
+      rpcClient: rpc((method) => {
+        if (method === "eth_chainId") return "0xe";
+        if (method === "eth_getTransactionReceipt") return null;
+        if (method === "eth_getTransactionByHash") return null;
+        if (method === "eth_getTransactionCount") return "0x7";
+        if (method === "eth_getBlockByNumber") {
+          return { number: "0x65", hash: BLOCK_HASH };
+        }
+        throw new Error(`unexpected RPC ${method}`);
+      }),
+    });
+    expect(result).to.include({ resolved: false, phase: "signed" });
+    expect(await queue.pending()).to.include({ phase: "signed" });
+  });
+
   it("fails closed when the created runtime differs from the reviewed wave", async function () {
     let failure = null;
     try {

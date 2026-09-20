@@ -1,4 +1,9 @@
-import { getAddress, getCreateAddress, keccak256 } from "ethers";
+import {
+  getAddress,
+  getCreateAddress,
+  keccak256,
+  toUtf8Bytes,
+} from "ethers";
 
 import { parseExecutorDeploymentManifest } from "../../adapters/evm/manifestDeployedExecutor.js";
 
@@ -257,5 +262,11 @@ export function jsonExecutorDeploymentWave(value) {
     JSON.stringify(wave, (_, entry) =>
       typeof entry === "bigint" ? entry.toString() : entry,
     ),
+  );
+}
+
+export function executorDeploymentWaveHash(value) {
+  return keccak256(
+    toUtf8Bytes(JSON.stringify(jsonExecutorDeploymentWave(value))),
   );
 }

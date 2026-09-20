@@ -4,6 +4,7 @@ import { expect } from "chai";
 import { getCreateAddress, keccak256 } from "ethers";
 
 import {
+  executorDeploymentWaveHash,
   jsonExecutorDeploymentWave,
   parseExecutorDeploymentWave,
 } from "../src/app/services/executorDeploymentWave.js";
@@ -103,6 +104,7 @@ describe("executor deployment wave", function () {
     );
     expect(parsed.deployments.map(({ nonce }) => nonce)).to.deep.equal([7n, 8n]);
     expect(parsed.manifest).to.deep.equal(wave.manifest);
+    expect(executorDeploymentWaveHash(parsed)).to.match(/^0x[0-9a-f]{64}$/u);
   });
 
   it("rejects a persisted wave whose transaction or manifest changed", async function () {

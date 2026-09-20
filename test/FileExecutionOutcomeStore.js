@@ -43,6 +43,7 @@ describe("file execution outcome store", function () {
         await readFile(path.join(directory, `${operationId}.json`), "utf8"),
       ),
     ).to.deep.equal(value);
+    expect(await store.readOutcomes()).to.deep.equal([value]);
   });
 
   it("rejects a conflicting outcome for the same submitted identity", async function () {

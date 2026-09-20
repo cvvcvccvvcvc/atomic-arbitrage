@@ -82,6 +82,22 @@ describe("file execution queue", function () {
     }
   });
 
+  it("persists a complete signed batch in one queue write", async function () {
+    const queue = new FileExecutionQueue({ statePath });
+    await queue.withLease(async (held) => {
+      const records = await held.appendBatch([
+        { operationId: HASH_A, details: details(7) },
+        { operationId: HASH_B, details: details(8) },
+      ]);
+      expect(records.map(({ phase }) => phase)).to.deep.equal(["signed", "signed"]);
+    });
+    const restarted = new FileExecutionQueue({ statePath });
+    expect((await restarted.entries()).map(({ operationId }) => operationId)).to.deep.equal([
+      HASH_A,
+      HASH_B,
+    ]);
+  });
+
   it("rejects a gap, mixed identity, and duplicate hash", async function () {
     const queue = new FileExecutionQueue({ statePath });
     await queue.acquire();

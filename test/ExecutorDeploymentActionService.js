@@ -6,7 +6,10 @@ import path from "node:path";
 import { Transaction, Wallet, keccak256 } from "ethers";
 
 import { FileExecutionQueue } from "../src/adapters/persistence/fileExecutionQueue.js";
-import { executePreparedExecutorDeploymentBatch } from "../src/app/services/executorDeploymentActionService.js";
+import {
+  executePreparedExecutorDeploymentBatch,
+  resumePreparedExecutorDeploymentQueue,
+} from "../src/app/services/executorDeploymentActionService.js";
 
 const wallet = new Wallet(`0x${"11".repeat(32)}`);
 const blockHash = `0x${"22".repeat(32)}`;
@@ -81,10 +84,13 @@ describe("executor deployment action service", function () {
         async submitRawTransaction(raw) {
           const transaction = Transaction.from(raw);
           const queued = await queue.entries();
-          expect(queued.at(-1)).to.include({
+          expect(
+            queued.find(({ operationId }) => operationId === transaction.hash),
+          ).to.include({
             operationId: transaction.hash,
             phase: "signed",
           });
+          expect(queued).to.have.length(2);
           order.push(`submit-${transaction.nonce}`);
           return transaction.hash;
         },
@@ -129,9 +135,11 @@ describe("executor deployment action service", function () {
     expect(failure?.message).to.equal("response lost");
     expect(submissions).to.equal(1);
     const queued = await queue.entries();
-    expect(queued).to.have.length(1);
+    expect(queued).to.have.length(2);
     expect(queued[0]).to.include({ phase: "submission-unknown" });
     expect(queued[0].lastObservation).to.deep.equal({ errorCode: "TIMEOUT" });
+    expect(queued[1]).to.include({ phase: "signed" });
+    expect(queued[1].details.signedSerialized).to.match(/^0x[0-9a-f]+$/u);
   });
 
   it("rejects a signer mutation before any durable or network effect", async function () {
@@ -161,5 +169,68 @@ describe("executor deployment action service", function () {
     );
     expect(submissions).to.equal(0);
     expect(await queue.entries()).to.deep.equal([]);
+  });
+
+  it("persists nothing when signing fails before the complete wave is ready", async function () {
+    let signatures = 0;
+    let submissions = 0;
+    let failure = null;
+    try {
+      await executePreparedExecutorDeploymentBatch({
+        queue,
+        signer: {
+          async signTransaction(transaction) {
+            signatures += 1;
+            if (signatures === 2) throw new Error("signer unavailable");
+            return wallet.signTransaction(transaction);
+          },
+        },
+        submitter: {
+          async submitRawTransaction() {
+            submissions += 1;
+          },
+        },
+        batch: batch(),
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure?.message).to.equal("signer unavailable");
+    expect(signatures).to.equal(2);
+    expect(submissions).to.equal(0);
+    expect(await queue.entries()).to.deep.equal([]);
+  });
+
+  it("resumes the exact persisted signed tail after its prefix is reconciled", async function () {
+    await executePreparedExecutorDeploymentBatch({
+      queue,
+      signer: wallet,
+      submitter: {
+        async submitRawTransaction(raw) {
+          return Transaction.from(raw).hash;
+        },
+      },
+      batch: batch(),
+    });
+    await queue.withLease(async (held) => {
+      const records = await held.entries();
+      await held.complete({ operationId: records[0].operationId });
+      await held.observe({
+        operationId: records[1].operationId,
+        phase: "signed",
+      });
+    });
+    const submitted = await resumePreparedExecutorDeploymentQueue({
+      queue,
+      submitter: {
+        async submitRawTransaction(raw) {
+          return Transaction.from(raw).hash;
+        },
+      },
+    });
+
+    expect(submitted).to.have.length(1);
+    expect((await queue.pending()).phase).to.equal("submitted");
   });
 });

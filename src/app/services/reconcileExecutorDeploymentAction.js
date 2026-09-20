@@ -259,6 +259,12 @@ export async function reconcileHeldExecutorDeployment({
         : quantity(pendingNonceHex, "pending deployer nonce");
     const latestBlockNumber = safeNumber(latestBlock?.number, "latest block number");
     if (latestNonce <= expected.nonce) {
+      if (
+        record.phase === "signed" &&
+        (pendingNonce === null || pendingNonce <= expected.nonce)
+      ) {
+        return Object.freeze({ resolved: false, phase: "signed" });
+      }
       return observe(
         held,
         expected,

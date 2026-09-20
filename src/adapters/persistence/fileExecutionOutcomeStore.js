@@ -119,12 +119,16 @@ export class FileExecutionOutcomeStore {
     return this.#consecutiveFailureCache.get(marketId) ?? 0;
   }
 
-  async #loadConsecutiveFailures() {
+  async readOutcomes() {
+    return Object.freeze(await this.#loadOutcomes());
+  }
+
+  async #loadOutcomes() {
     let entries;
     try {
       entries = await readdir(this.#directory, { withFileTypes: true });
     } catch (error) {
-      if (error?.code === "ENOENT") return new Map();
+      if (error?.code === "ENOENT") return [];
       throw error;
     }
     const files = entries
@@ -160,6 +164,11 @@ export class FileExecutionOutcomeStore {
       if (nonceDifference !== 0n) return nonceDifference < 0n ? -1 : 1;
       return left.operationId.localeCompare(right.operationId);
     });
+    return outcomes;
+  }
+
+  async #loadConsecutiveFailures() {
+    const outcomes = await this.#loadOutcomes();
     const failures = new Map();
     for (const outcome of outcomes) {
       const current = failures.get(outcome.marketId) ?? 0;

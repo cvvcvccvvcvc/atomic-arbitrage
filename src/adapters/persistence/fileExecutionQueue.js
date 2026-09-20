@@ -163,9 +163,9 @@ async function syncDirectory(directory) {
 /**
  * One durable, ordered nonce boundary for a single chain sender.
  *
- * Each signed hash is appended before its submission. A later nonce may only
- * be appended after the preceding submission was acknowledged, while any
- * unknown result leaves the whole queue blocked for ordered reconciliation.
+ * A single action appends either one signed identity or a complete contiguous
+ * signed batch before its first submission. Any unknown result leaves the
+ * whole queue blocked for ordered reconciliation.
  */
 export class FileExecutionQueue {
   #statePath;
@@ -327,6 +327,56 @@ export class FileExecutionQueue {
     entries.push(record);
     await this.#write(entries);
     return record;
+  }
+
+  async appendBatch(entries) {
+    this.#requireLease();
+    if (!Array.isArray(entries) || entries.length === 0) {
+      throw new TypeError("entries must be a non-empty array");
+    }
+    if ((await this.entries()).length !== 0) {
+      throw new ExecutionQueueBlockedError(
+        "cannot append a transaction batch to a non-empty queue",
+      );
+    }
+    const timestamp = this.#timestamp();
+    const hashes = new Set();
+    const records = entries.map(({ operationId, details }, index) => {
+      const normalizedOperationId = transactionHash(operationId);
+      const normalizedDetails = jsonObject(details, `entries[${index}].details`);
+      if (hashes.has(normalizedOperationId)) {
+        throw new ExecutionQueueBlockedError(
+          `duplicate queued transaction ${normalizedOperationId}`,
+        );
+      }
+      hashes.add(normalizedOperationId);
+      return Object.freeze({
+        version: 1,
+        kind: "evm-transaction",
+        operationId: normalizedOperationId,
+        phase: "signed",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        details: normalizedDetails,
+        lastObservation: null,
+      });
+    });
+    const first = queueIdentity(records[0].details);
+    for (let index = 0; index < records.length; index += 1) {
+      const identity = queueIdentity(records[index].details);
+      if (identity.chainId !== first.chainId || identity.sender !== first.sender) {
+        throw new ExecutionQueueBlockedError(
+          "queued transaction batch must use one chain and sender",
+        );
+      }
+      if (identity.nonce !== first.nonce + BigInt(index)) {
+        throw new ExecutionQueueBlockedError(
+          "queued transaction batch nonces must be contiguous",
+        );
+      }
+    }
+    await this.#write(records);
+    return Object.freeze(records);
   }
 
   async observe({ operationId, phase, details = {} }) {
