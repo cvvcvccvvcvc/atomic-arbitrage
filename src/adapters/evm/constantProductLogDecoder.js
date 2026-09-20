@@ -47,6 +47,7 @@ export function decodeConstantProductLog(log, snapshot = null) {
   } catch {
     return null;
   }
+  if (!parsed) return null;
   const order = {
     transactionIndex: Number(log.transactionIndex ?? 0),
     logIndex: Number(log.index ?? log.logIndex ?? 0),

@@ -189,6 +189,21 @@ describe("constant-product local state", function () {
     });
   });
 
+  it("ignores unrelated logs while transfer-fee tracking is enabled", function () {
+    const unrelatedInterface = new Interface(["event Unrelated(uint256 value)"]);
+    const unrelated = unrelatedInterface.encodeEventLog(
+      unrelatedInterface.getEvent("Unrelated"),
+      [1n],
+    );
+
+    expect(
+      decodeConstantProductLog(
+        { topics: unrelated.topics, data: unrelated.data, index: 0 },
+        { ...snapshot(), inputTransferFeeToken: TOKEN1 },
+      ),
+    ).to.equal(null);
+  });
+
   it("rejects gaps and non-volatile snapshots", function () {
     expect(() =>
       applyConstantProductBlock(snapshot(), {
