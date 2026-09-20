@@ -9,6 +9,7 @@ import { FileExecutionQueue } from "../src/adapters/persistence/fileExecutionQue
 import {
   executeUnsignedExecutionIntentBatch,
   executeUnsignedExecutionIntent,
+  resubmitPersistedExecutionQueueHead,
   verifySignedExecutionIntent,
 } from "../src/app/services/executionIntentActionService.js";
 
@@ -97,6 +98,7 @@ describe("execution intent action service", function () {
       requiredConfirmations: 2,
       maximumReplacementScanBlocks: 256,
     });
+    expect(pendingAtSubmit.details.signedSerialized).to.match(/^0x[0-9a-f]+$/u);
     expect(await guard.pending()).to.include({
       operationId: result.transactionHash,
       phase: "submitted",
@@ -124,7 +126,10 @@ describe("execution intent action service", function () {
     expect(failure?.message).to.equal("response lost");
     const pending = await guard.pending();
     expect(pending.phase).to.equal("submission-unknown");
-    expect(pending.lastObservation).to.deep.equal({ errorCode: "TIMEOUT" });
+    expect(pending.lastObservation).to.deep.equal({
+      errorCode: "TIMEOUT",
+      submissionAttempts: 1,
+    });
   });
 
   it("persists direct-mode evidence without inventing an exact profit", async function () {
@@ -297,6 +302,101 @@ describe("execution intent action service", function () {
       "submitted",
       "submission-unknown",
     ]);
+    expect(queued[1].details.signedSerialized).to.match(/^0x[0-9a-f]+$/u);
+  });
+
+  it("resubmits only the same durable bytes and records the bounded attempt", async function () {
+    const queue = new FileExecutionQueue({
+      statePath: path.join(directory, "resubmit-queue.json"),
+    });
+    const entry = intent(wallet);
+    let firstRaw = null;
+    try {
+      await executeUnsignedExecutionIntentBatch({
+        queue,
+        signer: wallet,
+        submitter: {
+          async submitRawTransaction(raw) {
+            firstRaw = raw;
+            throw Object.assign(new Error("response lost"), { code: "TIMEOUT" });
+          },
+        },
+        entries: [
+          { intent: entry, authorizedPolicy: authorizedPolicy() },
+        ],
+        availableNativeBalanceWei: 2_000_000n,
+      });
+    } catch (error) {
+      expect(error.message).to.equal("response lost");
+    }
+    const operationId = (await queue.pending()).operationId;
+    const result = await resubmitPersistedExecutionQueueHead({
+      queue,
+      operationId,
+      expectedSubmissionAttempts: 1,
+      submitter: {
+        async submitRawTransaction(raw) {
+          expect(raw).to.equal(firstRaw);
+          return Transaction.from(raw).hash;
+        },
+      },
+    });
+
+    expect(result).to.deep.equal({ transactionHash: operationId });
+    expect(await queue.pending()).to.include({ phase: "submitted" });
+    expect((await queue.pending()).lastObservation).to.deep.equal({
+      transactionHash: operationId,
+      submissionAttempts: 2,
+    });
+    let failure = null;
+    try {
+      await resubmitPersistedExecutionQueueHead({
+        queue,
+        operationId,
+        expectedSubmissionAttempts: 2,
+        submitter: { async submitRawTransaction() {} },
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure?.message).to.equal("maximum exact submission attempts reached");
+  });
+
+  it("does not retry a provider hash mismatch", async function () {
+    const queue = new FileExecutionQueue({
+      statePath: path.join(directory, "mismatch-queue.json"),
+    });
+    const entry = intent(wallet);
+    try {
+      await executeUnsignedExecutionIntentBatch({
+        queue,
+        signer: wallet,
+        submitter: {
+          async submitRawTransaction() {
+            return `0x${"55".repeat(32)}`;
+          },
+        },
+        entries: [{ intent: entry, authorizedPolicy: authorizedPolicy() }],
+        availableNativeBalanceWei: 2_000_000n,
+      });
+    } catch (error) {
+      expect(error.message).to.equal("submission returned a different transaction hash");
+    }
+    const pending = await queue.pending();
+    let failure = null;
+    try {
+      await resubmitPersistedExecutionQueueHead({
+        queue,
+        operationId: pending.operationId,
+        expectedSubmissionAttempts: 1,
+        submitter: { async submitRawTransaction() {} },
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure?.message).to.equal(
+      "execution queue phase submission-hash-mismatch cannot be resubmitted",
+    );
   });
 
   it("rejects insufficient gas balance before signing or durable state", async function () {

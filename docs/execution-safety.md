@@ -217,7 +217,10 @@ must:
 exclusive lease, temporary file, `fsync`, atomic rename, and directory `fsync`.
 It fails closed on restart, corrupt state, unknown result, or occupied lease.
 Age, timeout, or container PID is not proof that an unresolved action is safe to
-clear. The guard stores neither keys nor raw signed transactions.
+clear. It never stores keys. The action record includes the exact signed bytes
+so the same hash can make one bounded retry; the private state directory and
+mode-`0600` file boundary are therefore part of key-adjacent operational
+security.
 
 `buildUnsignedExecutionIntent.js` owns the boundary between steps 2 and 3. It
 accepts either a fresh, non-reused deployed-executor audit or direct evidence
@@ -231,9 +234,13 @@ same pinned block. A base fee above the audited budget fails closed.
 
 `executionIntentActionService.js` owns the future steps 3–5. It verifies that a
 signer changed only signature fields, recovers the reviewed operator, persists
-the resulting transaction hash through `FileActionGuard` before calling the
-submitter, and requires the submit response to return that same hash. A timeout,
-invalid response, or hash mismatch remains durably unresolved. The canonical
+the resulting transaction hash and exact signed bytes in private durable state
+before calling the submitter, and requires the response to return that same
+hash. If independent reads still show both the hash and nonce absent, the
+runtime may resend those identical bytes once through the same submit endpoint;
+it never rebuilds, reprices, or switches transport. A second timeout, an
+advanced pending nonce, an unavailable pending nonce, invalid bytes, or a hash
+mismatch remains durably unresolved for operator recovery. The canonical
 collector can reach this boundary only through an explicitly injected handler;
 all checked-in shadow entrypoints omit that handler and remain read-only.
 

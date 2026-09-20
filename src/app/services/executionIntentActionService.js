@@ -1,6 +1,16 @@
 import { Transaction, getAddress, keccak256 } from "ethers";
 
 const HASH = /^0x[0-9a-f]{64}$/iu;
+export const MAXIMUM_EXACT_SUBMISSION_ATTEMPTS = 2;
+
+export function permitsExactResubmissionPhase(value) {
+  return [
+    "signed",
+    "submitted",
+    "submission-unknown",
+    "submitted-not-seen",
+  ].includes(value);
+}
 
 function requireMethod(owner, method, label) {
   if (!owner || typeof owner[method] !== "function") {
@@ -72,7 +82,12 @@ function transactionFeePerGas(intent) {
   return parsed;
 }
 
-function persistedDetails(intent, controls, normalizedPreflightMode) {
+function persistedDetails(
+  intent,
+  controls,
+  normalizedPreflightMode,
+  signedSerialized,
+) {
   return {
     chainId: intent.chainId.toString(),
     marketId: intent.marketId,
@@ -91,10 +106,16 @@ function persistedDetails(intent, controls, normalizedPreflightMode) {
     calldataHash: intent.calldataHash,
     requiredConfirmations: controls.requiredConfirmations,
     maximumReplacementScanBlocks: controls.maximumReplacementScanBlocks,
+    signedSerialized,
   };
 }
 
-async function submitPersistedTransaction({ held, submitter, signed }) {
+async function submitPersistedTransaction({
+  held,
+  submitter,
+  signed,
+  submissionAttempt,
+}) {
   let submitted;
   try {
     submitted = await submitter.submitRawTransaction(signed.signedSerialized);
@@ -102,7 +123,10 @@ async function submitPersistedTransaction({ held, submitter, signed }) {
     await held.observe({
       operationId: signed.transactionHash,
       phase: "submission-unknown",
-      details: { errorCode: safeErrorCode(error) },
+      details: {
+        errorCode: safeErrorCode(error),
+        submissionAttempts: submissionAttempt,
+      },
     });
     throw error;
   }
@@ -114,14 +138,20 @@ async function submitPersistedTransaction({ held, submitter, signed }) {
     await held.observe({
       operationId: signed.transactionHash,
       phase: "submission-hash-mismatch",
-      details: { submittedHash },
+      details: {
+        submittedHash,
+        submissionAttempts: submissionAttempt,
+      },
     });
     throw new Error("submission returned a different transaction hash");
   }
   await held.observe({
     operationId: signed.transactionHash,
     phase: "submitted",
-    details: { transactionHash: submittedHash },
+    details: {
+      transactionHash: submittedHash,
+      submissionAttempts: submissionAttempt,
+    },
   });
   return Object.freeze({ transactionHash: submittedHash });
 }
@@ -156,8 +186,8 @@ export function verifySignedExecutionIntent(intent, signedSerialized) {
 }
 
 /**
- * The only future sign-and-submit action boundary. The signed hash is durable
- * before submit; any unknown or mismatched response remains unresolved.
+ * The only future sign-and-submit action boundary. The exact signed bytes are
+ * durable before submit; any unknown or mismatched response remains unresolved.
  */
 export async function executeUnsignedExecutionIntent({
   guard,
@@ -177,17 +207,28 @@ export async function executeUnsignedExecutionIntent({
     const signed = verifySignedExecutionIntent(intent, signedSerialized);
     await held.begin({
       operationId: signed.transactionHash,
-      details: persistedDetails(intent, controls, normalizedPreflightMode),
+      details: persistedDetails(
+        intent,
+        controls,
+        normalizedPreflightMode,
+        signed.signedSerialized,
+      ),
     });
-    return submitPersistedTransaction({ held, submitter, signed });
+    return submitPersistedTransaction({
+      held,
+      submitter,
+      signed,
+      submissionAttempt: 1,
+    });
   });
 }
 
 /**
  * Signs and submits one reviewed, contiguous nonce batch through a durable
  * queue. All deterministic checks and signatures finish before the first
- * external effect. Submission stays sequential and stops at the first unknown
- * result, so a later nonce is never sent across an uncertain gap.
+ * external effect. Each intent becomes durable immediately before its send.
+ * Submission stays sequential and stops at the first unknown result, so a
+ * later nonce is never sent across an uncertain gap.
  */
 export async function executeUnsignedExecutionIntentBatch({
   queue,
@@ -264,12 +305,94 @@ export async function executeUnsignedExecutionIntentBatch({
           entry.intent,
           entry.controls,
           entry.normalizedPreflightMode,
+          entry.signed.signedSerialized,
         ),
       });
       submitted.push(
-        await submitPersistedTransaction({ held, submitter, signed: entry.signed }),
+        await submitPersistedTransaction({
+          held,
+          submitter,
+          signed: entry.signed,
+          submissionAttempt: 1,
+        }),
       );
     }
     return Object.freeze(submitted);
+  });
+}
+
+function persistedSubmissionAttempts(record) {
+  const fallback = record.phase === "signed" ? 0 : 1;
+  const value = record.lastObservation?.submissionAttempts ?? fallback;
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error("persisted submission attempt count is invalid");
+  }
+  return value;
+}
+
+/** Resubmits the exact durable bytes once; it never rebuilds or reprices. */
+export async function resubmitPersistedExecutionQueueHead({
+  queue,
+  submitter,
+  operationId,
+  expectedSubmissionAttempts,
+}) {
+  requireMethod(queue, "withLease", "queue");
+  requireMethod(submitter, "submitRawTransaction", "submitter");
+  const expectedHash = hash(operationId, "resubmission operation id");
+  if (
+    !Number.isSafeInteger(expectedSubmissionAttempts) ||
+    expectedSubmissionAttempts < 0
+  ) {
+    throw new TypeError("expectedSubmissionAttempts must be non-negative");
+  }
+  return queue.withLease(async (held) => {
+    const record = await held.pending();
+    if (record === null || record.operationId !== expectedHash) {
+      throw new Error("execution queue changed before exact resubmission");
+    }
+    const attempts = persistedSubmissionAttempts(record);
+    if (attempts !== expectedSubmissionAttempts) {
+      throw new Error("submission attempt count changed before exact resubmission");
+    }
+    if (!permitsExactResubmissionPhase(record.phase)) {
+      throw new Error(`execution queue phase ${record.phase} cannot be resubmitted`);
+    }
+    if (attempts >= MAXIMUM_EXACT_SUBMISSION_ATTEMPTS) {
+      throw new Error("maximum exact submission attempts reached");
+    }
+    const raw = record.details.signedSerialized;
+    let transaction;
+    try {
+      transaction = Transaction.from(raw);
+    } catch (error) {
+      throw new Error("execution queue contains invalid signed bytes", {
+        cause: error,
+      });
+    }
+    if (
+      transaction.hash === null ||
+      hash(transaction.hash, "persisted signed intent hash") !== expectedHash ||
+      getAddress(transaction.from) !== getAddress(record.details.sender) ||
+      BigInt(transaction.chainId) !== BigInt(record.details.chainId) ||
+      BigInt(transaction.nonce) !== BigInt(record.details.nonce) ||
+      getAddress(transaction.to) !== getAddress(record.details.executorAddress) ||
+      transaction.value !== 0n ||
+      transaction.gasLimit !== BigInt(record.details.gasLimit) ||
+      keccak256(transaction.data) !== record.details.calldataHash ||
+      keccak256(transaction.unsignedSerialized) !==
+        record.details.unsignedTransactionHash
+    ) {
+      throw new Error("persisted signed execution intent changed");
+    }
+    return submitPersistedTransaction({
+      held,
+      submitter,
+      signed: Object.freeze({
+        transactionHash: expectedHash,
+        signedSerialized: raw,
+      }),
+      submissionAttempt: attempts + 1,
+    });
   });
 }

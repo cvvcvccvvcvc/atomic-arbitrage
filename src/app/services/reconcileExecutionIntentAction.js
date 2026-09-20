@@ -1,5 +1,10 @@
 import { AbiCoder, getAddress, id, keccak256, zeroPadValue } from "ethers";
 
+import {
+  MAXIMUM_EXACT_SUBMISSION_ATTEMPTS,
+  permitsExactResubmissionPhase,
+} from "./executionIntentActionService.js";
+
 const HASH = /^0x[0-9a-f]{64}$/iu;
 const DATA = /^0x(?:[0-9a-f]{2})*$/iu;
 const EXECUTED_TOPICS = new Map([
@@ -70,6 +75,12 @@ function storedIdentity(record) {
   if (preflightMode !== "required" && preflightMode !== "disabled") {
     throw new Error("stored preflight mode is invalid");
   }
+  const fallbackSubmissionAttempts = record.phase === "signed" ? 0 : 1;
+  const submissionAttempts =
+    record.lastObservation?.submissionAttempts ?? fallbackSubmissionAttempts;
+  if (!Number.isSafeInteger(submissionAttempts) || submissionAttempts < 0) {
+    throw new Error("stored submission attempt count is invalid");
+  }
   return Object.freeze({
     operationId: hash(record.operationId, "operation id"),
     chainId: quantity(details.chainId, "stored chain id"),
@@ -96,6 +107,10 @@ function storedIdentity(record) {
       details.maximumReplacementScanBlocks,
       "stored maximum replacement scan blocks",
     ),
+    hasSignedSerialized:
+      typeof details.signedSerialized === "string" &&
+      /^0x[0-9a-f]+$/iu.test(details.signedSerialized),
+    submissionAttempts,
   });
 }
 
@@ -191,8 +206,16 @@ function executedProfit(receipt, expected) {
 }
 
 async function observe(held, expected, phase, details) {
-  await held.observe({ operationId: expected.operationId, phase, details });
-  return Object.freeze({ resolved: false, phase, ...details });
+  const observation = {
+    ...details,
+    submissionAttempts: expected.submissionAttempts,
+  };
+  await held.observe({
+    operationId: expected.operationId,
+    phase,
+    details: observation,
+  });
+  return Object.freeze({ resolved: false, phase, ...observation });
 }
 
 async function findConfirmedNonceTransaction({
@@ -287,6 +310,20 @@ export async function reconcileHeldExecutionIntentAction({
           : quantity(pendingNonceHex, "pending account nonce");
       const latestBlockNumber = safeNumber(latestBlock?.number, "latest block number");
       if (latestNonce <= expected.nonce) {
+        if (
+          expected.hasSignedSerialized &&
+          permitsExactResubmissionPhase(record.phase) &&
+          expected.submissionAttempts < MAXIMUM_EXACT_SUBMISSION_ATTEMPTS &&
+          pendingNonce !== null &&
+          pendingNonce <= expected.nonce
+        ) {
+          return Object.freeze({
+            resolved: false,
+            phase: "resubmittable",
+            operationId: expected.operationId,
+            submissionAttempts: expected.submissionAttempts,
+          });
+        }
         return observe(
           held,
           expected,
@@ -439,6 +476,7 @@ export async function reconcileExecutionIntentQueue({
       reconciled.push(result);
       if (result?.resolved !== true) {
         return Object.freeze({
+          ...result,
           resolved: false,
           phase: result?.phase ?? "unresolved",
           reconciled: Object.freeze(reconciled),

@@ -1,4 +1,7 @@
-import { executeUnsignedExecutionIntentBatch } from "./executionIntentActionService.js";
+import {
+  executeUnsignedExecutionIntentBatch,
+  resubmitPersistedExecutionQueueHead,
+} from "./executionIntentActionService.js";
 import { prepareExecutionOpportunityBatch } from "./prepareExecutionOpportunityBatch.js";
 import { reconcileExecutionIntentQueue } from "./reconcileExecutionIntentAction.js";
 
@@ -68,6 +71,7 @@ export function createExecutionOpportunityHandler({
   prepareBatch = prepareExecutionOpportunityBatch,
   reconcileQueue = reconcileExecutionIntentQueue,
   executeUnsignedBatch = executeUnsignedExecutionIntentBatch,
+  resubmitQueueHead = resubmitPersistedExecutionQueueHead,
 }) {
   if (typeof chainId !== "bigint" || chainId <= 0n) {
     throw new TypeError("chainId must be a positive bigint");
@@ -85,6 +89,7 @@ export function createExecutionOpportunityHandler({
     [prepareBatch, "prepareBatch"],
     [reconcileQueue, "reconcileQueue"],
     [executeUnsignedBatch, "executeUnsignedBatch"],
+    [resubmitQueueHead, "resubmitQueueHead"],
   ]) {
     if (typeof value !== "function") throw new TypeError(`${label} is required`);
   }
@@ -92,11 +97,29 @@ export function createExecutionOpportunityHandler({
   return Object.freeze({
     async reconcilePending() {
       if ((await queue.pending()) === null) return null;
-      return reconcileQueue({
+      const reconciliation = await reconcileQueue({
         queue,
         rpcClient: readRpcClient,
         outcomeStore,
       });
+      if (
+        reconciliation.resolved !== true &&
+        reconciliation.phase === "resubmittable"
+      ) {
+        const submitted = await resubmitQueueHead({
+          queue,
+          submitter,
+          operationId: reconciliation.operationId,
+          expectedSubmissionAttempts: reconciliation.submissionAttempts,
+        });
+        return Object.freeze({
+          resolved: false,
+          phase: "resubmitted",
+          transactionHash: submitted.transactionHash,
+          submissionAttempts: reconciliation.submissionAttempts + 1,
+        });
+      }
+      return reconciliation;
     },
 
     async executeBatch(opportunities) {

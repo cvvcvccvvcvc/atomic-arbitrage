@@ -185,6 +185,50 @@ describe("execution opportunity orchestrator", function () {
     });
   });
 
+  it("resubmits exact durable bytes only after reconciliation authorizes it", async function () {
+    const readRpcClient = { async request() {} };
+    const queue = { async pending() { return { operationId: runtimeHash }; } };
+    const handler = createExecutionOpportunityHandler({
+      chainId: 1n,
+      queue,
+      policyReader: { async readPolicy() {} },
+      outcomeStore: {
+        async readConsecutiveFailures() { return 0; },
+        async recordOutcome() {},
+      },
+      readRpcClient,
+      signer: { async signTransaction() {} },
+      submitter: { async submitRawTransaction() {} },
+      auditorForMarket() {},
+      feePolicyForMarket() {},
+      async prepareBatch() {},
+      async executeUnsignedBatch() {},
+      async reconcileQueue() {
+        return {
+          resolved: false,
+          phase: "resubmittable",
+          operationId: runtimeHash,
+          submissionAttempts: 1,
+        };
+      },
+      async resubmitQueueHead(input) {
+        expect(input).to.include({
+          queue,
+          operationId: runtimeHash,
+          expectedSubmissionAttempts: 1,
+        });
+        return { transactionHash: runtimeHash };
+      },
+    });
+
+    expect(await handler.reconcilePending()).to.deep.equal({
+      resolved: false,
+      phase: "resubmitted",
+      transactionHash: runtimeHash,
+      submissionAttempts: 2,
+    });
+  });
+
   it("surfaces prepared skips without invoking the signer boundary", async function () {
     let submissions = 0;
     const handler = createExecutionOpportunityHandler({

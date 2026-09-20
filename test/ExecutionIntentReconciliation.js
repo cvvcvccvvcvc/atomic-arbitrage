@@ -2,7 +2,14 @@ import { expect } from "chai";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { AbiCoder, Wallet, id, keccak256, zeroPadValue } from "ethers";
+import {
+  AbiCoder,
+  Transaction,
+  Wallet,
+  id,
+  keccak256,
+  zeroPadValue,
+} from "ethers";
 
 import { FileExecutionQueue } from "../src/adapters/persistence/fileExecutionQueue.js";
 import { FileExecutionOutcomeStore } from "../src/adapters/persistence/fileExecutionOutcomeStore.js";
@@ -191,6 +198,78 @@ describe("execution intent reconciliation", function () {
 
     expect(result).to.include({ resolved: false, phase: "submitted-pending" });
     expect(await queue.pending()).to.include({ phase: "submitted-pending" });
+  });
+
+  it("offers one exact retry only when hash and pending nonce are both absent", async function () {
+    const retryQueue = new FileExecutionQueue({
+      statePath: path.join(directory, "retry-transactions.json"),
+    });
+    const wallet = new Wallet(`0x${"33".repeat(32)}`);
+    const unsigned = Transaction.from({
+      type: 0,
+      chainId: 8_453n,
+      nonce: 7,
+      gasPrice: 2n,
+      gasLimit: 200_000n,
+      to: executor,
+      value: 0n,
+      data: calldata,
+    });
+    const signedSerialized = await wallet.signTransaction(unsigned);
+    const signed = Transaction.from(signedSerialized);
+    await retryQueue.withLease(async (held) => {
+      await held.append({
+        operationId: signed.hash,
+        details: {
+          chainId: "8453",
+          marketId: "base-usdc-weth",
+          nonce: "7",
+          sender,
+          executorAddress: executor,
+          exactBlockNumber: 100,
+          exactBlockHash: HASH("b"),
+          gasLimit: "200000",
+          auditedGasPriceWei: "2",
+          transactionMinimumProfit: "100",
+          exactProfit: "120",
+          preflightMode: "required",
+          runtimeHash: HASH("c"),
+          unsignedTransactionHash: keccak256(unsigned.unsignedSerialized),
+          calldataHash: keccak256(calldata),
+          requiredConfirmations: 2,
+          maximumReplacementScanBlocks: 256,
+          signedSerialized,
+        },
+      });
+      await held.observe({
+        operationId: signed.hash,
+        phase: "submission-unknown",
+        details: { errorCode: "TIMEOUT", submissionAttempts: 1 },
+      });
+    });
+    const client = rpc((method) => {
+      if (method === "eth_chainId") return "0x2105";
+      if (method === "eth_getTransactionReceipt") return null;
+      if (method === "eth_getTransactionByHash") return null;
+      if (method === "eth_getTransactionCount") return "0x7";
+      if (method === "eth_getBlockByNumber") {
+        return { number: "0x66", hash: HASH("e") };
+      }
+      throw new Error(`unexpected RPC ${method}`);
+    });
+
+    const result = await reconcileExecutionIntentQueue({
+      queue: retryQueue,
+      rpcClient: client,
+      outcomeStore,
+    });
+    expect(result).to.include({
+      resolved: false,
+      phase: "resubmittable",
+      operationId: signed.hash,
+      submissionAttempts: 1,
+    });
+    expect((await retryQueue.pending()).phase).to.equal("submission-unknown");
   });
 
   it("finds and finalizes an equivalent fee replacement by sender and nonce", async function () {
