@@ -210,6 +210,10 @@ replacement, or an explicit self-cancellation; another nonce replacement stays
 blocked. A successful receipt is finalized only after the configured
 confirmations, expected CREATE address, and deployed runtime hash all match.
 The immutable outcome is written before the nonce is removed from the queue.
+An empty queue alone does not release the manifest: every planned market must
+also have exactly one matching successful deployment outcome. Any revert,
+cancellation, missing market, extra market, or identity mismatch keeps the
+manifest unavailable to production.
 
 The shared pool-flash executor's deployed runtime is 21,632 bytes after adding
 Balancer, mixed Sonic, and no-deadline Uniswap V3 routes, below the EIP-170
