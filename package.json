@@ -54,7 +54,7 @@
     "test:ethereum:rpc": "hardhat test mocha test/EthereumMarketBatch.rpc.js test/EthereumMorphoV3Executor.rpc.js --network hardhatOp",
     "test:ink:rpc": "hardhat test mocha test/InkMarketBatch.rpc.js test/InkPoolFlashExecutor.rpc.js --network hardhatOp",
     "test:ink:fork": "hardhat test mocha test/AtomicIchiPoolFlashExecutor.ink-fork.js --network inkFork",
-    "test:fork": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js test/AtomicIchiPancakeMorphoExecutor.fork.js test/AtomicIchiMorphoV3Executor.fork.js --network baseFork",
+    "test:fork": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js test/AtomicIchiPancakeMorphoExecutor.fork.js test/AtomicIchiMorphoV3Executor.fork.js test/ExecutorDeploymentWave.fork.js --network baseFork",
     "test:fork:p99": "hardhat test mocha test/AtomicIchiPancakeExecutor.fork.js test/AtomicIchiPancakeMorphoExecutor.fork.js --network baseForkP99",
     "test:fork:negative": "hardhat test mocha test/AtomicIchiPancakeExecutor.negative-fork.js test/AtomicIchiPancakeMorphoExecutor.negative-fork.js --network baseForkNegative",
     "test:flash:fork": "hardhat test mocha test/AtomicIchiPancakeMorphoExecutor.fork.js --network baseFork",

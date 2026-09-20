@@ -70,7 +70,7 @@ regression tests. None of this extends an executor allowlist by itself.
 | Pure models and replicas | `npm run test:planner` |
 | Transport, coordinators, simulation, auditors, action guard | `npm run test:shadow` |
 | Base chain binding | `npm run test:chain` |
-| Base executors on pinned fork | `npm run test:fork` and affected p99/negative variant |
+| Base executors and deployment-wave rehearsal on pinned fork | `npm run test:fork` and affected p99/negative variant |
 | Quote parity on Base forks | `npm run test:quotes:fork` |
 | BSC model against RPC | `npm run test:ichi:bsc-rpc` |
 | BSC Aave/Pancake executor fork | `npm run test:bsc:fork` |
