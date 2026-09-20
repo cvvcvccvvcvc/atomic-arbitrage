@@ -102,6 +102,7 @@ submission path.
 | Command | Purpose |
 |---|---|
 | `npm run prepare:deployment-wave` | Simulate one chain's reviewed executor deployments and write an exclusive unsigned plan plus deployed-mode manifest; requires `DEPLOYMENT_*`, never signs or sends |
+| `npm run prepare:launch-policy` | Bind a chain manifest to one reviewed calibration entry per executor and write an exclusive mode-`0600` policy with the global and every market state paused; requires `LAUNCH_POLICY_*`, never reads RPC, signs, or sends |
 | `npm run probe:pending` | One Base transient Morpho simulation probe |
 | `npm run probe:stream` | Short Base signal transport check |
 | `npm run collect:shadow` | Base filtered receipt → local plan → exact Morpho audit |
