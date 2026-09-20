@@ -52,6 +52,15 @@ probe validates the local same-head handoff and bounded queue only: its final
 adapter deliberately skipped candidates, so deployed preflight, signing, and
 submission remain release gates.
 
+A matching 2026-09-20 Citrea production-path probe covered all seven reviewed
+markets through the HTTP-poll transport. It committed 18 blocks and evaluated
+19 current-head projections with zero gaps, RPC errors, projection failures, or
+queue replacements; bootstrap took 3.64 seconds. The provider client condensed
+1,672 logical calls into 100 HTTP payloads. No local candidate appeared, so the
+read-only final adapter again performed no exact call. This closes the local
+current-head handoff check for the non-WebSocket transport, while deployed
+preflight, signing, submission, and production availability remain open.
+
 ## Evidence policy
 
 New evidence records the code revision, period/block range, chain, market IDs,
