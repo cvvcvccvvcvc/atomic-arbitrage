@@ -220,6 +220,8 @@ export function parseExecutorDeploymentWave(value, expectedChainId) {
   }
   const manifest = parseExecutorDeploymentManifest(value.manifest, chainId);
   if (
+    manifest.deploymentOwnerAddress !== ownerAddress ||
+    manifest.deploymentOperatorAddress !== operatorAddress ||
     manifest.ownerAddress !== ownerAddress ||
     manifest.operatorAddress !== operatorAddress ||
     manifest.executors.length !== deployments.length

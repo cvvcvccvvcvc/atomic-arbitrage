@@ -183,6 +183,8 @@ export async function planExecutorDeploymentWave({
     manifest: Object.freeze({
       version: 1,
       chainId,
+      deploymentOwnerAddress: owner,
+      deploymentOperatorAddress: operator,
       ownerAddress: owner,
       operatorAddress: operator,
       executors: Object.freeze(

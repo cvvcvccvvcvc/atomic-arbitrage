@@ -22,6 +22,7 @@ const spec = FLARE_REVIEW_MARKETS_BY_ID["flare-usdt0-wflr"];
 const configuration = flareExecutorConfiguration(spec);
 const ownerAddress = "0x3000000000000000000000000000000000000003";
 const operatorAddress = "0x4000000000000000000000000000000000000004";
+const rotatedOperatorAddress = "0x6000000000000000000000000000000000000006";
 const executorAddress = "0x5000000000000000000000000000000000000005";
 const runtimeHash = `0x${"11".repeat(32)}`;
 
@@ -129,5 +130,38 @@ describe("manifest deployed executor", function () {
     expect(() =>
       parseExecutorDeploymentManifest({ ...raw, executors: [parsed.executors[0]] }, 8453),
     ).to.throw("executor deployment manifest is for another chain");
+  });
+
+  it("keeps immutable constructor identity separate from a rotated operator", async function () {
+    const original = await manifest();
+    const rotated = parseExecutorDeploymentManifest(
+      {
+        ...original,
+        deploymentOwnerAddress: ownerAddress,
+        deploymentOperatorAddress: operatorAddress,
+        operatorAddress: rotatedOperatorAddress,
+      },
+      14,
+    );
+    let observed;
+    const prepare = createManifestDeployedExecutorPreparer({
+      manifest: rotated,
+      artifactName,
+      async prepareDeployed(options) {
+        observed = options;
+        return { mode: "deployed", runtimeHash };
+      },
+    });
+    await prepare({
+      rpcClient: { request() {} },
+      executorArtifact: artifact,
+      configuration,
+      spec,
+      blockParameter: "0x42",
+    });
+    expect(observed).to.include({
+      expectedOwnerAddress: ownerAddress,
+      expectedOperatorAddress: rotatedOperatorAddress,
+    });
   });
 });

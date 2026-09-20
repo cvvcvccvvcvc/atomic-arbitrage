@@ -36,6 +36,14 @@ export function parseExecutorDeploymentManifest(value, expectedChainId) {
   }
   const ownerAddress = getAddress(value.ownerAddress);
   const operatorAddress = getAddress(value.operatorAddress);
+  // Older version-1 manifests used the current identities as constructor
+  // identities. Preserve that input while making new manifests explicit.
+  const deploymentOwnerAddress = getAddress(
+    value.deploymentOwnerAddress ?? value.ownerAddress,
+  );
+  const deploymentOperatorAddress = getAddress(
+    value.deploymentOperatorAddress ?? value.operatorAddress,
+  );
   const seen = new Set();
   const executors = value.executors.map((entry, index) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
@@ -66,6 +74,8 @@ export function parseExecutorDeploymentManifest(value, expectedChainId) {
   return Object.freeze({
     version: 1,
     chainId: value.chainId,
+    deploymentOwnerAddress,
+    deploymentOperatorAddress,
     ownerAddress,
     operatorAddress,
     executors: Object.freeze(executors),
@@ -137,8 +147,8 @@ export function createManifestDeployedExecutorPreparer({
     }
     const deploymentDataHash = await executorDeploymentDataHash({
       executorArtifact,
-      ownerAddress: manifest.ownerAddress,
-      operatorAddress: manifest.operatorAddress,
+      ownerAddress: manifest.deploymentOwnerAddress,
+      operatorAddress: manifest.deploymentOperatorAddress,
       configuration,
     });
     if (deploymentDataHash !== entry.deploymentDataHash) {

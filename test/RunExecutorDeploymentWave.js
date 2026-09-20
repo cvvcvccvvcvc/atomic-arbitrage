@@ -139,7 +139,7 @@ describe("run executor deployment wave", function () {
       manifestFile,
     });
     expect(JSON.parse(await readFile(manifestFile, "utf8"))).to.deep.equal(
-      rawWave.manifest,
+      parsed.manifest,
     );
     expect((await stat(manifestFile)).mode & 0o077).to.equal(0);
   });

@@ -325,6 +325,17 @@ the manifest operator, and exposes only transaction signing. The production
 entrypoint reads its password from a separate absolute mode-`0600` file rather
 than process environment. Both files stay outside Git.
 
+Deployment manifests keep immutable constructor owner/operator addresses apart
+from the currently expected owner/operator. This distinction is required after
+a key rotation: constructor-data identity remains unchanged while the deployed
+`operator()` value and signer move together. `prepare:owner-actions` produces a
+wallet-neutral, unsigned call set for every executor in one chain manifest. Use
+`pause` first for a compromised operator, then `set-operator` while execution
+stays paused; that plan also carries the replacement manifest. `unpause` is a
+separate reviewed action after every call and the replacement signer/manifest
+have been verified. The tool never reads RPC, signs, batches through a specific
+wallet, or submits.
+
 `planExecutorDeploymentWave.js` applies the same rule to contract creation. It
 pins the chain and block, reads the deployer's pending nonce, predicts every
 sequential address, rejects occupied addresses, simulates each constructor,
