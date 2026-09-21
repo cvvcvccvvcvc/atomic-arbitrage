@@ -252,6 +252,9 @@ contract AtomicIchiMorphoV3Executor is
             checkedPaired,
             primaryOutput
         );
+        // Solidity zero-initializes the absent optional binding; constructor
+        // validation above rejects every partially populated alternative.
+        // slither-disable-next-line uninitialized-local
         ExitBinding memory secondary;
         if (checkedHasSecondExit) {
             secondary = _validateSecondaryExit(config, checkedDeposit);
@@ -410,7 +413,11 @@ contract AtomicIchiMorphoV3Executor is
         IUniswapV3Pool callbackPool = primaryCallback
             ? exitPool
             : secondExitPool;
+        // Both locals are assigned by one valid one-sided delta branch; every
+        // other delta shape reverts before either value can be observed.
+        // slither-disable-next-line uninitialized-local
         address inputToken;
+        // slither-disable-next-line uninitialized-local
         uint256 actualInput;
         if (amount0Delta > 0 && amount1Delta <= 0) {
             inputToken = callbackPool.token0();
@@ -526,6 +533,8 @@ contract AtomicIchiMorphoV3Executor is
             ? vault.deposit(amount, 0, address(this))
             : vault.deposit(0, amount, address(this));
         depositToken.forceApprove(address(vault), 0);
+        // Zero is the Vault's explicit failure sentinel for minted shares.
+        // slither-disable-next-line incorrect-equality
         if (shares == 0) revert NoSharesMinted();
 
         uint256 token0Before = IERC20(vault.token0()).balanceOf(address(this));
@@ -536,6 +545,7 @@ contract AtomicIchiMorphoV3Executor is
         );
         uint256 received0 = IERC20(vault.token0()).balanceOf(address(this)) - token0Before;
         uint256 received1 = IERC20(vault.token1()).balanceOf(address(this)) - token1Before;
+        // Exact equality is the Vault accounting invariant, not authorization.
         if (reported0 != received0 || reported1 != received1) {
             revert WithdrawalMismatch(reported0, received0, reported1, received1);
         }
@@ -617,6 +627,10 @@ contract AtomicIchiMorphoV3Executor is
             );
     }
 
+    // All route calls stay inside executeFlash's nonReentrant frame. The only
+    // permitted swap callback also requires the immutable pool and Executing
+    // phase; output is checked from the post-call balance delta.
+    // slither-disable-start reentrancy-balance
     function _swapHop(
         IUniswapV3Pool pool,
         IUniswapV3SwapRouter router,
@@ -645,6 +659,9 @@ contract AtomicIchiMorphoV3Executor is
             );
         } else if (protocol == ExitProtocol.AlgebraIntegralPool) {
             bool zeroToOne = pool.token0() == address(inputToken);
+            // Algebra's signed return values are not the settlement boundary;
+            // the exact ERC20 balance delta below is.
+            // slither-disable-next-line unused-return
             IAlgebraIntegralPool(address(pool)).swap(
                 address(this),
                 zeroToOne,
@@ -726,6 +743,7 @@ contract AtomicIchiMorphoV3Executor is
         }
         return actualOutput;
     }
+    // slither-disable-end reentrancy-balance
 
     function _validateExecution(
         uint256 amount,

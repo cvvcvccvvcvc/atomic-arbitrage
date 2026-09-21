@@ -296,6 +296,9 @@ contract AtomicIchiPoolFlashExecutor is
         }
 
         bool checkedSequential = config.sequentialExit;
+        // Sequential mode assigns this binding inside the required-secondary
+        // branch; every path without that assignment reverts below.
+        // slither-disable-next-line uninitialized-local
         ExitBinding memory primary;
         if (!checkedSequential) {
             primary = _validatePrimaryExit(
@@ -835,6 +838,8 @@ contract AtomicIchiPoolFlashExecutor is
             ? vault.deposit(amount, 0, address(this))
             : vault.deposit(0, amount, address(this));
         depositToken.forceApprove(address(vault), 0);
+        // Zero is the Vault's explicit failure sentinel for minted shares.
+        // slither-disable-next-line incorrect-equality
         if (shares == 0) revert NoSharesMinted();
 
         uint256 token0Before = IERC20(vault.token0()).balanceOf(address(this));
@@ -845,6 +850,7 @@ contract AtomicIchiPoolFlashExecutor is
         );
         uint256 received0 = IERC20(vault.token0()).balanceOf(address(this)) - token0Before;
         uint256 received1 = IERC20(vault.token1()).balanceOf(address(this)) - token1Before;
+        // Exact equality is the Vault accounting invariant, not authorization.
         if (reported0 != received0 || reported1 != received1) {
             revert WithdrawalMismatch(reported0, received0, reported1, received1);
         }
@@ -948,6 +954,10 @@ contract AtomicIchiPoolFlashExecutor is
             );
     }
 
+    // All route calls stay inside executeFlash's nonReentrant frame after the
+    // authenticated lender callback advances to Executing. Settlement uses the
+    // post-call balance delta rather than trusting a router return value.
+    // slither-disable-start reentrancy-balance
     function _swap(
         ExitBinding memory binding,
         IERC20 inputToken,
@@ -1102,6 +1112,7 @@ contract AtomicIchiPoolFlashExecutor is
         }
         return actualOutput;
     }
+    // slither-disable-end reentrancy-balance
 
     function _validateExecution(
         uint256 amount,
@@ -1240,6 +1251,9 @@ contract AtomicIchiPoolFlashExecutor is
                 expectedRouteKey != 0 ||
                 balancerPool.getVault() != routerAddress
             ) revert InvalidPool();
+            // Only token identity is part of the immutable route binding; live
+            // balances and last-change metadata are intentionally irrelevant.
+            // slither-disable-next-line unused-return
             (address[] memory tokens, , ) = IBalancerV2Vault(routerAddress)
                 .getPoolTokens(balancerPool.getPoolId());
             if (
