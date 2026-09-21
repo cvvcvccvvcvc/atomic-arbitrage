@@ -22,7 +22,7 @@ function errorMessage(error) {
 }
 
 function isCoherenceFailure(error) {
-  return /block identity|different block|block changed|reorg/i.test(
+  return /block identity|different block|block changed|reorg|raw (?:source observations|oracle history) do not reproduce Vault TWAP ticks/i.test(
     errorMessage(error),
   );
 }

@@ -133,4 +133,32 @@ describe("canonical market batch bootstrap", function () {
     expect(result).to.deep.equal({ block: header, attempts: 2 });
     expect(attempts).to.equal(2);
   });
+
+  it("retries an internally inconsistent pinned oracle view", async function () {
+    let attempts = 0;
+    const headers = [
+      { number: 100, hash: "0xold" },
+      { number: 101, hash: "0xnew" },
+    ];
+    const markets = [
+      market("recovering", async (block) => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error(
+            "raw source observations do not reproduce Vault TWAP ticks",
+          );
+        }
+        return { blockNumber: block.number, blockHash: block.hash };
+      }),
+    ];
+
+    const result = await bootstrapCanonicalMarketBatch({
+      resolveBlock: async () => headers[Math.min(attempts, 1)],
+      markets,
+      retryDelayMs: 0,
+    });
+
+    expect(result).to.deep.equal({ block: headers[1], attempts: 2 });
+    expect(attempts).to.equal(2);
+  });
 });
