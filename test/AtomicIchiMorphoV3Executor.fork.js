@@ -406,6 +406,57 @@ describe("AtomicIchiMorphoV3Executor on the Base fork", function () {
     expect(await executor.activeRequestHash()).to.equal(ethers.ZeroHash);
   });
 
+  it("preserves repayment and cleanup invariants across sampled profitable sizes", async function () {
+    const { executor, operator, usdc, weth, vaultShares } =
+      await networkHelpers.loadFixture(deployFixture);
+    const executorAddress = await executor.getAddress();
+    const sampledAmounts = [
+      2_013_579_246n,
+      2_487_103_555n,
+      2_991_774_812n,
+      3_466_029_731n,
+      3_978_615_204n,
+      4_503_287_919n,
+      4_982_441_063n,
+    ];
+
+    for (const amount of sampledAmounts) {
+      const snapshot = await networkHelpers.takeSnapshot();
+      const deadline = await deadlineAfter();
+      const profit = await executor
+        .connect(operator)
+        .executeFlash.staticCall(amount, 1n, deadline);
+      expect(profit, `amount ${amount}`).to.be.greaterThan(1n);
+      await expect(
+        executor
+          .connect(operator)
+          .executeFlash.staticCall(amount, profit + 1n, deadline),
+      ).to.revert(ethers);
+
+      const operatorBefore = await usdc.balanceOf(operator.address);
+      const morphoBefore = await usdc.balanceOf(ADDRESSES.morpho);
+      await (
+        await executor.connect(operator).executeFlash(amount, profit, deadline)
+      ).wait();
+
+      expect(await usdc.balanceOf(operator.address)).to.equal(
+        operatorBefore + profit,
+      );
+      expect(await usdc.balanceOf(ADDRESSES.morpho)).to.equal(morphoBefore);
+      expect(await usdc.balanceOf(executorAddress)).to.equal(0n);
+      expect(await weth.balanceOf(executorAddress)).to.equal(0n);
+      expect(await vaultShares.balanceOf(executorAddress)).to.equal(0n);
+      expect(await usdc.allowance(executorAddress, ADDRESSES.vault)).to.equal(0n);
+      expect(await usdc.allowance(executorAddress, ADDRESSES.morpho)).to.equal(0n);
+      expect(
+        await weth.allowance(executorAddress, ADDRESSES.pancakeRouter),
+      ).to.equal(0n);
+      expect(await executor.flashPhase()).to.equal(0n);
+      expect(await executor.activeRequestHash()).to.equal(ethers.ZeroHash);
+      await snapshot.restore();
+    }
+  });
+
   it("reverts the whole cycle when the final profit floor is too high", async function () {
     const { executor, operator } = await networkHelpers.loadFixture(deployFixture);
     await expect(
