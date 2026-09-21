@@ -481,6 +481,11 @@ ssh -i /Users/cvv/.ssh/vocabulary_selectel \
   root@135.106.219.153
 ```
 
+The host accepts root administration by public key only. Password and keyboard-
+interactive SSH authentication are disabled in
+`/etc/ssh/sshd_config.d/10-atomic-key-only.conf`; validate a new key-authenticated
+session after any SSH configuration change before closing the existing one.
+
 The project root is `/opt/atomic-arbitrage-shadow`; secrets remain below its
 `env/`, runs below `runs/`, and release material below `releases/`. The host has
 2 vCPU, 4 GiB RAM, a 50 GiB local disk, Docker, and intentionally no host
