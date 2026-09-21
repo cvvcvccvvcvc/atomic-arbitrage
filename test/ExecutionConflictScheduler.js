@@ -38,6 +38,46 @@ function opportunity({
   };
 }
 
+function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return (state >>> 0) / 0x1_0000_0000;
+  };
+}
+
+function shuffle(values, random) {
+  const shuffled = [...values];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(random() * (index + 1));
+    [shuffled[index], shuffled[swap]] = [shuffled[swap], shuffled[index]];
+  }
+  return shuffled;
+}
+
+function maximumIndependentSize(conflicts) {
+  let maximum = 0;
+  const count = conflicts.length;
+  for (let mask = 0; mask < 1 << count; mask += 1) {
+    let size = 0;
+    let independent = true;
+    for (let left = 0; left < count && independent; left += 1) {
+      if ((mask & (1 << left)) === 0) continue;
+      size += 1;
+      for (let right = left + 1; right < count; right += 1) {
+        if ((mask & (1 << right)) !== 0 && conflicts[left].has(right)) {
+          independent = false;
+          break;
+        }
+      }
+    }
+    if (independent) maximum = Math.max(maximum, size);
+  }
+  return maximum;
+}
+
 describe("execution conflict scheduler", function () {
   it("selects every independent opportunity and orders equal work deterministically", function () {
     const second = opportunity({
@@ -223,5 +263,72 @@ describe("execution conflict scheduler", function () {
     expect(() =>
       scheduleExecutionOpportunities({ opportunities: [first, second] }),
     ).to.throw("must contain exactly one chain");
+  });
+
+  it("preserves maximum-cardinality conflict safety across generated portfolios", function () {
+    const random = seededRandom(0x51ced123);
+    for (let iteration = 0; iteration < 160; iteration += 1) {
+      const count = 2 + Math.floor(random() * 8);
+      const conflicts = Array.from({ length: count }, () => new Set());
+      const poolIds = Array.from({ length: count }, () => []);
+      let nextAddress = 1_000 + iteration * 100;
+      for (let left = 0; left < count; left += 1) {
+        for (let right = left + 1; right < count; right += 1) {
+          if (random() >= 0.32) continue;
+          conflicts[left].add(right);
+          conflicts[right].add(left);
+          const poolAddress = address(nextAddress++);
+          poolIds[left].push({
+            id: `edge-${left}-${right}-left`,
+            poolAddress,
+          });
+          poolIds[right].push({
+            id: `edge-${left}-${right}-right`,
+            poolAddress,
+          });
+        }
+      }
+      const priorities = new Map();
+      const opportunities = Array.from({ length: count }, (_, index) => {
+        const id = `market-${index}`;
+        priorities.set(id, Math.floor(random() * 5));
+        const pools = poolIds[index].length > 0
+          ? poolIds[index]
+          : [{ id: `isolated-${index}`, poolAddress: address(nextAddress++) }];
+        return opportunity({
+          id,
+          vault: address(nextAddress++),
+          source: address(nextAddress++),
+          pools,
+          routes: [{
+            id: `route-${index}`,
+            poolIds: pools.map(({ id: poolId }) => poolId),
+          }],
+        });
+      });
+      const schedule = (ordered) => scheduleExecutionOpportunities({
+        opportunities: ordered,
+        priorityForMarket: (id) => priorities.get(id),
+      });
+      const scheduled = schedule(opportunities);
+      const selectedIds = scheduled.selected.map(({ marketId }) => marketId);
+      const selectedIndices = selectedIds.map((id) => Number(id.slice(7)));
+
+      expect(selectedIds).to.have.length(maximumIndependentSize(conflicts));
+      for (let left = 0; left < selectedIndices.length; left += 1) {
+        for (let right = left + 1; right < selectedIndices.length; right += 1) {
+          expect(conflicts[selectedIndices[left]].has(selectedIndices[right])).to.equal(false);
+        }
+      }
+      for (const rejected of scheduled.rejected) {
+        const rejectedIndex = Number(rejected.marketId.slice(7));
+        expect(
+          selectedIndices.some((selected) => conflicts[rejectedIndex].has(selected)),
+        ).to.equal(true);
+      }
+      expect(
+        schedule(shuffle(opportunities, random)).selected.map(({ marketId }) => marketId),
+      ).to.deep.equal(selectedIds);
+    }
   });
 });
