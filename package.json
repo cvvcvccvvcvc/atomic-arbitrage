@@ -24,6 +24,7 @@
     "analyze:shadow": "node scripts/analyzeCanonicalShadow.js",
     "collect:shadow:canonical": "node --env-file-if-exists=.env scripts/collectCanonicalIchiShadow.js",
     "run:execution:canonical": "node --env-file-if-exists=.env scripts/runCanonicalIchiExecution.js",
+    "rehearse:execution:canonical": "node --env-file-if-exists=.env scripts/runCanonicalIchiExecutionRehearsal.js",
     "pause:execution": "node --env-file-if-exists=.env scripts/pauseCanonicalExecution.js",
     "collect:shadow:bsc": "node --env-file-if-exists=.env scripts/collectCanonicalBscShadow.js",
     "collect:shadow:bsc:exact": "node --env-file-if-exists=.env scripts/collectCanonicalBscExactShadow.js",

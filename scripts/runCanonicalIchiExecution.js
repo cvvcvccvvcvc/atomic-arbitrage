@@ -144,7 +144,7 @@ function selectedManifestMarketIds({ environment, profile, manifestFile }) {
   return selected;
 }
 
-export function configureCanonicalExecutionNetwork({
+export function configureCanonicalExecutionProfile({
   environment = process.env,
   network = environment.EXECUTION_NETWORK,
 } = {}) {
@@ -189,6 +189,14 @@ export function configureCanonicalExecutionNetwork({
   requiredEnvironment(environment, "SHADOW_OUTPUT_DIRECTORY", {
     absolute: true,
   });
+  return profile;
+}
+
+export function configureCanonicalExecutionNetwork({
+  environment = process.env,
+  network = environment.EXECUTION_NETWORK,
+} = {}) {
+  const profile = configureCanonicalExecutionProfile({ environment, network });
   for (const name of [
     "EXECUTION_STATE_DIRECTORY",
     "EXECUTION_POLICY_FILE",
@@ -204,7 +212,10 @@ export function configureCanonicalExecutionNetwork({
   return profile;
 }
 
-async function preparePrivateStateDirectory(stateDirectory, chainId) {
+export async function preparePrivateExecutionStateDirectory(
+  stateDirectory,
+  chainId,
+) {
   const chainDirectory = path.join(stateDirectory, `chain-${chainId}`);
   await mkdir(chainDirectory, { recursive: true, mode: 0o700 });
   const metadata = await stat(chainDirectory);
@@ -250,7 +261,7 @@ export async function createFileBackedExecutionHandler({
   if (context.executorDeploymentManifest?.chainId !== context.chainId) {
     throw new Error("execution context manifest is missing or for another chain");
   }
-  const chainDirectory = await preparePrivateStateDirectory(
+  const chainDirectory = await preparePrivateExecutionStateDirectory(
     stateDirectory,
     context.chainId,
   );

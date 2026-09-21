@@ -219,6 +219,66 @@ export async function executeUnsignedExecutionIntent({
   });
 }
 
+/** Performs every deterministic batch check before any signature or effect. */
+export function validateUnsignedExecutionIntentBatch({
+  entries,
+  availableNativeBalanceWei,
+}) {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new TypeError("execution batch entries must be a non-empty array");
+  }
+  if (
+    typeof availableNativeBalanceWei !== "bigint" ||
+    availableNativeBalanceWei < 0n
+  ) {
+    throw new TypeError("availableNativeBalanceWei must be a non-negative bigint");
+  }
+  const prepared = entries.map((entry, index) => {
+    const intent = entry?.intent;
+    const controls = executionControls(entry?.authorizedPolicy, intent);
+    const normalizedPreflightMode = preflightMode(intent?.preflightMode);
+    if (typeof intent?.chainId !== "bigint" || intent.chainId <= 0n) {
+      throw new TypeError(`entries[${index}] intent chainId must be positive`);
+    }
+    if (!Number.isSafeInteger(intent.nonce) || intent.nonce < 0) {
+      throw new TypeError(`entries[${index}] intent nonce must be non-negative`);
+    }
+    if (typeof intent.gasLimit !== "bigint" || intent.gasLimit <= 0n) {
+      throw new TypeError(`entries[${index}] intent gasLimit must be positive`);
+    }
+    return Object.freeze({
+      intent,
+      controls,
+      normalizedPreflightMode,
+      maximumGasCost: intent.gasLimit * transactionFeePerGas(intent),
+    });
+  });
+  const first = prepared[0].intent;
+  for (let index = 1; index < prepared.length; index += 1) {
+    const current = prepared[index].intent;
+    if (
+      current.chainId !== first.chainId ||
+      getAddress(current.sender) !== getAddress(first.sender)
+    ) {
+      throw new Error("execution batch must use one chain and sender");
+    }
+    if (current.nonce !== first.nonce + index) {
+      throw new Error("execution batch nonces must be contiguous and ordered");
+    }
+  }
+  const maximumGasCost = prepared.reduce(
+    (sum, entry) => sum + entry.maximumGasCost,
+    0n,
+  );
+  if (maximumGasCost > availableNativeBalanceWei) {
+    throw new Error(
+      `insufficient native balance for worst-case batch gas: ` +
+        `${availableNativeBalanceWei} < ${maximumGasCost}`,
+    );
+  }
+  return Object.freeze(prepared);
+}
+
 /**
  * Signs and submits one reviewed, contiguous nonce batch through a durable
  * queue. All deterministic checks and signatures finish before the first
@@ -236,52 +296,10 @@ export async function executeUnsignedExecutionIntentBatch({
   requireMethod(queue, "withLease", "queue");
   requireMethod(signer, "signTransaction", "signer");
   requireMethod(submitter, "submitRawTransaction", "submitter");
-  if (!Array.isArray(entries) || entries.length === 0) {
-    throw new TypeError("execution batch entries must be a non-empty array");
-  }
-  if (typeof availableNativeBalanceWei !== "bigint" || availableNativeBalanceWei < 0n) {
-    throw new TypeError("availableNativeBalanceWei must be a non-negative bigint");
-  }
-  const prepared = entries.map((entry, index) => {
-    const intent = entry?.intent;
-    const controls = executionControls(entry?.authorizedPolicy, intent);
-    const normalizedPreflightMode = preflightMode(intent?.preflightMode);
-    if (typeof intent?.chainId !== "bigint" || intent.chainId <= 0n) {
-      throw new TypeError(`entries[${index}] intent chainId must be positive`);
-    }
-    if (!Number.isSafeInteger(intent.nonce) || intent.nonce < 0) {
-      throw new TypeError(`entries[${index}] intent nonce must be non-negative`);
-    }
-    if (typeof intent.gasLimit !== "bigint" || intent.gasLimit <= 0n) {
-      throw new TypeError(`entries[${index}] intent gasLimit must be positive`);
-    }
-    return {
-      intent,
-      controls,
-      normalizedPreflightMode,
-      maximumGasCost: intent.gasLimit * transactionFeePerGas(intent),
-    };
+  const prepared = validateUnsignedExecutionIntentBatch({
+    entries,
+    availableNativeBalanceWei,
   });
-  const first = prepared[0].intent;
-  for (let index = 1; index < prepared.length; index += 1) {
-    const current = prepared[index].intent;
-    if (current.chainId !== first.chainId || getAddress(current.sender) !== getAddress(first.sender)) {
-      throw new Error("execution batch must use one chain and sender");
-    }
-    if (current.nonce !== first.nonce + index) {
-      throw new Error("execution batch nonces must be contiguous and ordered");
-    }
-  }
-  const maximumGasCost = prepared.reduce(
-    (sum, entry) => sum + entry.maximumGasCost,
-    0n,
-  );
-  if (maximumGasCost > availableNativeBalanceWei) {
-    throw new Error(
-      `insufficient native balance for worst-case batch gas: ` +
-        `${availableNativeBalanceWei} < ${maximumGasCost}`,
-    );
-  }
 
   return queue.withLease(async (held) => {
     await held.ensureClear();

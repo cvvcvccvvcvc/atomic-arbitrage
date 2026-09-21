@@ -2,6 +2,7 @@ import { expect } from "chai";
 
 import {
   createExecutionOpportunityHandler,
+  createExecutionRehearsalHandler,
   executeOpportunityBatch,
 } from "../src/app/services/executionOpportunityOrchestrator.js";
 
@@ -294,5 +295,62 @@ describe("execution opportunity orchestrator", function () {
       },
     ]);
     expect(submissions).to.equal(0);
+  });
+
+  it("rehearses the production batch without signer or submission custody", async function () {
+    const recorded = [];
+    const validated = [];
+    const preparedHash = `0x${"44".repeat(32)}`;
+    const handler = createExecutionRehearsalHandler({
+      chainId: 1n,
+      policyReader: { async readPolicy() {} },
+      failureReader: { async readConsecutiveFailures() { return 0; } },
+      readRpcClient: { async request() {} },
+      recorder: {
+        async recordPreparedBatch(input) { recorded.push(input); },
+      },
+      auditorForMarket() {},
+      feePolicyForMarket() {},
+      async prepareBatch({ opportunities }) {
+        return {
+          entries: [
+            {
+              opportunity: opportunities[0],
+              intent: { unsignedTransactionHash: preparedHash },
+            },
+          ],
+          skipped: [
+            { marketId: opportunities[1].marketId, reason: "conflicting-resources" },
+          ],
+          availableNativeBalanceWei: 1n,
+        };
+      },
+      validateBatch(input) { validated.push(input); },
+    });
+
+    expect(handler.sendsTransactions).to.equal(false);
+    expect(await handler.reconcilePending()).to.equal(null);
+    expect(
+      await executeOpportunityBatch({
+        handler,
+        opportunities: [opportunity("first"), opportunity("second")],
+      }),
+    ).to.deep.equal([
+      {
+        marketId: "first",
+        result: {
+          kind: "prepared",
+          unsignedTransactionHash: preparedHash,
+        },
+      },
+      {
+        marketId: "second",
+        result: { kind: "skipped", reason: "conflicting-resources" },
+      },
+    ]);
+    expect(recorded).to.have.length(1);
+    expect(recorded[0].chainId).to.equal(1n);
+    expect(validated).to.have.length(1);
+    expect(validated[0].availableNativeBalanceWei).to.equal(1n);
   });
 });

@@ -1,6 +1,7 @@
 import {
   executeUnsignedExecutionIntentBatch,
   resubmitPersistedExecutionQueueHead,
+  validateUnsignedExecutionIntentBatch,
 } from "./executionIntentActionService.js";
 import { prepareExecutionOpportunityBatch } from "./prepareExecutionOpportunityBatch.js";
 import { reconcileExecutionIntentQueue } from "./reconcileExecutionIntentAction.js";
@@ -15,10 +16,39 @@ function validateResult(result) {
   if (
     result === null ||
     typeof result !== "object" ||
-    !["skipped", "submitted", "reconciliation"].includes(result.kind)
+    !["skipped", "prepared", "submitted", "reconciliation"].includes(
+      result.kind,
+    )
   ) {
     throw new Error("execution handler returned an invalid result");
   }
+}
+
+function preparedResults({ opportunities, prepared }) {
+  const byMarket = new Map();
+  for (const entry of prepared.skipped) {
+    byMarket.set(
+      entry.marketId,
+      Object.freeze({ kind: "skipped", reason: entry.reason }),
+    );
+  }
+  for (const entry of prepared.entries) {
+    byMarket.set(
+      entry.opportunity.marketId,
+      Object.freeze({
+        kind: "prepared",
+        unsignedTransactionHash: entry.intent.unsignedTransactionHash,
+      }),
+    );
+  }
+  return opportunities.flatMap((opportunity) => {
+    if (opportunity === null || opportunity === undefined) return [];
+    const result = byMarket.get(opportunity.marketId);
+    if (result === undefined) {
+      throw new Error(`execution batch omitted market ${opportunity.marketId}`);
+    }
+    return [Object.freeze({ marketId: opportunity.marketId, result })];
+  });
 }
 
 /** Offers every opportunity from one canonical block to one chain runtime. */
@@ -95,6 +125,8 @@ export function createExecutionOpportunityHandler({
   }
 
   return Object.freeze({
+    sendsTransactions: true,
+
     async reconcilePending() {
       if ((await queue.pending()) === null) return null;
       const reconciliation = await reconcileQueue({
@@ -148,13 +180,10 @@ export function createExecutionOpportunityHandler({
       if (submitted.length !== prepared.entries.length) {
         throw new Error("execution submission count does not match prepared batch");
       }
-      const byMarket = new Map();
-      for (const entry of prepared.skipped) {
-        byMarket.set(
-          entry.marketId,
-          Object.freeze({ kind: "skipped", reason: entry.reason }),
-        );
-      }
+      const results = preparedResults({ opportunities, prepared });
+      const byMarket = new Map(
+        results.map(({ marketId, result }) => [marketId, result]),
+      );
       for (let index = 0; index < prepared.entries.length; index += 1) {
         byMarket.set(
           prepared.entries[index].opportunity.marketId,
@@ -169,6 +198,70 @@ export function createExecutionOpportunityHandler({
         }
         return [Object.freeze({ marketId: opportunity.marketId, result })];
       });
+    },
+  });
+}
+
+/**
+ * Runs the production preparation boundary without a signer, submitter, or
+ * durable transaction queue. Prepared intent bytes are reduced to immutable
+ * evidence by the injected recorder and can never cross a submission adapter.
+ */
+export function createExecutionRehearsalHandler({
+  chainId,
+  policyReader,
+  failureReader,
+  readRpcClient,
+  recorder,
+  auditorForMarket,
+  feePolicyForMarket,
+  prepareBatch = prepareExecutionOpportunityBatch,
+  validateBatch = validateUnsignedExecutionIntentBatch,
+}) {
+  if (typeof chainId !== "bigint" || chainId <= 0n) {
+    throw new TypeError("chainId must be a positive bigint");
+  }
+  requireMethod(policyReader, "readPolicy", "policyReader");
+  requireMethod(failureReader, "readConsecutiveFailures", "failureReader");
+  requireMethod(readRpcClient, "request", "readRpcClient");
+  requireMethod(recorder, "recordPreparedBatch", "recorder");
+  for (const [value, label] of [
+    [auditorForMarket, "auditorForMarket"],
+    [feePolicyForMarket, "feePolicyForMarket"],
+    [prepareBatch, "prepareBatch"],
+    [validateBatch, "validateBatch"],
+  ]) {
+    if (typeof value !== "function") throw new TypeError(`${label} is required`);
+  }
+
+  return Object.freeze({
+    sendsTransactions: false,
+
+    async reconcilePending() {
+      return null;
+    },
+
+    async executeBatch(opportunities) {
+      const prepared = await prepareBatch({
+        opportunities,
+        chainId,
+        readRpcClient,
+        policyReader,
+        failureReader,
+        auditorForMarket,
+        feePolicyForMarket,
+      });
+      if (prepared.entries.length > 0) {
+        validateBatch({
+          entries: prepared.entries.map(({ intent, authorizedPolicy }) => ({
+            intent,
+            authorizedPolicy,
+          })),
+          availableNativeBalanceWei: prepared.availableNativeBalanceWei,
+        });
+      }
+      await recorder.recordPreparedBatch({ chainId, prepared });
+      return preparedResults({ opportunities, prepared });
     },
   });
 }

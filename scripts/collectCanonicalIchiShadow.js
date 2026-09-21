@@ -1002,6 +1002,7 @@ const stats = {
   executionProjections: 0,
   executionProjectionFailures: 0,
   executionAttempts: 0,
+  executionPrepared: 0,
   executionSubmissions: 0,
   executionReconciliations: 0,
   lastExecutionResult: null,
@@ -2047,11 +2048,12 @@ export async function runCanonicalIchiShadow({
     if (
       !executionOpportunityHandler ||
       typeof executionOpportunityHandler.executeBatch !== "function" ||
-      typeof executionOpportunityHandler.reconcilePending !== "function"
+      typeof executionOpportunityHandler.reconcilePending !== "function" ||
+      typeof executionOpportunityHandler.sendsTransactions !== "boolean"
     ) {
       throw new TypeError("executionHandlerFactory must return an execution handler");
     }
-    stats.sendsTransactions = true;
+    stats.sendsTransactions = executionOpportunityHandler.sendsTransactions;
     executionRunner = new LatestOnlyAsyncRunner({
       async worker(opportunities) {
         if (executionOpportunityHandler === null) return;
@@ -2063,6 +2065,7 @@ export async function runCanonicalIchiShadow({
           ({ marketId }) => marketId !== null,
         ).length;
         for (const { marketId, result } of executionResults) {
+          if (result.kind === "prepared") stats.executionPrepared += 1;
           if (result.kind === "submitted") stats.executionSubmissions += 1;
           if (result.kind === "reconciliation") {
             stats.executionReconciliations += 1;

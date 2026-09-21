@@ -227,6 +227,13 @@ accepts either a fresh, non-reused deployed-executor audit or direct evidence
 prepared from reviewed policy on the current block. It freezes calldata and
 gas and refuses fee caps above the amount protected by `minimumProfit`. It
 creates no signature and performs no network effect.
+`runCanonicalIchiExecutionRehearsal.js` reaches that same boundary with a
+reviewed activation plan as its read-only policy. It performs the production
+head, exact/direct, conflict, nonce, fee, policy, and worst-case native-balance
+checks, then records only compact hashes and bounds. The process has no signer,
+submitter, transaction queue, or signed bytes, and reports
+`sendsTransactions=false`; it therefore cannot substitute for receipt and
+restart reconciliation evidence.
 `auditedTransactionFeePolicy.js` adds no RPC read:
 legacy transactions use that protected gas price exactly; an EIP-1559 envelope
 keeps it as `maxFeePerGas` and derives the affordable priority fee from the
@@ -396,7 +403,9 @@ balance delta, or receipt stops the entire activation wave.
   `fileExecutionOutcomeStore.js` (composed through the same handler).
 - Arming and workflow order: `executionLaunchPolicy.js`,
   `fileExecutionLaunchPolicy.js`, and `executionOpportunityOrchestrator.js`.
-- Runtime composition: `scripts/runCanonicalIchiExecution.js`; ordinary
+- Runtime composition: `scripts/runCanonicalIchiExecution.js`; keyless
+  production-boundary rehearsal:
+  `scripts/runCanonicalIchiExecutionRehearsal.js`; ordinary
   `collectCanonical*Shadow.js` wrappers remain read-only.
 - Immediate off-chain stop: `pauseCanonicalExecution.js` and
   `pauseFileExecutionLaunchPolicy`.
