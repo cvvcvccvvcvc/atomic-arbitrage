@@ -256,9 +256,8 @@ export async function planLocalIchiExitCandidate({
   const optimization = await optimize({
     vaultSnapshot: snapshot,
     depositTokenIndex,
-    quotePairedTokenExit: async (amountIn) =>
-      (await view.quoteExactInput(poolId, pairedTokenAddress, amountIn))
-        .amountOut,
+    quotePairedTokenExit: (amountIn) =>
+      view.quoteExactInput(poolId, pairedTokenAddress, amountIn),
     minimumDeposit,
     maximumDeposit,
     depositResolution,

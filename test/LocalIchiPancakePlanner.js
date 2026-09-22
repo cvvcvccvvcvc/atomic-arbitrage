@@ -258,7 +258,7 @@ describe("local ICHI Pancake candidate planner", function () {
       })(),
       async optimize(input) {
         optimizerInput = input;
-        expect(await input.quotePairedTokenExit(8n)).to.equal(9n);
+        expect(await input.quotePairedTokenExit(8n)).to.deep.equal({ amountOut: 9n });
         return {
           optimum: {
             depositAmount: 2_000_000_000_000_000_000n,

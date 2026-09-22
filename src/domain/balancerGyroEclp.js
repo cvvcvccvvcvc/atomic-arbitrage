@@ -113,11 +113,15 @@ export function quoteBalancerGyroEclpExactInput(
       y: snapshot.invariant,
     },
   );
-  const normalizedAmountOut = divDown(scaledAmountOut, outputRate);
+  // Invariant rounding can make a dust quote non-positive. Balancer rejects
+  // such a swap; keep the local amount conservative and mark it unexecutable.
+  const normalizedAmountOut =
+    scaledAmountOut > 0n ? divDown(scaledAmountOut, outputRate) : 0n;
   const amountOut = normalizedAmountOut / decimalScale(outputToken.decimals);
 
   return Object.freeze({
     amountOut,
+    executable: amountOut > 0n,
     feeAmount,
     amountInAfterFee,
     balance0After: zeroForOne

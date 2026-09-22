@@ -108,6 +108,7 @@ export async function optimizeIchiDeposit({
     const exitAmount =
       typeof exitQuote === "bigint" ? exitQuote : exitQuote?.amountOut;
     requireNonNegativeBigInt("paired-token exit amount", exitAmount);
+    const exitExecutable = exitQuote?.executable !== false;
     const grossProfit = returnedDepositAmount + exitAmount - depositAmount;
     const proportionalCostDepositToken = ceilDivide(
       depositAmount * BigInt(proportionalCostBps),
@@ -123,6 +124,7 @@ export async function optimizeIchiDeposit({
       pairedAmount,
       returnedDepositAmount,
       exitAmount,
+      exitExecutable,
       grossProfit,
       fixedCostDepositToken,
       proportionalCostDepositToken,
@@ -228,7 +230,13 @@ export async function optimizeIchiDeposit({
         evaluateIndex(middle),
         evaluateIndex(middle + 1n),
       ]);
-      if (next.netProfit > current.netProfit) low = middle + 1n;
+      if (
+        (next.exitExecutable && !current.exitExecutable) ||
+        (next.exitExecutable === current.exitExecutable &&
+          (next.exitExecutable
+            ? next.netProfit > current.netProfit
+            : next.depositAmount > current.depositAmount))
+      ) low = middle + 1n;
       else high = middle;
     }
   }
@@ -247,14 +255,22 @@ export async function optimizeIchiDeposit({
   let optimum = null;
   for (const depositAmount of candidateAmounts) {
     const candidate = await evaluateAmount(depositAmount);
-    if (optimum === null || candidate.netProfit > optimum.netProfit) {
+    if (
+      optimum === null ||
+      (candidate.exitExecutable && !optimum.exitExecutable) ||
+      (candidate.exitExecutable === optimum.exitExecutable &&
+        candidate.netProfit > optimum.netProfit)
+    ) {
       optimum = candidate;
     }
   }
 
   return {
     optimum,
-    selected: optimum.netProfit >= minimumNetProfit ? optimum : null,
+    selected:
+      optimum.exitExecutable && optimum.netProfit >= minimumNetProfit
+        ? optimum
+        : null,
     quoteCalls,
     evaluatedCandidates: cache.size,
     depositResolution,

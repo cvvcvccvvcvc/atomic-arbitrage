@@ -64,6 +64,28 @@ describe("exact-input routes", function () {
     ).to.equal(quote);
   });
 
+  it("stops a multi-hop route when one pool cannot execute its dust input", async function () {
+    const [route] = exactInputRoutes({
+      routes: [{ id: "a-b-c", poolIds: ["a-b", "b-c"], tokenPath: [A, B, C] }],
+      pools,
+      tokenInAddress: A,
+      tokenOutAddress: C,
+    });
+    const calls = [];
+    const result = await quoteExactInputRoute({
+      route,
+      tokenInAddress: A,
+      amountIn: 1n,
+      quotePoolExactInput(poolId) {
+        calls.push(poolId);
+        return { amountOut: 0n, executable: false };
+      },
+    });
+
+    expect(result).to.include({ amountOut: 0n, executable: false });
+    expect(calls).to.deep.equal(["a-b"]);
+  });
+
   it("rejects disconnected and state-reusing paths", function () {
     expect(() =>
       exactInputRoutes({

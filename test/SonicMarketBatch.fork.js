@@ -230,4 +230,40 @@ describe("Sonic review batch at one fixed block", function () {
       }
     }
   });
+
+  it("rejects a Gyro dust exit that the Balancer Vault also refuses", async function () {
+    const spec = uniqueExitPools().find(({ id }) => id === "beets-ws-sts");
+    const blockTag = 79_643_852;
+    const snapshot = await loadBalancerGyroEclpSnapshot({
+      provider,
+      ...spec,
+      blockTag,
+    });
+    const local = quoteBalancerGyroEclpExactInput(
+      snapshot,
+      snapshot.token0.address,
+      6n,
+    );
+    expect(local).to.include({ amountOut: 0n, executable: false });
+
+    const vault = new Contract(spec.vaultAddress, BALANCER_VAULT_ABI, provider);
+    let failure;
+    try {
+      await vault.queryBatchSwap.staticCall(
+        0,
+        [{ poolId: spec.poolId, assetInIndex: 0, assetOutIndex: 1, amount: 6n, userData: "0x" }],
+        [snapshot.token0.address, snapshot.token1.address],
+        {
+          sender: ZeroAddress,
+          fromInternalBalance: false,
+          recipient: ZeroAddress,
+          toInternalBalance: false,
+        },
+        { blockTag },
+      );
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure?.code).to.equal("CALL_EXCEPTION");
+  });
 });

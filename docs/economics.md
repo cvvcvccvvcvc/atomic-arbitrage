@@ -65,6 +65,9 @@ leg. The search is bounded by all of:
 The objective stays pure and deterministic. Unknown capacity, a missing fee, or
 a quote outside the loaded tick window closes the candidate instead of
 extrapolating.
+Balancer Gyro can reject dust inputs when integer invariant rounding produces
+no positive output. Such a local quote is marked unexecutable; sizing may
+continue to larger deposits, but it cannot select that dust quote for a trade.
 
 ## Net profit
 

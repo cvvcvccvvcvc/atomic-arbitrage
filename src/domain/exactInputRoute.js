@@ -139,6 +139,14 @@ export function quoteExactInputRoute({
           amountOut: result.amountOut,
         }),
       );
+      if (result.executable === false) {
+        return Object.freeze({
+          amountOut: 0n,
+          executable: false,
+          routeId: route.id,
+          hops: Object.freeze(hops),
+        });
+      }
       currentAmount = result.amountOut;
     }
     return Object.freeze({

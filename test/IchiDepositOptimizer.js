@@ -64,6 +64,41 @@ describe("ICHI deposit optimizer", function () {
     expect(result.selected).to.equal(null);
   });
 
+  it("searches past unexecutable dust quotes without selecting them", async function () {
+    const result = await optimizeIchiDeposit({
+      vaultSnapshot: {
+        ...vaultSnapshot(),
+        total0: 10_000n,
+        free0: 10_000n,
+      },
+      quotePairedTokenExit: (amountIn) => ({
+        amountOut: amountIn >= 1_000n ? amountIn * 2n : 0n,
+        executable: amountIn >= 1_000n,
+      }),
+      minimumDeposit: 100n,
+      maximumDeposit: 10_000n,
+      depositResolution: 100n,
+    });
+
+    expect(result.selected).to.equal(result.optimum);
+    expect(result.optimum.exitExecutable).to.equal(true);
+    expect(result.optimum.pairedAmount).to.be.at.least(1_000n);
+    expect(result.quoteCalls).to.be.lessThan(35);
+  });
+
+  it("does not select a positive Vault result when its exit quote is unexecutable", async function () {
+    const result = await optimizeIchiDeposit({
+      vaultSnapshot: vaultSnapshot(),
+      quotePairedTokenExit: () => ({ amountOut: 0n, executable: false }),
+      minimumDeposit: 100n,
+      maximumDeposit: 1_000n,
+      depositResolution: 100n,
+    });
+
+    expect(result.optimum.exitExecutable).to.equal(false);
+    expect(result.selected).to.equal(null);
+  });
+
   it("includes a conservative proportional funding cost in sizing", async function () {
     const result = await optimizeIchiToken1Deposit({
       vaultSnapshot: vaultSnapshot(),
