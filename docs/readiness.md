@@ -290,6 +290,11 @@ announced block as missing, behind its upstream, or unavailable is treated as
 a transport/state-height race and advances through the bounded read fallback
 plan. A canonical `eth_call` failure with no revert data is equally ambiguous
 and uses that bounded plan; a revert carrying EVM data still fails immediately.
+An upstream `missing trie node` response at a pinned block also advances to
+the configured fallback because that provider cannot serve the historical
+state. WebSocket reconnects allow at least eight bounded attempts regardless
+of the number of configured endpoints; an explicit
+`SHADOW_MAXIMUM_RECONNECT_ATTEMPTS` overrides the default.
 Current network aliases belong to
 `providerEnvironment` in market descriptors and to
 `src/config/configuredRpcUrls.js`.

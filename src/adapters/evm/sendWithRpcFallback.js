@@ -13,7 +13,7 @@ const RETRYABLE_CODES = new Set([
 ]);
 const RETRYABLE_RPC_CODES = new Set([-32603, -32005]);
 const RETRYABLE_MESSAGE =
-  /(?:timeout|timed out|socket|connection|network|fetch failed|rate.?limit|too many requests|capacity limit|compute units|service unavailable|bad gateway|gateway timeout|temporarily unavailable|no available upstreams|upstream lower height|block not found)/iu;
+  /(?:timeout|timed out|socket|connection|network|fetch failed|rate.?limit|too many requests|capacity limit|compute units|service unavailable|bad gateway|gateway timeout|temporarily unavailable|no available upstreams|upstream lower height|block not found|missing trie node)/iu;
 
 function requireAvailableBlock(method, result) {
   if (
@@ -36,7 +36,12 @@ export function isRetryableRpcError(error) {
   if (status === 429 || status === 502 || status === 503 || status === 504) {
     return true;
   }
-  return RETRYABLE_MESSAGE.test(String(error?.message ?? error));
+  return (
+    RETRYABLE_MESSAGE.test(String(error?.message ?? error)) ||
+    RETRYABLE_MESSAGE.test(
+      String(error?.error?.message ?? error?.info?.error?.message ?? ""),
+    )
+  );
 }
 
 /**

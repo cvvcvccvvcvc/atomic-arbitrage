@@ -2008,7 +2008,10 @@ const source = new ReconnectingWebSocketSource({
   maximumReconnectAttempts: positiveInteger(
     "SHADOW_MAXIMUM_RECONNECT_ATTEMPTS",
     process.env.SHADOW_MAXIMUM_RECONNECT_ATTEMPTS,
-    (canonicalTransport === "wss" ? wssRetryPlan : rpcRetryPlan).length - 1,
+    Math.max(
+      8,
+      (canonicalTransport === "wss" ? wssRetryPlan : rpcRetryPlan).length - 1,
+    ),
   ),
 });
 

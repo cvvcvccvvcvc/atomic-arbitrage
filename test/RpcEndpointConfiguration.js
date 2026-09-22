@@ -185,6 +185,32 @@ describe("RPC endpoint configuration", function () {
     );
   });
 
+  it("falls back when a provider has pruned the requested state trie", async function () {
+    const calls = [];
+    const result = await sendWithRpcFallback({
+      method: "eth_getCode",
+      params: ["0x0000000000000000000000000000000000000001", "0x4314b27"],
+      attemptPlan: rpcEndpointRetryPlan(["primary", "fallback"]),
+      senders: [
+        async () => {
+          calls.push("primary");
+          throw Object.assign(new Error("could not coalesce error"), {
+            code: "UNKNOWN_ERROR",
+            error: { code: -32000, message: "missing trie node: state is not available" },
+          });
+        },
+        async () => {
+          calls.push("fallback");
+          return "0x6000";
+        },
+      ],
+    });
+
+    expect(result).to.equal("0x6000");
+    expect(calls).to.deep.equal(["primary", "primary", "fallback"]);
+    expect(isRetryableRpcError(new Error("execution reverted"))).to.equal(false);
+  });
+
   it("retries a low-level connection reset on the primary", async function () {
     let calls = 0;
     const result = await sendWithRpcFallback({
