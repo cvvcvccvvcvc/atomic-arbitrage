@@ -25,6 +25,9 @@ function audit(overrides = {}) {
     exactBlockHash: blockHash,
     gasLimit: 120_000n,
     gasPriceWei: 10n,
+    additionalNativeCostWei: 100n,
+    unsignedTransactionSizeUpperBound: 512n,
+    maximumTotalNativeCost: 1_200_100n,
     transactionMinimumProfit: 1_201n,
     exact: {
       profit: 1_500n,
@@ -72,6 +75,7 @@ describe("unsigned execution intent", function () {
       exactBlockHash: blockHash,
       gasLimit: 120_000n,
       auditedGasPriceWei: 10n,
+      additionalNativeCostWei: 100n,
       transactionMinimumProfit: 1_201n,
       exactProfit: 1_500n,
     });
@@ -124,11 +128,22 @@ describe("unsigned execution intent", function () {
     );
     expectFailure(
       () => build({ audit: audit({ gasLimit: 120_001n }) }),
-      "exact call gas does not match the audited gas limit",
+      "audit total native cost disagrees with its fee bounds",
     );
     expectFailure(
       () => build({ maxFeePerGasWei: 11n }),
       "transaction maximum fee exceeds the audited gas budget",
+    );
+  });
+
+  it("refuses an OP Stack call larger than its priced L1 size bound", function () {
+    expectFailure(
+      () => build({ audit: audit({ unsignedTransactionSizeUpperBound: 1n }) }),
+      "unsigned transaction exceeds the audited L1 fee size bound",
+    );
+    expectFailure(
+      () => build({ audit: audit({ unsignedTransactionSizeUpperBound: null }) }),
+      "audit unsignedTransactionSizeUpperBound must be a positive bigint",
     );
   });
 
@@ -159,12 +174,14 @@ describe("unsigned execution intent", function () {
       currentBlockNumber: 123,
       currentBlockHash: blockHash,
       maximumFeePerGasWei: 10n,
+      additionalNativeFeeUpperBoundWei: 100n,
       maxFeePerGasWei: 10n,
       maxPriorityFeePerGasWei: 1n,
     });
 
     expect(intent).to.include({
       preflightMode: "disabled",
+      additionalNativeCostWei: 100n,
       exactProfit: null,
       transactionMinimumProfit: 1_201n,
     });
@@ -177,6 +194,7 @@ describe("unsigned execution intent", function () {
         currentBlockNumber: 124,
         currentBlockHash: `0x${"33".repeat(32)}`,
         maximumFeePerGasWei: 10n,
+        additionalNativeFeeUpperBoundWei: 100n,
         gasPriceWei: 10n,
       }),
     ).to.throw("direct execution evidence is stale");

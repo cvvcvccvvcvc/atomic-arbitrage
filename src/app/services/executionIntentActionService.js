@@ -94,6 +94,7 @@ function persistedDetails(
     exactBlockHash: intent.exactBlockHash,
     gasLimit: intent.gasLimit.toString(),
     auditedGasPriceWei: intent.auditedGasPriceWei.toString(),
+    additionalNativeCostWei: intent.additionalNativeCostWei.toString(),
     transactionMinimumProfit: intent.transactionMinimumProfit.toString(),
     exactProfit: intent.exactProfit === null ? null : intent.exactProfit.toString(),
     preflightMode: normalizedPreflightMode,
@@ -246,11 +247,19 @@ export function validateUnsignedExecutionIntentBatch({
     if (typeof intent.gasLimit !== "bigint" || intent.gasLimit <= 0n) {
       throw new TypeError(`entries[${index}] intent gasLimit must be positive`);
     }
+    if (
+      typeof intent.additionalNativeCostWei !== "bigint" ||
+      intent.additionalNativeCostWei < 0n
+    ) {
+      throw new TypeError(`entries[${index}] additionalNativeCostWei must be non-negative`);
+    }
     return Object.freeze({
       intent,
       controls,
       normalizedPreflightMode,
-      maximumGasCost: intent.gasLimit * transactionFeePerGas(intent),
+      maximumGasCost:
+        intent.gasLimit * transactionFeePerGas(intent) +
+        intent.additionalNativeCostWei,
     });
   });
   const first = prepared[0].intent;

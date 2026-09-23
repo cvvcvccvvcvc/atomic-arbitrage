@@ -32,6 +32,10 @@ function encodedPolicy(policy, globalState = policy.globalState) {
         market.minimumProfitBaseUnits === null
           ? null
           : market.minimumProfitBaseUnits.toString(),
+      additionalNativeFeeUpperBoundWei:
+        market.additionalNativeFeeUpperBoundWei === null
+          ? null
+          : market.additionalNativeFeeUpperBoundWei.toString(),
     })),
   }, null, 2)}\n`;
 }

@@ -97,6 +97,27 @@ describe("gas-inclusive exact candidate evaluator", function () {
     });
   });
 
+  it("carries an OP Stack oracle fee into both token and native bounds", async function () {
+    const result = await evaluateGasInclusiveExactCandidate({
+      localProfit: 500n,
+      gasPriceWei: 1n,
+      reviewedGasLimit: 120n,
+      async simulateExecution({ minimumProfit }) {
+        expect(minimumProfit).to.equal(171n);
+        return { executable: true, profit: 400n };
+      },
+      async priceNativeCost({ nativeCostWei }) {
+        expect(nativeCostWei).to.equal(120n);
+        return { depositTokenCost: 170n, additionalNativeCostWei: 50n };
+      },
+    });
+    expect(result).to.include({
+      additionalNativeCostWei: 50n,
+      maximumTotalNativeCost: 170n,
+      maximumGasCostDepositToken: 170n,
+    });
+  });
+
   it("traces a reviewed cap when the network has an execution-dependent fee", async function () {
     let estimatedGasLimit;
     const result = await evaluateGasInclusiveExactCandidate({

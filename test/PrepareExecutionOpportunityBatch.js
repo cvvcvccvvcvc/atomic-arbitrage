@@ -72,6 +72,8 @@ function audit(marketId, selected) {
     exactBlockHash: blockHash,
     gasLimit: 120_000n,
     gasPriceWei: 10n,
+    additionalNativeCostWei: 100n,
+    unsignedTransactionSizeUpperBound: 512n,
     transactionMinimumProfit: 100n,
     configuredRouteId: selected.route.id,
     configuredFundingId: selected.funding.id,
@@ -269,6 +271,7 @@ describe("prepare execution opportunity batch", function () {
             marketPolicy(candidate.marketId, "armed", {
               preflightMode: "disabled",
               minimumProfitBaseUnits: "1",
+              additionalNativeFeeUpperBoundWei: "100",
             }),
           ]);
         },

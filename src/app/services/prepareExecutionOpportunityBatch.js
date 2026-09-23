@@ -209,6 +209,8 @@ export async function prepareExecutionOpportunityBatch({
         preflightMode: entry.marketPolicy.preflightMode,
         minimumProfitBaseUnits: entry.marketPolicy.minimumProfitBaseUnits,
         maximumFeePerGasWei: entry.marketPolicy.maximumFeePerGasWei,
+        additionalNativeFeeUpperBoundWei:
+          entry.marketPolicy.additionalNativeFeeUpperBoundWei,
       });
       return { ...entry, evidence };
     }),

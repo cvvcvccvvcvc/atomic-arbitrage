@@ -2,6 +2,22 @@ import { getAddress } from "ethers";
 
 const HASH = /^0x[0-9a-f]{64}$/iu;
 
+/** Networks where native transaction cost includes a fee outside gas × price. */
+export function requiresAdditionalNativeFee(chainId) {
+  return chainId === 8_453n || chainId === 4_114n || chainId === 57_073n;
+}
+
+function nonNegativeBigInt(value, label) {
+  let parsed;
+  try {
+    parsed = BigInt(value);
+  } catch (error) {
+    throw new TypeError(`${label} must be a non-negative integer`, { cause: error });
+  }
+  if (parsed < 0n) throw new TypeError(`${label} must be a non-negative integer`);
+  return parsed;
+}
+
 function positiveBigInt(value, label) {
   let parsed;
   try {
@@ -73,10 +89,37 @@ function normalizeMarket(value, index) {
       `markets[${index}].minimumProfitBaseUnits is required when preflight is disabled`,
     );
   }
+  const normalizedChainId = positiveBigInt(value.chainId, `markets[${index}].chainId`);
+  const additionalNativeFeeUpperBoundWei =
+    value.additionalNativeFeeUpperBoundWei === undefined ||
+    value.additionalNativeFeeUpperBoundWei === null
+      ? null
+      : nonNegativeBigInt(
+          value.additionalNativeFeeUpperBoundWei,
+          `markets[${index}].additionalNativeFeeUpperBoundWei`,
+        );
+  if (
+    normalizedPreflightMode === "disabled" &&
+    requiresAdditionalNativeFee(normalizedChainId) &&
+    (additionalNativeFeeUpperBoundWei === null ||
+      additionalNativeFeeUpperBoundWei === 0n)
+  ) {
+    throw new TypeError(
+      `markets[${index}].additionalNativeFeeUpperBoundWei is required for direct execution on this chain`,
+    );
+  }
+  if (
+    normalizedPreflightMode === "required" &&
+    additionalNativeFeeUpperBoundWei !== null
+  ) {
+    throw new TypeError(
+      `markets[${index}].additionalNativeFeeUpperBoundWei is only used in direct mode`,
+    );
+  }
   return Object.freeze({
     marketId: value.marketId,
     state: state(value.state, `markets[${index}].state`),
-    chainId: positiveBigInt(value.chainId, `markets[${index}].chainId`),
+    chainId: normalizedChainId,
     executorAddress: address(
       value.executorAddress,
       `markets[${index}].executorAddress`,
@@ -92,6 +135,7 @@ function normalizeMarket(value, index) {
     ),
     preflightMode: normalizedPreflightMode,
     minimumProfitBaseUnits,
+    additionalNativeFeeUpperBoundWei,
     maximumConsecutiveFailures: positiveSafeInteger(
       value.maximumConsecutiveFailures,
       `markets[${index}].maximumConsecutiveFailures`,
@@ -186,6 +230,9 @@ export function authorizeExecutionIntent({
     );
     if (minimumProfit < market.minimumProfitBaseUnits) {
       return Object.freeze({ authorized: false, reason: "minimum-profit-floor" });
+    }
+    if (intent.additionalNativeCostWei !== (market.additionalNativeFeeUpperBoundWei ?? 0n)) {
+      return Object.freeze({ authorized: false, reason: "additional-native-fee-bound" });
     }
   }
   const gasLimit = positiveBigInt(intent.gasLimit, "execution intent gas limit");

@@ -24,6 +24,8 @@ function exactAudit(overrides = {}) {
     exactBlockHash: blockHash,
     gasLimit: 120_000n,
     gasPriceWei: 10n,
+    additionalNativeCostWei: 100n,
+    unsignedTransactionSizeUpperBound: 512n,
     transactionMinimumProfit: 1_201n,
     exact: {
       profit: 1_500n,
@@ -192,6 +194,7 @@ describe("fresh unsigned execution intent", function () {
       reviewedGasLimit: 120_000n,
       minimumProfitBaseUnits: 1_201n,
       maximumFeePerGasWei: 10n,
+      additionalNativeFeeUpperBoundWei: 100n,
       feePolicy: ({ audit }) => ({ gasPriceWei: audit.gasPriceWei }),
     });
 
@@ -229,6 +232,7 @@ describe("fresh unsigned execution intent", function () {
       reviewedGasLimit: 120_000n,
       minimumProfitBaseUnits: 1_201n,
       maximumFeePerGasWei: 10n,
+      additionalNativeFeeUpperBoundWei: 100n,
       feePolicy: () => ({ gasPriceWei: 10n }),
     });
 

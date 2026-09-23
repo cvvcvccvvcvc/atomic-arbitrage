@@ -262,6 +262,8 @@ export class BaseMorphoCandidateAuditor {
       exactBlockHash: block.hash,
       configuredRouteId: ROUTE_ID,
       additionalNativeCostWei,
+      unsignedTransactionSizeUpperBound:
+        result.estimate?.feeUpperBounds?.unsignedTransactionSizeUpperBound ?? null,
       maximumTotalNativeCost:
         result.maximumNativeGasCost === undefined || additionalNativeCostWei === null
           ? null

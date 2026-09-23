@@ -72,7 +72,7 @@ export async function readOpStackAdditionalFeeUpperBounds({
   ]);
   const [results] = MULTICALL_INTERFACE.decodeFunctionResult("aggregate3", raw);
   if (results.length !== 2 || results.some(({ success }) => !success)) {
-    throw new Error("Base fee oracle multicall failed");
+    throw new Error("OP Stack fee oracle multicall failed");
   }
   const l1DataFeeUpperBoundWei = BigInt(
     GAS_PRICE_ORACLE_INTERFACE.decodeFunctionResult(
@@ -126,11 +126,18 @@ export async function priceOpStackExecutionGas({
     wrappedNativeAddress: OP_STACK_WRAPPED_NATIVE,
     priceMultiplierBps,
   };
-  return supportsDirectWrappedNativeGasPricing({
+  const depositTokenCost = await (supportsDirectWrappedNativeGasPricing({
     spec,
     selected,
     wrappedNativeAddress: OP_STACK_WRAPPED_NATIVE,
   })
     ? priceDirectWrappedNativeExecutionGas({ ...input, selected })
-    : priceReviewedWrappedNativeExecutionGas(input);
+    : priceReviewedWrappedNativeExecutionGas(input));
+  return Object.freeze({
+    depositTokenCost,
+    additionalNativeCostWei:
+      bounds.l1DataFeeUpperBoundWei + bounds.operatorFeeWei,
+    unsignedTransactionSizeUpperBound:
+      bounds.unsignedTransactionSizeUpperBound,
+  });
 }

@@ -1,5 +1,7 @@
 import { Transaction, getAddress, keccak256 } from "ethers";
 
+import { requiresAdditionalNativeFee } from "./executionLaunchPolicy.js";
+
 const HASH = /^0x[0-9a-f]{64}$/iu;
 const CALLDATA = /^0x(?:[0-9a-f]{2})*$/iu;
 
@@ -132,6 +134,7 @@ function buildIntent({
   blockHash,
   gasLimit,
   feeCeilingWei,
+  additionalNativeCostWei,
   transactionMinimumProfit,
   exactProfit,
   preflightMode,
@@ -140,6 +143,7 @@ function buildIntent({
   maxFeePerGasWei,
   maxPriorityFeePerGasWei,
   evidenceLabel,
+  unsignedTransactionSizeUpperBound = null,
 }) {
   const calldata = requireExecutionCall({
     call,
@@ -148,6 +152,7 @@ function buildIntent({
     gasLimit,
     evidenceLabel,
   });
+  requireBigInt("additionalNativeCostWei", additionalNativeCostWei);
   const fees = transactionFees({
     auditGasPriceWei: feeCeilingWei,
     gasPriceWei,
@@ -164,6 +169,13 @@ function buildIntent({
     data: calldata,
   });
   const unsignedSerialized = transaction.unsignedSerialized;
+  if (
+    unsignedTransactionSizeUpperBound !== null &&
+    BigInt((unsignedSerialized.length - 2) / 2) >
+      unsignedTransactionSizeUpperBound
+  ) {
+    throw new Error("unsigned transaction exceeds the audited L1 fee size bound");
+  }
   return Object.freeze({
     marketId,
     chainId,
@@ -175,6 +187,7 @@ function buildIntent({
     exactBlockHash: blockHash,
     gasLimit,
     auditedGasPriceWei: feeCeilingWei,
+    additionalNativeCostWei,
     transactionMinimumProfit,
     exactProfit,
     preflightMode,
@@ -213,6 +226,26 @@ export function buildUnsignedExecutionIntent({
   const executorAddress = getAddress(audit.executorAddress);
   const operator = getAddress(audit.executorOperator);
   const runtimeHash = requireHash("audit runtimeHash", audit.runtimeHash);
+  const additionalNativeCostWei = audit.additionalNativeCostWei ??
+    (requiresAdditionalNativeFee(chainId) ? null : 0n);
+  requireBigInt("audit additionalNativeCostWei", additionalNativeCostWei);
+  const unsignedTransactionSizeUpperBound =
+    audit.unsignedTransactionSizeUpperBound ?? null;
+  if (chainId === 8_453n || chainId === 57_073n) {
+    requireBigInt(
+      "audit unsignedTransactionSizeUpperBound",
+      unsignedTransactionSizeUpperBound,
+      { positive: true },
+    );
+  }
+  if (
+    audit.maximumTotalNativeCost !== undefined &&
+    audit.maximumTotalNativeCost !== null &&
+    audit.maximumTotalNativeCost !==
+      audit.gasLimit * audit.gasPriceWei + additionalNativeCostWei
+  ) {
+    throw new Error("audit total native cost disagrees with its fee bounds");
+  }
   return buildIntent({
     marketId,
     chainId,
@@ -224,6 +257,7 @@ export function buildUnsignedExecutionIntent({
     blockHash: exactBlockHash,
     gasLimit: audit.gasLimit,
     feeCeilingWei: audit.gasPriceWei,
+    additionalNativeCostWei,
     transactionMinimumProfit: audit.transactionMinimumProfit,
     exactProfit: audit.exact.profit,
     preflightMode: "required",
@@ -232,6 +266,7 @@ export function buildUnsignedExecutionIntent({
     maxFeePerGasWei,
     maxPriorityFeePerGasWei,
     evidenceLabel: "exact",
+    unsignedTransactionSizeUpperBound,
   });
 }
 
@@ -244,6 +279,7 @@ export function buildDirectUnsignedExecutionIntent({
   currentBlockNumber,
   currentBlockHash,
   maximumFeePerGasWei,
+  additionalNativeFeeUpperBoundWei = null,
   gasPriceWei,
   maxFeePerGasWei,
   maxPriorityFeePerGasWei,
@@ -271,6 +307,12 @@ export function buildDirectUnsignedExecutionIntent({
   }
   requireBigInt("execution gasLimit", execution.gasLimit, { positive: true });
   requireBigInt("maximumFeePerGasWei", maximumFeePerGasWei, { positive: true });
+  const additionalNativeCostWei = additionalNativeFeeUpperBoundWei ??
+    (requiresAdditionalNativeFee(chainId) ? null : 0n);
+  requireBigInt("additionalNativeFeeUpperBoundWei", additionalNativeCostWei);
+  if (requiresAdditionalNativeFee(chainId) && additionalNativeCostWei === 0n) {
+    throw new Error("direct execution requires a positive additional native fee bound");
+  }
   requireBigInt(
     "execution transactionMinimumProfit",
     execution.transactionMinimumProfit,
@@ -287,6 +329,7 @@ export function buildDirectUnsignedExecutionIntent({
     blockHash: executionHash,
     gasLimit: execution.gasLimit,
     feeCeilingWei: maximumFeePerGasWei,
+    additionalNativeCostWei,
     transactionMinimumProfit: execution.transactionMinimumProfit,
     exactProfit: null,
     preflightMode: "disabled",

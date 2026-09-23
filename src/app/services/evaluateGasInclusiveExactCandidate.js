@@ -90,21 +90,37 @@ export async function evaluateGasInclusiveExactCandidate({
   }
   const gasLimitSource = reviewedGasLimit === null ? "estimated" : "reviewed-cap";
   const maximumNativeGasCost = gasLimit * gasPriceWei;
-  const additionalNativeCostWei = estimate?.additionalNativeCostWei ?? 0n;
-  requireBigInt("additionalNativeCostWei", additionalNativeCostWei);
-  const maximumTotalNativeCost =
-    maximumNativeGasCost + additionalNativeCostWei;
-  const maximumGasCostDepositToken = await priceNativeCost({
-    nativeCostWei: maximumTotalNativeCost,
+  const estimatedAdditionalNativeCostWei = estimate?.additionalNativeCostWei ?? 0n;
+  requireBigInt("estimated additionalNativeCostWei", estimatedAdditionalNativeCostWei);
+  const priced = await priceNativeCost({
+    nativeCostWei: maximumNativeGasCost + estimatedAdditionalNativeCostWei,
     gasLimit,
     gasPriceWei,
     estimate,
   });
+  const pricedAdditionalNativeCostWei =
+    typeof priced === "bigint" ? 0n : priced?.additionalNativeCostWei;
+  requireBigInt("priced additionalNativeCostWei", pricedAdditionalNativeCostWei);
+  const maximumGasCostDepositToken =
+    typeof priced === "bigint" ? priced : priced?.depositTokenCost;
   requireBigInt(
     "maximumGasCostDepositToken",
     maximumGasCostDepositToken,
     { positive: true },
   );
+  const additionalNativeCostWei =
+    estimatedAdditionalNativeCostWei + pricedAdditionalNativeCostWei;
+  const maximumTotalNativeCost =
+    maximumNativeGasCost + additionalNativeCostWei;
+  const unsignedTransactionSizeUpperBound =
+    typeof priced === "bigint"
+      ? estimate?.feeUpperBounds?.unsignedTransactionSizeUpperBound ?? null
+      : priced?.unsignedTransactionSizeUpperBound ?? null;
+  if (unsignedTransactionSizeUpperBound !== null) {
+    requireBigInt("unsignedTransactionSizeUpperBound", unsignedTransactionSizeUpperBound, {
+      positive: true,
+    });
+  }
   const transactionMinimumProfit = maximumGasCostDepositToken + 1n;
   if (localProfit < transactionMinimumProfit) {
     return Object.freeze({
@@ -117,6 +133,7 @@ export async function evaluateGasInclusiveExactCandidate({
       maximumNativeGasCost,
       additionalNativeCostWei,
       maximumTotalNativeCost,
+      unsignedTransactionSizeUpperBound,
       maximumGasCostDepositToken,
       transactionMinimumProfit,
       localNetAfterMaximumGas: localProfit - maximumGasCostDepositToken,
@@ -139,6 +156,7 @@ export async function evaluateGasInclusiveExactCandidate({
       maximumNativeGasCost,
       additionalNativeCostWei,
       maximumTotalNativeCost,
+      unsignedTransactionSizeUpperBound,
       maximumGasCostDepositToken,
       transactionMinimumProfit,
     });
@@ -158,6 +176,7 @@ export async function evaluateGasInclusiveExactCandidate({
     maximumNativeGasCost,
     additionalNativeCostWei,
     maximumTotalNativeCost,
+    unsignedTransactionSizeUpperBound,
     maximumGasCostDepositToken,
     transactionMinimumProfit,
     exactNetAfterMaximumGas: exact.profit - maximumGasCostDepositToken,

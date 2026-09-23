@@ -10,6 +10,7 @@ import {
   executeUnsignedExecutionIntentBatch,
   executeUnsignedExecutionIntent,
   resubmitPersistedExecutionQueueHead,
+  validateUnsignedExecutionIntentBatch,
   verifySignedExecutionIntent,
 } from "../src/app/services/executionIntentActionService.js";
 
@@ -39,6 +40,7 @@ function intent(wallet, overrides = {}) {
     exactBlockHash: `0x${"22".repeat(32)}`,
     gasLimit: 120_000n,
     auditedGasPriceWei: 10n,
+    additionalNativeCostWei: 0n,
     transactionMinimumProfit: 5n,
     exactProfit: 7n,
     runtimeHash: `0x${"44".repeat(32)}`,
@@ -69,6 +71,24 @@ describe("execution intent action service", function () {
       statePath: path.join(directory, "pending-action.json"),
     });
     wallet = new Wallet(PRIVATE_KEY);
+  });
+
+  it("reserves per-transaction network fees across the full nonce batch", function () {
+    const entries = [7, 8].map((nonce) => ({
+      intent: intent(wallet, {
+        nonce,
+        additionalNativeCostWei: 250_000n,
+      }),
+      authorizedPolicy: authorizedPolicy(),
+    }));
+    expect(() => validateUnsignedExecutionIntentBatch({
+      entries,
+      availableNativeBalanceWei: 2_899_999n,
+    })).to.throw("insufficient native balance");
+    expect(validateUnsignedExecutionIntentBatch({
+      entries,
+      availableNativeBalanceWei: 2_900_000n,
+    })).to.have.length(2);
   });
 
   afterEach(async function () {

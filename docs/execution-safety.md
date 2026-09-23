@@ -51,8 +51,10 @@ chooses one of two off-chain gates per market:
   and token-profit bounds, without a route `eth_call`.
 
 Preflight is the default. Direct mode must be named explicitly in the private
-policy and must include a positive `minimumProfitBaseUnits`; changing either
-field invalidates an intent before signing. Both modes retain the executor's
+policy and must include a positive `minimumProfitBaseUnits`; on Base, Ink, and
+Citrea it also requires a reviewed positive `additionalNativeFeeUpperBoundWei`
+for the network fee outside execution gas. Changing the mode or either bound
+invalidates an intent before signing. Both modes retain the executor's
 atomic repayment and final-balance checks.
 
 Before deployment, transient simulation may create the immutable executor with
@@ -240,6 +242,16 @@ restart reconciliation evidence.
 legacy transactions use that protected gas price exactly; an EIP-1559 envelope
 keeps it as `maxFeePerGas` and derives the affordable priority fee from the
 same pinned block. A base fee above the audited budget fails closed.
+Before signing, the operator-balance check reserves `gasLimit × maxFeePerGas`
+plus the additional native network fee for every transaction in the nonce
+batch. A fresh Base/Ink OP Stack audit carries the existing pinned oracle's L1
+data/operator upper bound; Citrea carries its trace-derived state-diff bound.
+Direct execution uses the reviewed static bound from the launch policy. The
+OP Stack intent also refuses calldata whose serialized unsigned transaction
+exceeds the size used for the L1 fee quote. The check adds no RPC calls beyond
+the existing balance and audit reads. These fee bounds are estimates at the
+audited state; subsequent base-fee or L1-fee changes still require an operator
+balance margin.
 
 `executionIntentActionService.js` owns the future steps 3–5. It verifies that a
 signer changed only signature fields, recovers the reviewed operator, persists

@@ -26,6 +26,7 @@ function market(marketId) {
     maximumFeePerGasWei: "10000000",
     preflightMode: "required",
     minimumProfitBaseUnits: null,
+    additionalNativeFeeUpperBoundWei: null,
     maximumConsecutiveFailures: 2,
     requiredConfirmations: 2,
     maximumReplacementScanBlocks: 256,
@@ -58,6 +59,7 @@ describe("prepare execution launch policy", function () {
       chainId: "8453",
       maximumGasLimit: "2000000",
       minimumProfitBaseUnits: null,
+      additionalNativeFeeUpperBoundWei: null,
     });
   });
 

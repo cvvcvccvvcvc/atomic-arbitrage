@@ -114,10 +114,15 @@ describe("execution launch policy", function () {
     );
 
     direct.markets[0].minimumProfitBaseUnits = "1201";
+    expect(() => normalizeExecutionLaunchPolicy(direct)).to.throw(
+      "additionalNativeFeeUpperBoundWei is required",
+    );
+    direct.markets[0].additionalNativeFeeUpperBoundWei = "100";
     const normalized = normalizeExecutionLaunchPolicy(direct);
     expect(normalized.markets[0]).to.include({
       preflightMode: "disabled",
       minimumProfitBaseUnits: 1_201n,
+      additionalNativeFeeUpperBoundWei: 100n,
     });
 
     expect(
@@ -126,6 +131,7 @@ describe("execution launch policy", function () {
         intent: intent({
           preflightMode: "disabled",
           transactionMinimumProfit: 1_200n,
+          additionalNativeCostWei: 100n,
         }),
       }),
     ).to.include({ authorized: false, reason: "minimum-profit-floor" });
@@ -135,9 +141,25 @@ describe("execution launch policy", function () {
         intent: intent({
           preflightMode: "disabled",
           transactionMinimumProfit: 1_201n,
+          additionalNativeCostWei: 100n,
         }),
       }).authorized,
     ).to.equal(true);
+    expect(
+      authorizeExecutionIntent({
+        policy: direct,
+        intent: intent({
+          preflightMode: "disabled",
+          transactionMinimumProfit: 1_201n,
+          additionalNativeCostWei: 99n,
+        }),
+      }),
+    ).to.include({ authorized: false, reason: "additional-native-fee-bound" });
+    const required = policy();
+    required.markets[0].additionalNativeFeeUpperBoundWei = "100";
+    expect(() => normalizeExecutionLaunchPolicy(required)).to.throw(
+      "only used in direct mode",
+    );
     expect(
       authorizeExecutionIntent({
         policy: direct,

@@ -139,7 +139,11 @@ describe("OP Stack execution gas pricing", function () {
         },
       },
     });
-    expect(amount).to.equal(303n);
+    expect(amount).to.deep.equal({
+      depositTokenCost: 303n,
+      additionalNativeCostWei: 50n,
+      unsignedTransactionSizeUpperBound: 512n,
+    });
   });
 
   it("prices OP Stack fees through a separate reviewed local route", async function () {
@@ -183,6 +187,10 @@ describe("OP Stack execution gas pricing", function () {
         },
       },
     });
-    expect(amount).to.equal(303n);
+    expect(amount).to.deep.equal({
+      depositTokenCost: 303n,
+      additionalNativeCostWei: 50n,
+      unsignedTransactionSizeUpperBound: 512n,
+    });
   });
 });

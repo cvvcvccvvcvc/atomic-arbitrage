@@ -23,6 +23,7 @@ function intentEvidence(entry) {
     exactBlockHash: intent.exactBlockHash,
     gasLimit: intent.gasLimit,
     auditedGasPriceWei: intent.auditedGasPriceWei,
+    additionalNativeCostWei: intent.additionalNativeCostWei,
     transactionMinimumProfit: intent.transactionMinimumProfit,
     exactProfit: intent.exactProfit,
     preflightMode: intent.preflightMode,

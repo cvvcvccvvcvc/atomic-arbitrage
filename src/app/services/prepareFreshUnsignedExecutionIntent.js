@@ -2,6 +2,7 @@ import {
   buildDirectUnsignedExecutionIntent,
   buildUnsignedExecutionIntent,
 } from "./buildUnsignedExecutionIntent.js";
+import { requiresAdditionalNativeFee } from "./executionLaunchPolicy.js";
 
 const HASH = /^0x[0-9a-f]{64}$/iu;
 
@@ -56,6 +57,7 @@ function validateCandidate({
   preflightMode,
   minimumProfitBaseUnits,
   maximumFeePerGasWei,
+  additionalNativeFeeUpperBoundWei,
 }) {
   if (typeof chainId !== "bigint" || chainId <= 0n) {
     throw new TypeError("chainId must be a positive bigint");
@@ -79,6 +81,18 @@ function validateCandidate({
     throw new TypeError("preflight auditor must implement audit");
   }
   if (preflightMode === "disabled") {
+    if (
+      (additionalNativeFeeUpperBoundWei !== null &&
+        (typeof additionalNativeFeeUpperBoundWei !== "bigint" ||
+          additionalNativeFeeUpperBoundWei < 0n)) ||
+      (requiresAdditionalNativeFee(chainId) &&
+        (typeof additionalNativeFeeUpperBoundWei !== "bigint" ||
+          additionalNativeFeeUpperBoundWei === 0n))
+    ) {
+      throw new TypeError(
+        "direct mode requires a reviewed additional native fee bound on this chain",
+      );
+    }
     if (typeof auditor?.prepareExecution !== "function") {
       throw new TypeError("direct mode auditor must implement prepareExecution");
     }
@@ -130,6 +144,7 @@ export async function prepareFreshExecutionEvidence({
   preflightMode = "required",
   minimumProfitBaseUnits = null,
   maximumFeePerGasWei = null,
+  additionalNativeFeeUpperBoundWei = null,
 }) {
   validateCandidate({
     auditor,
@@ -141,6 +156,7 @@ export async function prepareFreshExecutionEvidence({
     preflightMode,
     minimumProfitBaseUnits,
     maximumFeePerGasWei,
+    additionalNativeFeeUpperBoundWei,
   });
   blockHeader(
     {
@@ -189,6 +205,7 @@ export async function prepareFreshExecutionEvidence({
       execution,
       feePolicy,
       maximumFeePerGasWei,
+      additionalNativeFeeUpperBoundWei,
     });
   }
   const audit = await auditor.audit({
@@ -251,6 +268,7 @@ export function buildPreparedUnsignedExecutionIntent({
       ...common,
       execution: evidence.execution,
       maximumFeePerGasWei: evidence.maximumFeePerGasWei,
+      additionalNativeFeeUpperBoundWei: evidence.additionalNativeFeeUpperBoundWei,
       ...fees,
     });
   }
@@ -286,6 +304,7 @@ export async function prepareFreshUnsignedExecutionIntent({
   preflightMode = "required",
   minimumProfitBaseUnits = null,
   maximumFeePerGasWei = null,
+  additionalNativeFeeUpperBoundWei = null,
 }) {
   validateCandidate({
     auditor,
@@ -297,6 +316,7 @@ export async function prepareFreshUnsignedExecutionIntent({
     preflightMode,
     minimumProfitBaseUnits,
     maximumFeePerGasWei,
+    additionalNativeFeeUpperBoundWei,
   });
   const exactBlock = await readExecutionChainHead({ rpcClient, chainId });
   const evidence = await prepareFreshExecutionEvidence({
@@ -313,6 +333,7 @@ export async function prepareFreshUnsignedExecutionIntent({
     preflightMode,
     minimumProfitBaseUnits,
     maximumFeePerGasWei,
+    additionalNativeFeeUpperBoundWei,
   });
   if (evidence.ready !== true) return evidence;
   const operator =
