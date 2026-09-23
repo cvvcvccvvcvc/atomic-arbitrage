@@ -67,21 +67,24 @@ same-head send window, not a deployed-executor latency measurement. Measure
 fresh deployed preflight and the fraction of candidates rejected by the final
 head check before approving a per-market direct-mode exception.
 
-The 2026-09-23 01:40 UTC interim eight-network archive has no successful
-execution-gas estimate for 72 of 137 reviewed directions. Those markets
-had no locally positive observation in that archive, so no exact audit was
-triggered. Shadow intentionally audits only locally positive plans to conserve
-RPC; repeated calls against an unprofitable state can only measure gas up to a
-revert, not successful full-path gas. Calibrate missing markets in bounded
-fixed-state fork experiments or approve an explicit conservative cap and its
-opportunity loss. They still need a reviewed gas cap before activation;
-borrowing a neighboring market's maximum is not evidence of its own route.
-A read-only Ethereum `debug_traceCall` with transient executor state overrides
-reached the exit on five such routes, but all five reverted at `Too little
-received`. Their measured 665k–826k gas covers only the failed path and cannot
-bound a successful trade.
-Use successful full-path evidence, or an explicitly reviewed conservative cap
-with its opportunity loss, rather than treating revert gas as a cap.
+The eight-network archive through 2026-09-23 11:15 UTC has at least one fresh,
+successful full-route execution-gas estimate for 69 of 137 directions. Earlier
+compatible archives add three historical-only directions (Base USDC/MRDN,
+Base WMTX/WETH, and Ink USDC.e/WETH), leaving 65 without a successful estimate.
+Five of those 65 were skipped throughout the current window by deposit or quote
+capacity limits; the other 60 had evaluated states but no locally positive
+signal. The historical Ink estimate predates its fee-pricing correction, so it
+is gas evidence only, not current net-profit evidence. These observations are
+not approved production caps: some directions have only one or a few samples,
+and repeated samples can belong to one market episode.
+
+Shadow audits only locally positive plans to conserve RPC. Repeating an
+unprofitable state cannot obtain successful full-path gas; reverted gas is not
+a cap. Calibrate missing directions with bounded fixed-state positive-path
+experiments or explicitly review conservative per-market caps and their
+opportunity loss. Do not borrow a neighboring market's maximum. A read-only
+Ethereum `debug_traceCall` reached the exit on five missing routes but reverted
+at `Too little received`; its 665k–826k failed-path gas cannot bound success.
 
 A matching 2026-09-20 Citrea production-path probe covered all seven reviewed
 markets through the HTTP-poll transport. It committed 18 blocks and evaluated
