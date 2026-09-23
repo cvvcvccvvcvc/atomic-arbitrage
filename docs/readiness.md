@@ -35,6 +35,12 @@ remaining approved markets in the same short operator window. A slow public
 market-by-market rollout would disclose the strategy before coverage is live
 and is not the intended operating procedure.
 
+On the current 4 GiB host, the eight read-only collectors occupy about 2.3 GiB
+of container memory (2026-09-23 sample). Do not overlap a second complete set
+of production collectors with them. Rehearse a staged handoff to paused
+production runtimes, replacing the shadow processes, and measure startup peaks
+before the first live activation; otherwise move the wave to a larger host.
+
 The reviewed fee-envelope selection is EIP-1559 for Ethereum, Flare, Sonic,
 HyperEVM, Citrea, and Base, and legacy for BSC. A read-only current-head probe
 on 2026-09-17 found positive `baseFeePerGas` and accepted EIP-1559 call fields
