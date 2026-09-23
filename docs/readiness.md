@@ -108,6 +108,17 @@ on one Base block and six on one HyperEVM block; a launch rehearsal must
 exercise at least that concurrent preflight load. It does not close the
 submission or gas-cap gates.
 
+A read-only sensitivity pass over fresh, gas-positive exact audits retained
+44,864/45,152 signals under hypothetical per-market limits of 120% of the
+observed successful gas maximum. Its 288 rejected signals are approximate:
+OP Stack extra fees and token conversion do not scale linearly with gas limit,
+and future routes may use more gas than the archive observed. This does not
+approve those limits. The same archive contains 23 fresh final-call reverts,
+all Sonic `Unprofitable` at the required token-profit floor. Required preflight
+would prevent that failed-gas exposure; direct-mode exceptions need route-level
+evidence, not a network-wide assumption. The underlying calculation and
+limitations are in the ignored research gas-calibration report.
+
 Shadow audits only locally positive plans to conserve RPC. Repeating an
 unprofitable state cannot obtain successful full-path gas; reverted gas is not
 a cap. Calibrate missing directions with bounded fixed-state positive-path
