@@ -328,9 +328,11 @@ describe("AtomicIchiMorphoV3Executor on the Base fork", function () {
 
     const operatorBefore = await weth.balanceOf(operator.address);
     const morphoBefore = await weth.balanceOf(ADDRESSES.morpho);
-    await (
+    const receipt = await (
       await executor.connect(operator).executeFlash(amount, profit, deadline)
     ).wait();
+    expect(receipt.status).to.equal(1);
+    console.info(`base-weth-mcade synthetic full-route gas: ${receipt.gasUsed}`);
 
     expect(await weth.balanceOf(operator.address)).to.equal(
       operatorBefore + profit,
@@ -359,9 +361,11 @@ describe("AtomicIchiMorphoV3Executor on the Base fork", function () {
 
     const operatorBefore = await weth.balanceOf(operator.address);
     const morphoBefore = await weth.balanceOf(ADDRESSES.morpho);
-    await (
+    const receipt = await (
       await executor.connect(operator).executeFlash(amount, profit, deadline)
     ).wait();
+    expect(receipt.status).to.equal(1);
+    console.info(`base-mcade-weth synthetic full-route gas: ${receipt.gasUsed}`);
 
     expect(await weth.balanceOf(operator.address)).to.equal(
       operatorBefore + profit,

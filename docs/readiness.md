@@ -74,12 +74,13 @@ Base WMTX/WETH, and Ink USDC.e/WETH), leaving 65 without an archival estimate.
 Five of those 65 were skipped throughout the current window by deposit or quote
 capacity limits; the other 60 had evaluated states but no locally positive
 signal. A pinned BSC fork subsequently produced successful full-cycle receipts
-for five of these previously unmeasured directions, leaving 60 without any
-successful full-route gas sample. The historical Ink estimate predates its
-fee-pricing correction, so it is gas evidence only, not current net-profit
-evidence. These observations are not approved production caps: some directions
-have only one or a few samples, and repeated samples can belong to one market
-episode.
+for five of these previously unmeasured directions; two existing Base Morpho
+fork cycles add the direct WETH/MCADE and paired-principal MCADE/WETH routes.
+That leaves 58 without any successful full-route gas sample. The historical
+Ink estimate predates its fee-pricing correction, so it is gas evidence only,
+not current net-profit evidence. These observations are not approved production
+caps: some directions have only one or a few samples, and repeated samples
+can belong to one market episode.
 
 The BSC fork used real local exit-pool swaps to make those five routes
 profitable, without changing contract code. Four used about 0.99–1.37m gas;
@@ -90,6 +91,11 @@ branches at about 1.32m and 1.43m gas; BTCB/WBNB completed its secondary
 branch at about 1.06m. Other markets' secondary and split branches remain
 unmeasured. Synthetic fork profit is not a live opportunity or approved gas
 limit.
+
+The two Base MCADE receipts used 666,399 and 712,024 gas respectively. Their
+fork fixture removes liquidity from the Aerodrome Classic exit to create a
+profitable state. These are full execution-path observations, not realistic
+market-frequency evidence or reviewed limits.
 
 Shadow audits only locally positive plans to conserve RPC. Repeating an
 unprofitable state cannot obtain successful full-path gas; reverted gas is not
