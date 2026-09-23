@@ -46,7 +46,8 @@ repayment, allowance cleanup, and final balance assertion. The launch policy
 chooses one of two off-chain gates per market:
 
 - `required`: perform one fresh `eth_call` over the exact calldata and reviewed
-  gas limit before signing;
+  gas limit before signing, after the local profit covers priced gas plus the
+  market's positive `minimumNetProfitBaseUnits`;
 - `disabled`: build the same calldata directly from reviewed static gas, fee,
   and token-profit bounds, without a route `eth_call`.
 
@@ -56,6 +57,12 @@ Citrea it also requires a reviewed positive `additionalNativeFeeUpperBoundWei`
 for the network fee outside execution gas. Changing the mode or either bound
 invalidates an intent before signing. Both modes retain the executor's
 atomic repayment and final-balance checks.
+An armed required-preflight market needs its own reviewed net-profit floor.
+Final authorization checks that the encoded contract floor still covers the
+audited settlement-token gas bound plus the current policy's net floor, including
+after a policy edit or queue restart. A missing bound fails closed. Direct mode
+does not interpret `minimumNetProfitBaseUnits`; its static gross floor is a
+separate policy that needs its own economic review before use.
 
 Before deployment, transient simulation may create the immutable executor with
 state override and invoke it in one bundle. Deployment gas in that bundle is a
@@ -293,6 +300,15 @@ projection, including a block with no candidate, so a submitted action does not
 depend on another profitable opportunity before its receipt is checked.
 Confirmation depth is part of the persisted launch policy; first-wave values
 still require operator approval.
+
+The production entrypoint writes a private, append-only `prepared-intents.jsonl`
+in its run output directory. Each prepared batch records the policy floor,
+audited gas-token bound, local and exact token profit, audit and preparation
+latency, selected route and funding, and compact skip reasons; a second event
+records submitted hashes or the stopped tail. It excludes calldata, unsigned
+bytes, and keys. Join submitted hashes to immutable `FileExecutionOutcomeStore`
+receipts for realized profit and gas. The journal is analysis evidence, while
+the durable queue and outcome store remain the recovery authority.
 
 `executionOpportunityOrchestrator.js` defines the future effect order. It
 reconciles the ordered queue before considering new work, reads the global

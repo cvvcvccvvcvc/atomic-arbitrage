@@ -6,6 +6,7 @@ const CALIBRATION_FIELDS = Object.freeze([
   "maximumFeePerGasWei",
   "preflightMode",
   "minimumProfitBaseUnits",
+  "minimumNetProfitBaseUnits",
   "additionalNativeFeeUpperBoundWei",
   "maximumConsecutiveFailures",
   "requiredConfirmations",
@@ -132,6 +133,10 @@ export function jsonExecutionLaunchPolicy(policy) {
         market.minimumProfitBaseUnits === null
           ? null
           : market.minimumProfitBaseUnits.toString(),
+      minimumNetProfitBaseUnits:
+        market.minimumNetProfitBaseUnits === null
+          ? null
+          : market.minimumNetProfitBaseUnits.toString(),
       additionalNativeFeeUpperBoundWei:
         market.additionalNativeFeeUpperBoundWei === null
           ? null

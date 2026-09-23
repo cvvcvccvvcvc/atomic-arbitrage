@@ -32,6 +32,10 @@ function encodedPolicy(policy, globalState = policy.globalState) {
         market.minimumProfitBaseUnits === null
           ? null
           : market.minimumProfitBaseUnits.toString(),
+      minimumNetProfitBaseUnits:
+        market.minimumNetProfitBaseUnits === null
+          ? null
+          : market.minimumNetProfitBaseUnits.toString(),
       additionalNativeFeeUpperBoundWei:
         market.additionalNativeFeeUpperBoundWei === null
           ? null

@@ -24,6 +24,7 @@ function policy() {
       maximumFeePerGasWei: "20",
       preflightMode: "required",
       minimumProfitBaseUnits: null,
+      minimumNetProfitBaseUnits: "50000",
       maximumConsecutiveFailures: 2,
       requiredConfirmations: 2,
       maximumReplacementScanBlocks: 256,

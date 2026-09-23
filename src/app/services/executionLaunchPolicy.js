@@ -65,7 +65,7 @@ function address(value, label) {
   }
 }
 
-function normalizeMarket(value, index) {
+function normalizeMarket(value, index, globalState) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError(`markets[${index}] must be an object`);
   }
@@ -76,6 +76,7 @@ function normalizeMarket(value, index) {
     value.preflightMode ?? "required",
     `markets[${index}].preflightMode`,
   );
+  const normalizedState = state(value.state, `markets[${index}].state`);
   const minimumProfitBaseUnits =
     value.minimumProfitBaseUnits === undefined ||
     value.minimumProfitBaseUnits === null
@@ -84,6 +85,29 @@ function normalizeMarket(value, index) {
           value.minimumProfitBaseUnits,
           `markets[${index}].minimumProfitBaseUnits`,
         );
+  const minimumNetProfitBaseUnits =
+    value.minimumNetProfitBaseUnits === undefined ||
+    value.minimumNetProfitBaseUnits === null
+      ? null
+      : positiveBigInt(
+          value.minimumNetProfitBaseUnits,
+          `markets[${index}].minimumNetProfitBaseUnits`,
+        );
+  if (
+    globalState === "armed" &&
+    normalizedState === "armed" &&
+    normalizedPreflightMode === "required" &&
+    minimumNetProfitBaseUnits === null
+  ) {
+    throw new TypeError(
+      `markets[${index}].minimumNetProfitBaseUnits is required for armed preflight`,
+    );
+  }
+  if (normalizedPreflightMode === "disabled" && minimumNetProfitBaseUnits !== null) {
+    throw new TypeError(
+      `markets[${index}].minimumNetProfitBaseUnits is only used in preflight mode`,
+    );
+  }
   if (normalizedPreflightMode === "disabled" && minimumProfitBaseUnits === null) {
     throw new TypeError(
       `markets[${index}].minimumProfitBaseUnits is required when preflight is disabled`,
@@ -118,7 +142,7 @@ function normalizeMarket(value, index) {
   }
   return Object.freeze({
     marketId: value.marketId,
-    state: state(value.state, `markets[${index}].state`),
+    state: normalizedState,
     chainId: normalizedChainId,
     executorAddress: address(
       value.executorAddress,
@@ -135,6 +159,7 @@ function normalizeMarket(value, index) {
     ),
     preflightMode: normalizedPreflightMode,
     minimumProfitBaseUnits,
+    minimumNetProfitBaseUnits,
     additionalNativeFeeUpperBoundWei,
     maximumConsecutiveFailures: positiveSafeInteger(
       value.maximumConsecutiveFailures,
@@ -162,7 +187,10 @@ export function normalizeExecutionLaunchPolicy(value) {
   ) {
     throw new TypeError("execution launch policy must be a version-1 object");
   }
-  const markets = value.markets.map(normalizeMarket);
+  const normalizedGlobalState = state(value.globalState, "globalState");
+  const markets = value.markets.map((market, index) =>
+    normalizeMarket(market, index, normalizedGlobalState),
+  );
   const ids = new Set();
   for (const market of markets) {
     if (ids.has(market.marketId)) {
@@ -172,7 +200,7 @@ export function normalizeExecutionLaunchPolicy(value) {
   }
   return Object.freeze({
     version: 1,
-    globalState: state(value.globalState, "globalState"),
+    globalState: normalizedGlobalState,
     markets: Object.freeze(markets),
   });
 }
@@ -233,6 +261,22 @@ export function authorizeExecutionIntent({
     }
     if (intent.additionalNativeCostWei !== (market.additionalNativeFeeUpperBoundWei ?? 0n)) {
       return Object.freeze({ authorized: false, reason: "additional-native-fee-bound" });
+    }
+  } else {
+    if (intent.maximumGasCostDepositToken === null ||
+        intent.maximumGasCostDepositToken === undefined) {
+      return Object.freeze({ authorized: false, reason: "missing-gas-cost-evidence" });
+    }
+    const gasCost = positiveBigInt(
+      intent.maximumGasCostDepositToken,
+      "execution intent maximum token gas cost",
+    );
+    const minimumProfit = positiveBigInt(
+      intent.transactionMinimumProfit,
+      "execution intent minimum profit",
+    );
+    if (minimumProfit < gasCost + market.minimumNetProfitBaseUnits) {
+      return Object.freeze({ authorized: false, reason: "minimum-net-profit-floor" });
     }
   }
   const gasLimit = positiveBigInt(intent.gasLimit, "execution intent gas limit");

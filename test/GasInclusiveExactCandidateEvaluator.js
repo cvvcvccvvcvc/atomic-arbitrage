@@ -185,6 +185,31 @@ describe("gas-inclusive exact candidate evaluator", function () {
     expect(result.estimate).to.equal(null);
   });
 
+  it("requires a reviewed net floor before spending an exact call", async function () {
+    let calls = 0;
+    const evaluate = (localProfit) => evaluateGasInclusiveExactCandidate({
+      localProfit,
+      gasPriceWei: 10n,
+      reviewedGasLimit: 1_500n,
+      minimumNetProfitBaseUnits: 5_000n,
+      async simulateExecution({ minimumProfit }) {
+        calls += 1;
+        expect(minimumProfit).to.equal(20_000n);
+        return { executable: true, profit: 20_500n };
+      },
+      async priceNativeCost() { return 15_000n; },
+    });
+    const rejected = await evaluate(19_999n);
+    expect(rejected).to.include({
+      reason: "local-profit-does-not-cover-gas",
+      transactionMinimumProfit: 20_000n,
+    });
+    expect(calls).to.equal(0);
+    const accepted = await evaluate(21_000n);
+    expect(calls).to.equal(1);
+    expect(accepted.exactNetAfterMaximumGas).to.equal(5_500n);
+  });
+
   it("fails closed on an estimate or exact contract rejection", async function () {
     const estimateRejected = await evaluateGasInclusiveExactCandidate({
       localProfit: 10n,

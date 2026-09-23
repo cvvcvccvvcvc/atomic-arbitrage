@@ -3,6 +3,18 @@ import path from "node:path";
 
 const HASH = /^0x[0-9a-f]{64}$/u;
 
+function selectedForEvidence(entry) {
+  const audit = entry.evidence?.audit;
+  const candidates = entry.opportunity?.routePlans ?? [entry.opportunity?.selected];
+  if (!Array.isArray(candidates)) return null;
+  if (audit?.configuredRouteId === undefined || audit?.configuredFundingId === undefined) {
+    return entry.opportunity?.selected ?? null;
+  }
+  return candidates.find((candidate) =>
+    candidate?.route?.id === audit.configuredRouteId &&
+    candidate?.funding?.id === audit.configuredFundingId) ?? null;
+}
+
 function intentEvidence(entry) {
   const intent = entry?.intent;
   if (
@@ -25,10 +37,35 @@ function intentEvidence(entry) {
     auditedGasPriceWei: intent.auditedGasPriceWei,
     additionalNativeCostWei: intent.additionalNativeCostWei,
     transactionMinimumProfit: intent.transactionMinimumProfit,
+    maximumGasCostDepositToken: intent.maximumGasCostDepositToken ?? null,
+    minimumNetProfitBaseUnits:
+      entry.authorizedPolicy?.minimumNetProfitBaseUnits ?? null,
     exactProfit: intent.exactProfit,
+    localProfitBaseUnits:
+      selectedForEvidence(entry)?.plan?.localNetProfitBaseUnits ?? null,
+    routeId: entry.evidence?.audit?.configuredRouteId ?? null,
+    fundingId: entry.evidence?.audit?.configuredFundingId ?? null,
+    auditLatencyMs: entry.evidence?.auditLatencyMs ?? null,
     preflightMode: intent.preflightMode,
     calldataHash: intent.calldataHash,
     unsignedTransactionHash: intent.unsignedTransactionHash,
+  };
+}
+
+function skippedEvidence(entry) {
+  const audit = entry.evidence?.audit;
+  return {
+    marketId: entry.marketId,
+    reason: entry.reason,
+    conflictsWith: entry.conflictsWith ?? null,
+    localProfitBaseUnits:
+      selectedForEvidence(entry)?.plan?.localNetProfitBaseUnits ?? null,
+    routeId: audit?.configuredRouteId ?? null,
+    fundingId: audit?.configuredFundingId ?? null,
+    auditLatencyMs: entry.evidence?.auditLatencyMs ?? null,
+    reviewedGasLimit: audit?.gasLimit ?? null,
+    maximumGasCostDepositToken: audit?.maximumGasCostDepositToken ?? null,
+    exactNetAfterMaximumGas: audit?.exactNetAfterMaximumGas ?? null,
   };
 }
 
@@ -53,7 +90,7 @@ export class FilePreparedExecutionIntentLog {
     await writeFile(this.#logPath, "", { flag: "wx", mode: 0o600 });
   }
 
-  async recordPreparedBatch({ chainId, prepared }) {
+  async recordPreparedBatch({ chainId, prepared, preparationLatencyMs = null }) {
     if (typeof chainId !== "bigint" || chainId <= 0n) {
       throw new TypeError("chainId must be a positive bigint");
     }
@@ -72,12 +109,30 @@ export class FilePreparedExecutionIntentLog {
       exactBlock: prepared.exactBlock ?? null,
       currentBlock: prepared.currentBlock ?? null,
       availableNativeBalanceWei: prepared.availableNativeBalanceWei,
+      preparationLatencyMs,
       entries: prepared.entries.map(intentEvidence),
-      skipped: prepared.skipped.map(({ marketId, reason, conflictsWith }) => ({
-        marketId,
-        reason,
-        conflictsWith: conflictsWith ?? null,
+      skipped: prepared.skipped.map(skippedEvidence),
+    };
+    await appendFile(this.#logPath, `${encoded(record)}\n`, "utf8");
+  }
+
+  async recordExecutionResult({ chainId, prepared, execution }) {
+    if (typeof chainId !== "bigint" || chainId <= 0n ||
+        !Array.isArray(prepared?.entries) ||
+        !Array.isArray(execution?.submitted) ||
+        execution.submitted.length > prepared.entries.length) {
+      throw new TypeError("execution result requires a chain and prepared batch");
+    }
+    const record = {
+      observedAt: new Date().toISOString(),
+      kind: "execution-batch-result",
+      chainId,
+      preparedIntentHashes: prepared.entries.map(({ intent }) => intent.unsignedTransactionHash),
+      submitted: execution.submitted.map((item, index) => ({
+        transactionHash: item.transactionHash,
+        marketId: prepared.entries[index].opportunity.marketId,
       })),
+      stoppedReason: execution.stoppedReason,
     };
     await appendFile(this.#logPath, `${encoded(record)}\n`, "utf8");
   }

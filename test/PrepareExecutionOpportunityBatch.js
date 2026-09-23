@@ -47,6 +47,7 @@ function marketPolicy(marketId, state = "armed", overrides = {}) {
     runtimeHash,
     maximumGasLimit: "120000",
     maximumFeePerGasWei: "20",
+    minimumNetProfitBaseUnits: "5",
     maximumConsecutiveFailures: 2,
     requiredConfirmations: 2,
     maximumReplacementScanBlocks: 256,
@@ -75,6 +76,7 @@ function audit(marketId, selected) {
     additionalNativeCostWei: 100n,
     unsignedTransactionSizeUpperBound: 512n,
     transactionMinimumProfit: 100n,
+    maximumGasCostDepositToken: 50n,
     configuredRouteId: selected.route.id,
     configuredFundingId: selected.funding.id,
     exact: {
@@ -168,7 +170,10 @@ describe("prepare execution opportunity batch", function () {
       policyReader: { async readPolicy() { return policies; } },
       failureReader: { async readConsecutiveFailures() { return 0; } },
       auditorForMarket: (marketId) => ({
-        async audit() { return audit(marketId, exactSelection.get(marketId)); },
+        async audit(input) {
+          expect(input.minimumNetProfitBaseUnits).to.equal(5n);
+          return audit(marketId, exactSelection.get(marketId));
+        },
       }),
       feePolicyForMarket: () => ({ audit: exact }) => ({
         gasPriceWei: exact.gasPriceWei,
@@ -271,6 +276,7 @@ describe("prepare execution opportunity batch", function () {
             marketPolicy(candidate.marketId, "armed", {
               preflightMode: "disabled",
               minimumProfitBaseUnits: "1",
+              minimumNetProfitBaseUnits: null,
               additionalNativeFeeUpperBoundWei: "100",
             }),
           ]);

@@ -83,6 +83,17 @@ the exact gas-inclusive gate. Direct mode uses a separately reviewed static
 token floor and fee cap. Positive contract surplus alone is not an executable
 opportunity.
 
+The reviewed gas limit bounds units of execution; it is not the gas price or a
+fixed gas payment. At each fresh production candidate, the current fee bound
+and chain-specific additional fees are priced in the settlement token at a
+conservative route price. The required-preflight policy supplies a separate
+positive `minimumNetProfitBaseUnits`, so the contract floor is that token gas
+budget plus the required net profit. Operators calibrate this value in each
+market's settlement-token base units against a meaningful USD target; there is
+no universal token-unit value or live exchange-price dependency in the hot
+path. Changing fee conditions reprices gas without changing the reviewed unit
+cap. Actual realized net, including failed gas, must be measured after launch.
+
 ## Funding
 
 Direct principal in the deposit token is preferred because it adds no entry

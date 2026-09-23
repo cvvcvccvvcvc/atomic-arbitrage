@@ -21,6 +21,7 @@ function policy(overrides = {}) {
         runtimeHash,
         maximumGasLimit: "200000",
         maximumFeePerGasWei: "20",
+        minimumNetProfitBaseUnits: "5",
         maximumConsecutiveFailures: 2,
         requiredConfirmations: 2,
         maximumReplacementScanBlocks: 256,
@@ -38,7 +39,8 @@ function intent(overrides = {}) {
     runtimeHash,
     gasLimit: 150000n,
     preflightMode: "required",
-    transactionMinimumProfit: 1n,
+    transactionMinimumProfit: 6n,
+    maximumGasCostDepositToken: 1n,
     transaction: { gasPrice: "10" },
     ...overrides,
   };
@@ -106,9 +108,30 @@ describe("execution launch policy", function () {
     ).to.throw("paused or armed");
   });
 
+  it("requires a reviewed net floor and rechecks it against the audited token gas bound", function () {
+    const missing = policy();
+    delete missing.markets[0].minimumNetProfitBaseUnits;
+    expect(() => normalizeExecutionLaunchPolicy(missing)).to.throw(
+      "minimumNetProfitBaseUnits is required for armed preflight",
+    );
+    expect(authorizeExecutionIntent({
+      policy: policy(),
+      intent: intent({ transactionMinimumProfit: 5n }),
+    })).to.include({ authorized: false, reason: "minimum-net-profit-floor" });
+    const raised = policy();
+    raised.markets[0].minimumNetProfitBaseUnits = "6";
+    expect(authorizeExecutionIntent({ policy: raised, intent: intent() }))
+      .to.include({ authorized: false, reason: "minimum-net-profit-floor" });
+    expect(authorizeExecutionIntent({
+      policy: policy(),
+      intent: intent({ maximumGasCostDepositToken: null }),
+    })).to.include({ authorized: false, reason: "missing-gas-cost-evidence" });
+  });
+
   it("requires an explicit token-profit floor when preflight is disabled", function () {
     const direct = policy();
     direct.markets[0].preflightMode = "disabled";
+    direct.markets[0].minimumNetProfitBaseUnits = null;
     expect(() => normalizeExecutionLaunchPolicy(direct)).to.throw(
       "minimumProfitBaseUnits is required",
     );

@@ -13,6 +13,7 @@ import { parseExecutorDeploymentManifest } from "../src/adapters/evm/manifestDep
 import { FileExecutionQueue } from "../src/adapters/persistence/fileExecutionQueue.js";
 import { FileExecutionLaunchPolicy } from "../src/adapters/persistence/fileExecutionLaunchPolicy.js";
 import { FileExecutionOutcomeStore } from "../src/adapters/persistence/fileExecutionOutcomeStore.js";
+import { FilePreparedExecutionIntentLog } from "../src/adapters/persistence/filePreparedExecutionIntentLog.js";
 import { auditedTransactionFeePolicyForChain } from "../src/app/services/auditedTransactionFeePolicy.js";
 import { createExecutionOpportunityHandler } from "../src/app/services/executionOpportunityOrchestrator.js";
 import { BSC_REVIEW_MARKETS } from "../src/config/markets/bscReviewMarkets.js";
@@ -265,6 +266,11 @@ export async function createFileBackedExecutionHandler({
     stateDirectory,
     context.chainId,
   );
+  const outputDirectory = requiredEnvironment(
+    environment,
+    "SHADOW_OUTPUT_DIRECTORY",
+    { absolute: true },
+  );
   const password = await readPrivateExecutionPassword({ passwordPath });
   const signer = await signerLoader({
     keystorePath,
@@ -277,6 +283,10 @@ export async function createFileBackedExecutionHandler({
   const outcomeStore = new FileExecutionOutcomeStore({
     directory: path.join(chainDirectory, "outcomes"),
   });
+  const recorder = new FilePreparedExecutionIntentLog({
+    logPath: path.join(outputDirectory, "prepared-intents.jsonl"),
+  });
+  await recorder.initialize();
   const feePolicy = auditedTransactionFeePolicyForChain(BigInt(context.chainId));
   const submitRpcClient = new HttpJsonRpcClient({
     url: submitRpcUrl,
@@ -293,6 +303,7 @@ export async function createFileBackedExecutionHandler({
       policyPath: launchPolicyPath,
     }),
     outcomeStore,
+    recorder,
     readRpcClient: context.executionRpcClient,
     signer,
     submitter: new RawTransactionRpcSubmitter({ rpcClient: submitRpcClient }),

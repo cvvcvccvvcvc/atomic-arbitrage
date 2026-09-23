@@ -7,6 +7,7 @@ import { prepareExecutionOpportunityBatch } from "./prepareExecutionOpportunityB
 import { authorizeExecutionIntent } from "./executionLaunchPolicy.js";
 import { readExecutionChainHead } from "./prepareFreshUnsignedExecutionIntent.js";
 import { reconcileExecutionIntentQueue } from "./reconcileExecutionIntentAction.js";
+import { performance } from "node:perf_hooks";
 
 function requireMethod(owner, method, label) {
   if (!owner || typeof owner[method] !== "function") {
@@ -100,6 +101,7 @@ export function createExecutionOpportunityHandler({
   submitter,
   auditorForMarket,
   feePolicyForMarket,
+  recorder = null,
   prepareBatch = prepareExecutionOpportunityBatch,
   reconcileQueue = reconcileExecutionIntentQueue,
   executeUnsignedBatch = executeUnsignedExecutionIntentBatch,
@@ -116,6 +118,10 @@ export function createExecutionOpportunityHandler({
   requireMethod(readRpcClient, "request", "readRpcClient");
   requireMethod(signer, "signTransaction", "signer");
   requireMethod(submitter, "submitRawTransaction", "submitter");
+  if (recorder !== null) {
+    requireMethod(recorder, "recordPreparedBatch", "recorder");
+    requireMethod(recorder, "recordExecutionResult", "recorder");
+  }
   for (const [value, label] of [
     [auditorForMarket, "auditorForMarket"],
     [feePolicyForMarket, "feePolicyForMarket"],
@@ -159,6 +165,10 @@ export function createExecutionOpportunityHandler({
                 runtimeHash: details.runtimeHash,
                 preflightMode: details.preflightMode,
                 transactionMinimumProfit: BigInt(details.transactionMinimumProfit),
+                maximumGasCostDepositToken:
+                  details.maximumGasCostDepositToken == null
+                    ? null
+                    : BigInt(details.maximumGasCostDepositToken),
                 gasLimit: BigInt(details.gasLimit),
                 transaction: transaction.toJSON(),
               },
@@ -185,6 +195,7 @@ export function createExecutionOpportunityHandler({
     },
 
     async executeBatch(opportunities) {
+      const preparationStartedAt = performance.now();
       const prepared = await prepareBatch({
         opportunities,
         chainId,
@@ -194,6 +205,14 @@ export function createExecutionOpportunityHandler({
         auditorForMarket,
         feePolicyForMarket,
       });
+      if (recorder !== null &&
+          (prepared.entries.length > 0 || prepared.skipped.length > 0)) {
+        await recorder.recordPreparedBatch({
+          chainId,
+          prepared,
+          preparationLatencyMs: performance.now() - preparationStartedAt,
+        });
+      }
       let failureSnapshot = null;
       const execution =
         prepared.entries.length === 0
@@ -247,6 +266,9 @@ export function createExecutionOpportunityHandler({
           typeof execution.stoppedReason !== "string")
       ) {
         throw new Error("execution submission result does not match prepared batch");
+      }
+      if (recorder !== null && prepared.entries.length > 0) {
+        await recorder.recordExecutionResult({ chainId, prepared, execution });
       }
       const results = preparedResults({ opportunities, prepared });
       const byMarket = new Map(

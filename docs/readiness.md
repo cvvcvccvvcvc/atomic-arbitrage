@@ -207,9 +207,17 @@ larger descriptor portfolios without adding work to the live decision path.
 Research audits retain gas estimation so the current per-market distribution
 can be measured. Production uses the armed policy's reviewed
 `maximumGasLimit` directly. `preflightMode: "required"` performs one final
-protected simulation; `preflightMode: "disabled"` omits it and therefore also
-requires `minimumProfitBaseUnits`. The completed long run must justify the cap
-and any direct floor before a policy is armed.
+protected simulation after the local gas-plus-net-floor gate; an armed market
+requires a positive, separately reviewed `minimumNetProfitBaseUnits` in
+settlement-token base units. Every calibration row names this field; a paused
+uncalibrated market may use `null`, but activation then fails closed.
+`preflightMode: "disabled"` omits the simulation and
+instead requires `minimumProfitBaseUnits`. The completed long run must justify
+each route's cap and floor before arming; a missing positive-state gas sample is
+not filled with another route's cap. Production writes a mode-`0600`
+`prepared-intents.jsonl` in its fresh `SHADOW_OUTPUT_DIRECTORY` before signing,
+then appends the batch submission result. Preserve it with the private outcome
+store for later latency, rejection, failed-gas, and realized-net analysis.
 
 Every execution process must see the policy through the same mounted
 directory, not through separate single-file bind mounts. Pause replaces the

@@ -27,6 +27,7 @@ function armedPolicy(marketIds, globalState = "armed") {
       maximumGasLimit: "120000",
       maximumFeePerGasWei: "10",
       preflightMode: "required",
+      minimumNetProfitBaseUnits: "1",
       maximumConsecutiveFailures: 2,
       requiredConfirmations: 2,
       maximumReplacementScanBlocks: 256,
@@ -44,7 +45,8 @@ function preparedIntent(marketId) {
     exactBlockNumber: 123,
     exactBlockHash: headHash,
     gasLimit: 120_000n,
-    transactionMinimumProfit: 1n,
+    transactionMinimumProfit: 2n,
+    maximumGasCostDepositToken: 1n,
     transaction: { gasPrice: 10n },
   };
 }
@@ -226,6 +228,7 @@ describe("execution opportunity orchestrator", function () {
   it("stops an unsigned batch tail when the operator pauses during submission", async function () {
     let policy = armedPolicy(["first", "second"]);
     let snapshotReads = 0;
+    const journal = [];
     const values = [opportunity("first"), opportunity("second")];
     const handler = createExecutionOpportunityHandler({
       chainId: 1n,
@@ -250,6 +253,17 @@ describe("execution opportunity orchestrator", function () {
       },
       signer: { async signTransaction() {} },
       submitter: { async submitRawTransaction() {} },
+      recorder: {
+        async recordPreparedBatch({ prepared, preparationLatencyMs }) {
+          expect(prepared.entries).to.have.length(2);
+          expect(preparationLatencyMs).to.be.at.least(0);
+          journal.push("prepared");
+        },
+        async recordExecutionResult({ execution }) {
+          expect(execution.stoppedReason).to.equal("global-paused");
+          journal.push("result");
+        },
+      },
       auditorForMarket() {},
       feePolicyForMarket() {},
       async prepareBatch() {
@@ -266,6 +280,7 @@ describe("execution opportunity orchestrator", function () {
       },
       async reconcileQueue() {},
       async executeUnsignedBatch({ entries, authorizeBeforeSubmission }) {
+        expect(journal).to.deep.equal(["prepared"]);
         const submitted = [];
         for (const { intent } of entries) {
           const decision = await authorizeBeforeSubmission(intent, {
@@ -288,6 +303,7 @@ describe("execution opportunity orchestrator", function () {
       ["skipped", "global-paused"],
     ]);
     expect(snapshotReads).to.equal(1);
+    expect(journal).to.deep.equal(["prepared", "result"]);
   });
 
   it("denies stale head, new failures, and changed reconciliation controls", async function () {
@@ -390,7 +406,8 @@ describe("execution opportunity orchestrator", function () {
               executorAddress,
               runtimeHash,
               preflightMode: "required",
-              transactionMinimumProfit: "1",
+              transactionMinimumProfit: "2",
+              maximumGasCostDepositToken: "1",
               gasLimit: "120000",
             },
           },
@@ -480,7 +497,8 @@ describe("execution opportunity orchestrator", function () {
               executorAddress,
               runtimeHash,
               preflightMode: "required",
-              transactionMinimumProfit: "1",
+              transactionMinimumProfit: "2",
+              maximumGasCostDepositToken: "1",
               gasLimit: "120000",
             },
           },

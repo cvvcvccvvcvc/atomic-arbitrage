@@ -171,6 +171,7 @@ export class FlarePoolFlashCandidateAuditor {
     selected,
     forceFresh = false,
     reviewedGasLimit = null,
+    minimumNetProfitBaseUnits = 1n,
   }) {
     if (spec?.chainId !== FLARE_CHAIN_ID) {
       throw new Error("Flare exact auditor only accepts Flare markets");
@@ -191,6 +192,7 @@ export class FlarePoolFlashCandidateAuditor {
       localProfit: selected.plan.localNetProfitBaseUnits,
       fingerprint: selected.plan.marketFingerprint,
       reviewedGasLimit,
+      minimumNetProfitBaseUnits,
     });
     const previous = this.#audits.get(spec.id);
     if (
@@ -224,6 +226,7 @@ export class FlarePoolFlashCandidateAuditor {
       gasPriceWei,
       gasLimitMultiplierBps: this.#gasLimitMultiplierBps,
       reviewedGasLimit,
+      minimumNetProfitBaseUnits,
       estimateExecution: ({ minimumProfit }) =>
         this.#estimate({ ...common, minimumProfit }),
       simulateExecution: ({ minimumProfit, gasLimit }) =>

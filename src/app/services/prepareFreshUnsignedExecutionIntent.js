@@ -2,6 +2,7 @@ import {
   buildDirectUnsignedExecutionIntent,
   buildUnsignedExecutionIntent,
 } from "./buildUnsignedExecutionIntent.js";
+import { performance } from "node:perf_hooks";
 import { requiresAdditionalNativeFee } from "./executionLaunchPolicy.js";
 
 const HASH = /^0x[0-9a-f]{64}$/iu;
@@ -56,6 +57,7 @@ function validateCandidate({
   reviewedGasLimit,
   preflightMode,
   minimumProfitBaseUnits,
+  minimumNetProfitBaseUnits,
   maximumFeePerGasWei,
   additionalNativeFeeUpperBoundWei,
 }) {
@@ -79,6 +81,13 @@ function validateCandidate({
   }
   if (preflightMode === "required" && typeof auditor?.audit !== "function") {
     throw new TypeError("preflight auditor must implement audit");
+  }
+  if (
+    preflightMode === "required" &&
+    (typeof minimumNetProfitBaseUnits !== "bigint" ||
+      minimumNetProfitBaseUnits <= 0n)
+  ) {
+    throw new TypeError("minimumNetProfitBaseUnits must be positive in preflight mode");
   }
   if (preflightMode === "disabled") {
     if (
@@ -143,6 +152,7 @@ export async function prepareFreshExecutionEvidence({
   reviewedGasLimit = null,
   preflightMode = "required",
   minimumProfitBaseUnits = null,
+  minimumNetProfitBaseUnits = 1n,
   maximumFeePerGasWei = null,
   additionalNativeFeeUpperBoundWei = null,
 }) {
@@ -155,6 +165,7 @@ export async function prepareFreshExecutionEvidence({
     reviewedGasLimit,
     preflightMode,
     minimumProfitBaseUnits,
+    minimumNetProfitBaseUnits,
     maximumFeePerGasWei,
     additionalNativeFeeUpperBoundWei,
   });
@@ -208,6 +219,7 @@ export async function prepareFreshExecutionEvidence({
       additionalNativeFeeUpperBoundWei,
     });
   }
+  const auditStartedAt = performance.now();
   const audit = await auditor.audit({
     spec,
     block: exactBlock,
@@ -216,12 +228,15 @@ export async function prepareFreshExecutionEvidence({
     routePlans,
     forceFresh: true,
     reviewedGasLimit,
+    minimumNetProfitBaseUnits,
   });
+  const auditLatencyMs = performance.now() - auditStartedAt;
   if (audit?.executable !== true || audit?.gasProfitable !== true) {
     return Object.freeze({
       ready: false,
       reason: audit?.reason ?? "fresh-audit-not-gas-profitable",
       audit,
+      auditLatencyMs,
     });
   }
   return Object.freeze({
@@ -231,6 +246,7 @@ export async function prepareFreshExecutionEvidence({
     chainId,
     exactBlock,
     audit,
+    auditLatencyMs,
     feePolicy,
     maximumFeePerGasWei,
   });
@@ -303,6 +319,7 @@ export async function prepareFreshUnsignedExecutionIntent({
   reviewedGasLimit = null,
   preflightMode = "required",
   minimumProfitBaseUnits = null,
+  minimumNetProfitBaseUnits = 1n,
   maximumFeePerGasWei = null,
   additionalNativeFeeUpperBoundWei = null,
 }) {
@@ -315,6 +332,7 @@ export async function prepareFreshUnsignedExecutionIntent({
     reviewedGasLimit,
     preflightMode,
     minimumProfitBaseUnits,
+    minimumNetProfitBaseUnits,
     maximumFeePerGasWei,
     additionalNativeFeeUpperBoundWei,
   });
@@ -332,6 +350,7 @@ export async function prepareFreshUnsignedExecutionIntent({
     reviewedGasLimit,
     preflightMode,
     minimumProfitBaseUnits,
+    minimumNetProfitBaseUnits,
     maximumFeePerGasWei,
     additionalNativeFeeUpperBoundWei,
   });

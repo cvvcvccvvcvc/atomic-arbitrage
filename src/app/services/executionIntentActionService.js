@@ -96,6 +96,10 @@ function persistedDetails(
     auditedGasPriceWei: intent.auditedGasPriceWei.toString(),
     additionalNativeCostWei: intent.additionalNativeCostWei.toString(),
     transactionMinimumProfit: intent.transactionMinimumProfit.toString(),
+    maximumGasCostDepositToken:
+      intent.maximumGasCostDepositToken == null
+        ? null
+        : intent.maximumGasCostDepositToken.toString(),
     exactProfit: intent.exactProfit === null ? null : intent.exactProfit.toString(),
     preflightMode: normalizedPreflightMode,
     runtimeHash: intent.runtimeHash,

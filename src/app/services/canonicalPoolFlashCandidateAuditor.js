@@ -153,6 +153,7 @@ export class CanonicalPoolFlashCandidateAuditor {
     routePlans = null,
     forceFresh = false,
     reviewedGasLimit = null,
+    minimumNetProfitBaseUnits = 1n,
   }) {
     requireCanonicalBlock(block);
     if (typeof forceFresh !== "boolean") {
@@ -182,6 +183,7 @@ export class CanonicalPoolFlashCandidateAuditor {
       localProfit: selected.plan.localNetProfitBaseUnits,
       fingerprint: selected.plan.marketFingerprint,
       reviewedGasLimit,
+      minimumNetProfitBaseUnits,
     });
     const previous = this.#audits.get(spec.id);
     if (
@@ -216,6 +218,7 @@ export class CanonicalPoolFlashCandidateAuditor {
       gasPriceWei,
       gasLimitMultiplierBps: this.#gasLimitMultiplierBps,
       reviewedGasLimit,
+      minimumNetProfitBaseUnits,
       estimateReviewedExecution: this.#estimateReviewedExecution,
       estimateExecution: ({ minimumProfit, gasLimit }) =>
         this.#estimate({

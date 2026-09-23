@@ -183,6 +183,7 @@ describe("canonical execution runtime", function () {
       EXECUTION_KEYSTORE_FILE: keystorePath,
       EXECUTION_KEYSTORE_PASSWORD_FILE: passwordPath,
       EXECUTION_SUBMIT_RPC_URL: "https://submit.example",
+      SHADOW_OUTPUT_DIRECTORY: directory,
     };
     const handler = await createFileBackedExecutionHandler({
       environment,
@@ -221,6 +222,22 @@ describe("canonical execution runtime", function () {
         result: { kind: "skipped", reason: "global-paused" },
       },
     ]);
+    const productionLog = path.join(directory, "prepared-intents.jsonl");
+    expect((await stat(productionLog)).mode & 0o077).to.equal(0);
+    const [record] = (await readFile(productionLog, "utf8")).trim().split("\n").map(JSON.parse);
+    expect(record).to.include({ kind: "prepared-execution-batch", chainId: "8453" });
+    expect(record.skipped[0]).to.include({
+      marketId: "base-usdc-weth",
+      reason: "global-paused",
+      conflictsWith: null,
+      localProfitBaseUnits: null,
+      routeId: null,
+      fundingId: null,
+      auditLatencyMs: null,
+      reviewedGasLimit: null,
+      maximumGasCostDepositToken: null,
+      exactNetAfterMaximumGas: null,
+    });
   });
 
   it("keeps fallback reads separate from the dedicated submit transport", async function () {
@@ -240,6 +257,7 @@ describe("canonical execution runtime", function () {
         EXECUTION_KEYSTORE_FILE: keystorePath,
         EXECUTION_KEYSTORE_PASSWORD_FILE: passwordPath,
         EXECUTION_SUBMIT_RPC_URL: "https://submit.example",
+        SHADOW_OUTPUT_DIRECTORY: directory,
       },
       context: {
         chainId: 8_453,
@@ -280,6 +298,7 @@ describe("canonical execution runtime", function () {
           EXECUTION_KEYSTORE_FILE: path.join(directory, "operator.json"),
           EXECUTION_KEYSTORE_PASSWORD_FILE: path.join(directory, "password"),
           EXECUTION_SUBMIT_RPC_URL: "https://submit.example",
+          SHADOW_OUTPUT_DIRECTORY: directory,
         },
         context: {
           chainId: 8_453,
@@ -343,6 +362,7 @@ describe("canonical execution runtime", function () {
             maximumFeePerGasWei: "1000000000",
             preflightMode: "required",
             minimumProfitBaseUnits: null,
+            minimumNetProfitBaseUnits: "1",
             maximumConsecutiveFailures: 2,
             requiredConfirmations: 2,
             maximumReplacementScanBlocks: 20,
@@ -429,5 +449,24 @@ describe("canonical execution runtime", function () {
     const encoded = await readFile(logPath, "utf8");
     expect(encoded).to.include(`"unsignedTransactionHash":"0x${"55".repeat(32)}"`);
     expect(encoded).not.to.include("unsignedSerialized");
+    await composition.recorder.recordExecutionResult({
+      chainId: 8_453n,
+      prepared: {
+        entries: [{
+          opportunity: { marketId },
+          intent: { unsignedTransactionHash: `0x${"55".repeat(32)}` },
+        }],
+      },
+      execution: {
+        submitted: [{ transactionHash: `0x${"66".repeat(32)}` }],
+        stoppedReason: null,
+      },
+    });
+    const [, outcome] = (await readFile(logPath, "utf8")).trim().split("\n").map(JSON.parse);
+    expect(outcome).to.include({ kind: "execution-batch-result", chainId: "8453" });
+    expect(outcome.submitted).to.deep.equal([{
+      marketId,
+      transactionHash: `0x${"66".repeat(32)}`,
+    }]);
   });
 });

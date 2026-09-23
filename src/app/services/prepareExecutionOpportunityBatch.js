@@ -41,11 +41,12 @@ function unsignedQuantity(value, label) {
   return parsed;
 }
 
-function skip(opportunity, reason) {
+function skip(opportunity, reason, evidence = null) {
   return Object.freeze({
     marketId: opportunity?.marketId ?? null,
     opportunity,
     reason,
+    ...(evidence === null ? {} : { evidence }),
   });
 }
 
@@ -208,6 +209,7 @@ export async function prepareExecutionOpportunityBatch({
         reviewedGasLimit: entry.marketPolicy.maximumGasLimit,
         preflightMode: entry.marketPolicy.preflightMode,
         minimumProfitBaseUnits: entry.marketPolicy.minimumProfitBaseUnits,
+        minimumNetProfitBaseUnits: entry.marketPolicy.minimumNetProfitBaseUnits,
         maximumFeePerGasWei: entry.marketPolicy.maximumFeePerGasWei,
         additionalNativeFeeUpperBoundWei:
           entry.marketPolicy.additionalNativeFeeUpperBoundWei,
@@ -222,6 +224,7 @@ export async function prepareExecutionOpportunityBatch({
         skip(
           entry.opportunity,
           entry.evidence.reason ?? "fresh-intent-unavailable",
+          entry.evidence,
         ),
       );
       continue;

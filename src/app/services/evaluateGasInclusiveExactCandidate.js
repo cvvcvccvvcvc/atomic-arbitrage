@@ -21,6 +21,7 @@ export async function evaluateGasInclusiveExactCandidate({
   gasPriceWei,
   gasLimitMultiplierBps = 12_000n,
   reviewedGasLimit = null,
+  minimumNetProfitBaseUnits = 1n,
   estimateReviewedExecution = false,
   estimateExecution,
   simulateExecution,
@@ -28,6 +29,7 @@ export async function evaluateGasInclusiveExactCandidate({
 }) {
   requireBigInt("localProfit", localProfit, { positive: true });
   requireBigInt("gasPriceWei", gasPriceWei, { positive: true });
+  requireBigInt("minimumNetProfitBaseUnits", minimumNetProfitBaseUnits, { positive: true });
   requireBigInt("gasLimitMultiplierBps", gasLimitMultiplierBps, {
     positive: true,
   });
@@ -121,7 +123,7 @@ export async function evaluateGasInclusiveExactCandidate({
       positive: true,
     });
   }
-  const transactionMinimumProfit = maximumGasCostDepositToken + 1n;
+  const transactionMinimumProfit = maximumGasCostDepositToken + minimumNetProfitBaseUnits;
   if (localProfit < transactionMinimumProfit) {
     return Object.freeze({
       executable: true,
