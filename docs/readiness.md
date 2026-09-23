@@ -103,7 +103,10 @@ across 53 of 137 directions. Base accounted for 1,732 episodes, HyperEVM 635,
 Sonic 154, Citrea 56, Ethereum 15, and BSC 2; Flare and Ink had none in their
 observed windows. This is a shadow opportunity count, not realized trades or
 additive portfolio profit: repeated blocks and overlapping markets may describe
-the same executable state. It does not close the submission or gas-cap gates.
+the same executable state. The observed peak was 11 gas-positive directions
+on one Base block and six on one HyperEVM block; a launch rehearsal must
+exercise at least that concurrent preflight load. It does not close the
+submission or gas-cap gates.
 
 Shadow audits only locally positive plans to conserve RPC. Repeating an
 unprofitable state cannot obtain successful full-path gas; reverted gas is not
