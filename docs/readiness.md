@@ -42,10 +42,11 @@ production runtimes, replacing the shadow processes, and measure startup peaks
 before the first live activation; otherwise move the wave to a larger host.
 
 The reviewed fee-envelope selection is EIP-1559 for Ethereum, Flare, Sonic,
-HyperEVM, Citrea, and Base, and legacy for BSC. A read-only current-head probe
-on 2026-09-17 found positive `baseFeePerGas` and accepted EIP-1559 call fields
-on the first six networks; BSC accepted the fields but reported a zero base fee,
-so it keeps the simpler legacy envelope. Neither path raises the price above
+HyperEVM, Citrea, Base, and Ink, and legacy for BSC. A read-only current-head
+probe on 2026-09-17 found positive `baseFeePerGas` and accepted EIP-1559 call
+fields on the first six networks; Ink was verified separately. BSC accepted
+the fields but reported a zero base fee, so it keeps the simpler legacy
+envelope. Neither path raises the price above
 the value already included in exact PnL.
 
 A 2026-09-20 Base production-path probe ran all 57 reviewed markets with a
@@ -252,8 +253,9 @@ upper bounds for each unsigned deployment. Citrea preparation traces each
 constructor at the pinned block and reserves a conservative L1 state-diff fee
 from touched accounts and storage slots; a missing or inconsistent trace
 blocks signing. Citrea does not count deployed code bytes in that diff.
-`DEPLOYMENT_ADDITIONAL_NETWORK_FEE_RESERVE_WEI` remains available for fee-rate
-changes before later transactions in a wave. These network fees are added to
+The run script requires an explicit non-negative
+`DEPLOYMENT_ADDITIONAL_NETWORK_FEE_RESERVE_WEI` for fee-rate changes before
+later transactions in a wave; zero is allowed. These network fees are added to
 the required deployer balance because the EVM gas limit alone does not cover them.
 
 Before any deployment signature, the persisted wave is parsed back through its
