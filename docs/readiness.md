@@ -36,10 +36,11 @@ market-by-market rollout would disclose the strategy before coverage is live
 and is not the intended operating procedure.
 
 On the current 4 GiB host, the eight read-only collectors occupy about 2.3 GiB
-of container memory (2026-09-23 sample). Do not overlap a second complete set
-of production collectors with them. Rehearse a staged handoff to paused
-production runtimes, replacing the shadow processes, and measure startup peaks
-before the first live activation; otherwise move the wave to a larger host.
+of container memory (2026-09-23 sample). The limit is simultaneous duplicate
+collectors, not replacement: stop each shadow before starting its matching
+paused production runtime. Measure memory and startup peaks after every
+replacement before the first live activation; move to a larger host only if
+the complete replacement set does not fit with headroom.
 
 The reviewed fee-envelope selection is EIP-1559 for Ethereum, Flare, Sonic,
 HyperEVM, Citrea, Base, and Ink, and legacy for BSC. A read-only current-head
@@ -69,8 +70,12 @@ head check before approving a per-market direct-mode exception.
 The 2026-09-23 01:40 UTC interim eight-network archive has no successful
 execution-gas estimate for 72 of 137 reviewed directions. Those markets
 had no locally positive observation in that archive, so no exact audit was
-triggered. They still need a reviewed gas cap before activation; borrowing a
-neighboring market's maximum is not evidence of their own worst-case route.
+triggered. Shadow intentionally audits only locally positive plans to conserve
+RPC; repeated calls against an unprofitable state can only measure gas up to a
+revert, not successful full-path gas. Calibrate missing markets in bounded
+fixed-state fork experiments or approve an explicit conservative cap and its
+opportunity loss. They still need a reviewed gas cap before activation;
+borrowing a neighboring market's maximum is not evidence of its own route.
 A read-only Ethereum `debug_traceCall` with transient executor state overrides
 reached the exit on five such routes, but all five reverted at `Too little
 received`. Their measured 665k–826k gas covers only the failed path and cannot
