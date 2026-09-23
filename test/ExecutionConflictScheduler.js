@@ -160,6 +160,11 @@ describe("execution conflict scheduler", function () {
     expect(scheduled.selected.map(({ marketId }) => marketId)).to.deep.equal([
       "richer",
     ]);
+    expect(scheduleExecutionOpportunities({
+      opportunities: [richer, older],
+      priorityForMarket,
+      economicValueForOpportunity,
+    }).selected.map(({ marketId }) => marketId)).to.deep.equal(["richer"]);
 
     const incomparable = scheduleExecutionOpportunities({
       opportunities: [older, richer],

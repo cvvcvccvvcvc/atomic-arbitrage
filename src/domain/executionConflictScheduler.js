@@ -240,7 +240,7 @@ function maximumIndependentComponent(component, adjacency, entries) {
 
 /**
  * Selects compatible markets. When every member of a conflict component has
- * fresh net profit in the same asset, maximize that profit; otherwise maximize
+ * supplied net profit in the same asset, maximize that profit; otherwise maximize
  * compatible count. Explicit priorities break ties and determine nonce order.
  */
 export function scheduleExecutionOpportunities({
