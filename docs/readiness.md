@@ -390,6 +390,21 @@ of the number of configured endpoints; an explicit
 Current network aliases belong to
 `providerEnvironment` in market descriptors and to
 `src/config/configuredRpcUrls.js`.
+
+For Chainstack, count each WSS log/head notification as one request, not just
+HTTP calls; see its [RU rules](https://docs.chainstack.com/docs/request-units).
+An observed 2026-09-23 hour across Base, HyperEVM, Sonic, BSC, and Ethereum
+projected about 99m requests/30 days at a constant rate, far above Growth's
+20m included RU. BSC alone accounted for about 61k/hour and was stopped
+cleanly after a three-day shadow: only two overlapping gas-positive episodes
+appeared in 4.44m market-block observations. Remaining paid shadows project
+about 55m requests/30 days at that hour's rate. These are traffic estimates,
+not Chainstack's billing records; review the dashboard before authorizing
+continuous production subscriptions or additional spend.
+A bounded full-Base HTTP polling probe fell behind live blocks under the
+current host load, so do not switch transports solely to reduce RU without
+freshness and event-parity evidence.
+
 Network exact-shadow wrappers use the first configured reviewed HTTP alias only
 when `SHADOW_EXACT_RPC_URL` is absent. If none exists, startup fails with the
 missing exact-role name instead of converting an absent value into a URL.
