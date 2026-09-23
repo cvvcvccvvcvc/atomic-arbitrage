@@ -52,6 +52,13 @@ probe validates the local same-head handoff and bounded queue only: its final
 adapter deliberately skipped candidates, so deployed preflight, signing, and
 submission remain release gates.
 
+The replacement Base exact shadow's first 1,000 blocks had 1,240 fresh
+transient audits; their preparation, estimate, and call latency was about
+0.69 seconds at p50 and 2.40 seconds at p95. This is a warning for the
+same-head send window, not a deployed-executor latency measurement. Measure
+fresh deployed preflight and the fraction of candidates rejected by the final
+head check before approving a per-market direct-mode exception.
+
 A matching 2026-09-20 Citrea production-path probe covered all seven reviewed
 markets through the HTTP-poll transport. It committed 18 blocks and evaluated
 19 current-head projections with zero gaps, RPC errors, projection failures, or
