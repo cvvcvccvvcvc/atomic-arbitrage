@@ -69,16 +69,18 @@ same-head send window, not a deployed-executor latency measurement. Measure
 fresh deployed preflight and the fraction of candidates rejected by the final
 head check before approving a per-market direct-mode exception.
 
-The eight-network archive through 2026-09-23 11:15 UTC has at least one fresh,
-successful full-route execution-gas estimate for 69 of 137 directions. Earlier
-compatible archives add three historical-only directions (Base USDC/MRDN,
-Base WMTX/WETH, and Ink USDC.e/WETH), leaving 65 without an archival estimate.
-Five of those 65 were skipped throughout the current window by deposit or quote
-capacity limits; the other 60 had evaluated states but no locally positive
+The eight closed network archives through 2026-09-23 14:56 UTC have at least
+one fresh, successful full-route execution-gas estimate for 73 of 137 directions.
+The final hours added Base USDC/WTCOIN, WETH/WOLF, WSTETH/WETH, and Citrea
+CTR/SUMA. Earlier compatible archives add three historical-only directions
+(Base USDC/MRDN,
+Base WMTX/WETH, and Ink USDC.e/WETH), leaving 61 without an archival estimate.
+Five of those 61 were skipped throughout the final window by deposit or quote
+capacity limits; the other 56 had evaluated states but no locally positive
 signal. A pinned BSC fork subsequently produced successful full-cycle receipts
 for five of these previously unmeasured directions; two existing Base Morpho
 fork cycles add the direct WETH/MCADE and paired-principal MCADE/WETH routes.
-That leaves 58 without any successful full-route gas sample. The historical
+That leaves 54 without any successful full-route gas sample. The historical
 Ink estimate predates its fee-pricing correction, so it is gas evidence only,
 not current net-profit evidence. These observations are not approved production
 caps: some directions have only one or a few samples, and repeated samples
@@ -100,18 +102,19 @@ fork fixture removes liquidity from the Aerodrome Classic exit to create a
 profitable state. These are full execution-path observations, not realistic
 market-frequency evidence or reviewed limits.
 
-A read-only economic pass over the same eight non-overlapping archive snapshots
-through 2026-09-23 11:15 UTC found 2,594 contiguous gas-positive episodes
-across 53 of 137 directions. Base accounted for 1,732 episodes, HyperEVM 635,
-Sonic 154, Citrea 56, Ethereum 15, and BSC 2; Flare and Ink had none in their
+A read-only economic pass over the eight non-overlapping closed archives
+through 2026-09-23 14:56 UTC found 3,472 contiguous gas-positive episodes
+across 57 of 137 directions. Base accounted for 2,293 episodes, HyperEVM 867,
+Sonic 235, Citrea 60, Ethereum 15, and BSC 2; Flare and Ink had none in their
 observed windows. This is a shadow opportunity count, not realized trades or
 additive portfolio profit: repeated blocks and overlapping markets may describe
-the same executable state. The observed peak was 11 gas-positive directions
+the same executable state. The observed peak was 12 gas-positive directions
 on one Base block and six on one HyperEVM block; a launch rehearsal must
 exercise at least that concurrent preflight load. It does not close the
 submission or gas-cap gates.
 
-A read-only sensitivity pass over fresh, gas-positive exact audits retained
+An earlier 11:15 UTC sensitivity pass over fresh, gas-positive exact audits
+retained
 44,864/45,152 signals under hypothetical per-market limits of 120% of the
 observed successful gas maximum. Its 288 rejected signals are approximate:
 OP Stack extra fees and token conversion do not scale linearly with gas limit,
