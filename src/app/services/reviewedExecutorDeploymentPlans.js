@@ -1,6 +1,6 @@
 import { getAddress } from "ethers";
 
-import { supportsBaseExecutionGasPricing } from "../../adapters/base/priceBaseExecutionGas.js";
+import { supportsOpStackExecutionGasPricing } from "../../adapters/evm/priceOpStackExecutionGas.js";
 import {
   supportsDirectWrappedNativeGasPricing,
   supportsReviewedWrappedNativeGasPricing,
@@ -73,7 +73,7 @@ function morphoPlans() {
       }),
     });
     const gasReady = spec.chainId === 8453
-      ? supportsBaseExecutionGasPricing({ spec, selected })
+      ? supportsOpStackExecutionGasPricing({ spec, selected })
       : supportsDirectWrappedNativeGasPricing({
           spec,
           selected,

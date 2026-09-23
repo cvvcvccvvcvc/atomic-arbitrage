@@ -44,9 +44,9 @@ import { CitreaPoolFlashCandidateAuditor } from "../src/app/services/citreaPoolF
 import { InkPoolFlashCandidateAuditor } from "../src/app/services/inkPoolFlashCandidateAuditor.js";
 import { CanonicalMorphoV3CandidateAuditor } from "../src/app/services/canonicalMorphoV3CandidateAuditor.js";
 import {
-  priceBaseExecutionGas,
-  supportsBaseExecutionGasPricing,
-} from "../src/adapters/base/priceBaseExecutionGas.js";
+  priceOpStackExecutionGas,
+  supportsOpStackExecutionGasPricing,
+} from "../src/adapters/evm/priceOpStackExecutionGas.js";
 import {
   priceDirectWrappedNativeExecutionGas,
   priceReviewedWrappedNativeExecutionGas,
@@ -614,7 +614,7 @@ if (exactAuditProfile !== undefined) {
               isCandidateSupported: (input) =>
                 supportsMorphoV3Candidate(input) &&
                 (chainId === 8453
-                  ? supportsBaseExecutionGasPricing(input)
+                  ? supportsOpStackExecutionGasPricing(input)
                   : supportsDirectWrappedNativeGasPricing({
                         ...input,
                         wrappedNativeAddress,
@@ -625,7 +625,7 @@ if (exactAuditProfile !== undefined) {
                     })),
               priceNativeCost: (input) =>
                 chainId === 8453
-                  ? priceBaseExecutionGas({ ...input, priceMultiplierBps })
+                  ? priceOpStackExecutionGas({ ...input, priceMultiplierBps })
                   : supportsDirectWrappedNativeGasPricing({
                         spec: input.spec,
                         selected: input.selected,

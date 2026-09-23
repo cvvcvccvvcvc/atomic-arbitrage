@@ -107,9 +107,9 @@ the direct USDC exits, VVV through USDC, and cbBTC for the KIBBLE two-hop exit.
 It also covers all 21 HyperEVM routes and all 10 Ethereum routes. Ethereum
 includes direct and two-hop Uniswap V3, Router02, Sushi V2, Pancake V3
 Router02, and Uniswap V2 exits. A locally superior unsupported route is
-recorded but cannot trigger exact audit. Base pricing adds conservative OP Stack
-data/operator fees; every token conversion is quoted from pinned local pool
-state and adds no candidate-time RPC call.
+recorded but cannot trigger exact audit. Base and Ink price the OP Stack L1
+data and operator fee upper bounds alongside execution gas through the pinned
+gas-price oracle; token conversion uses the coherent local pool state.
 
 The Flare auditor creates the immutable pool-flash executor through state
 override. It converts native gas to the deposit token using a reviewed local
@@ -175,9 +175,11 @@ Router02 uses its no-deadline calldata shape. Slipstream bindings pin the
 router runtime, tick spacing, token pair, and router factory; this prevents a
 valid router for a different Slipstream factory from passing construction and
 then reverting during the swap. WETH is the native-gas settlement asset, with
-one reviewed auxiliary WETH/USD₮0 pool for the kBTC direction. Fixed-state
-calls and a pinned fork drove every path through flash, Vault, exit, repayment,
-and the final economic guard.
+one reviewed auxiliary WETH/USD₮0 pool for the kBTC direction. The pinned
+OP Stack fee-oracle call is part of both research and production-fresh exact
+pricing; a reviewed direct-mode profit floor must also cover these fees.
+Fixed-state calls and a pinned fork drove every path through flash, Vault,
+exit, repayment, and the final economic guard.
 
 Both profiles produce read-only evidence. A cached successful audit is never
 authorization for a later transaction.

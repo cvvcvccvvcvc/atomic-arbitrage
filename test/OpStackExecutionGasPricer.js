@@ -2,10 +2,10 @@ import { expect } from "chai";
 import { Interface } from "ethers";
 
 import {
-  priceBaseExecutionGas,
-  readBaseAdditionalFeeUpperBounds,
-  supportsBaseExecutionGasPricing,
-} from "../src/adapters/base/priceBaseExecutionGas.js";
+  priceOpStackExecutionGas,
+  readOpStackAdditionalFeeUpperBounds,
+  supportsOpStackExecutionGasPricing,
+} from "../src/adapters/evm/priceOpStackExecutionGas.js";
 
 const oracle = new Interface([
   "function getL1FeeUpperBound(uint256 unsignedTxSize) view returns (uint256)",
@@ -44,7 +44,7 @@ function rpcClient() {
   };
 }
 
-describe("Base execution gas pricing", function () {
+describe("OP Stack execution gas pricing", function () {
   it("admits a direct Vault pair or an explicit reviewed gas route", function () {
     const selected = { route: { poolIds: ["pancake-1bp"] } };
     const wethUsdc = {
@@ -55,10 +55,10 @@ describe("Base execution gas pricing", function () {
       },
     };
     expect(
-      supportsBaseExecutionGasPricing({ spec: wethUsdc, selected }),
+      supportsOpStackExecutionGasPricing({ spec: wethUsdc, selected }),
     ).to.equal(true);
     expect(
-      supportsBaseExecutionGasPricing({
+      supportsOpStackExecutionGasPricing({
         spec: {
           vaultSpec: {
             expectedDepositTokenIndex: 1,
@@ -70,7 +70,7 @@ describe("Base execution gas pricing", function () {
       }),
     ).to.equal(false);
     expect(
-      supportsBaseExecutionGasPricing({
+      supportsOpStackExecutionGasPricing({
         spec: {
           vaultSpec: {
             expectedDepositTokenIndex: 1,
@@ -89,7 +89,7 @@ describe("Base execution gas pricing", function () {
       }),
     ).to.equal(true);
     expect(
-      supportsBaseExecutionGasPricing({
+      supportsOpStackExecutionGasPricing({
         spec: wethUsdc,
         selected: { route: { poolIds: ["first", "second"] } },
       }),
@@ -98,7 +98,7 @@ describe("Base execution gas pricing", function () {
 
   it("reads L1 and operator upper bounds in one pinned multicall", async function () {
     expect(
-      await readBaseAdditionalFeeUpperBounds({
+      await readOpStackAdditionalFeeUpperBounds({
         rpcClient: rpcClient(),
         blockParameter: "0x64",
         gasLimit: 120n,
@@ -112,7 +112,7 @@ describe("Base execution gas pricing", function () {
   });
 
   it("quotes total native fees into USDC and applies the price reserve", async function () {
-    const amount = await priceBaseExecutionGas({
+    const amount = await priceOpStackExecutionGas({
       nativeCostWei: 100n,
       gasLimit: 120n,
       rpcClient: rpcClient(),
@@ -142,8 +142,8 @@ describe("Base execution gas pricing", function () {
     expect(amount).to.equal(303n);
   });
 
-  it("prices Base fees through a separate reviewed local route", async function () {
-    const amount = await priceBaseExecutionGas({
+  it("prices OP Stack fees through a separate reviewed local route", async function () {
+    const amount = await priceOpStackExecutionGas({
       nativeCostWei: 100n,
       gasLimit: 120n,
       rpcClient: rpcClient(),

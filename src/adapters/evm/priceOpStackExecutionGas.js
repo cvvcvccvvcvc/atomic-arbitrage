@@ -1,12 +1,12 @@
 import { Interface, getAddress } from "ethers";
 
-import { MULTICALL3_ADDRESS } from "../evm/readMulticall3.js";
+import { MULTICALL3_ADDRESS } from "./readMulticall3.js";
 import {
   priceDirectWrappedNativeExecutionGas,
   priceReviewedWrappedNativeExecutionGas,
   supportsDirectWrappedNativeGasPricing,
   supportsReviewedWrappedNativeGasPricing,
-} from "../evm/priceDirectWrappedNativeExecutionGas.js";
+} from "./priceDirectWrappedNativeExecutionGas.js";
 
 const GAS_PRICE_ORACLE = "0x420000000000000000000000000000000000000F";
 const GAS_PRICE_ORACLE_INTERFACE = new Interface([
@@ -23,25 +23,25 @@ function requirePositiveBigInt(name, value) {
   }
 }
 
-const BASE_WRAPPED_NATIVE = getAddress(
+const OP_STACK_WRAPPED_NATIVE = getAddress(
   "0x4200000000000000000000000000000000000006",
 );
 
-export function supportsBaseExecutionGasPricing({ spec, selected }) {
+export function supportsOpStackExecutionGasPricing({ spec, selected }) {
   return (
     supportsDirectWrappedNativeGasPricing({
       spec,
       selected,
-      wrappedNativeAddress: BASE_WRAPPED_NATIVE,
+      wrappedNativeAddress: OP_STACK_WRAPPED_NATIVE,
     }) ||
     supportsReviewedWrappedNativeGasPricing({
       spec,
-      wrappedNativeAddress: BASE_WRAPPED_NATIVE,
+      wrappedNativeAddress: OP_STACK_WRAPPED_NATIVE,
     })
   );
 }
 
-export async function readBaseAdditionalFeeUpperBounds({
+export async function readOpStackAdditionalFeeUpperBounds({
   rpcClient,
   blockParameter,
   gasLimit,
@@ -94,8 +94,8 @@ export async function readBaseAdditionalFeeUpperBounds({
   });
 }
 
-/** Prices Base execution gas in the market deposit token at one pinned state. */
-export async function priceBaseExecutionGas({
+/** Prices OP Stack execution, L1 data, and operator fees at one pinned state. */
+export async function priceOpStackExecutionGas({
   nativeCostWei,
   gasLimit,
   rpcClient,
@@ -111,7 +111,7 @@ export async function priceBaseExecutionGas({
   if (typeof priceMultiplierBps !== "bigint" || priceMultiplierBps < 10_000n) {
     throw new TypeError("priceMultiplierBps must be at least 10000");
   }
-  const bounds = await readBaseAdditionalFeeUpperBounds({
+  const bounds = await readOpStackAdditionalFeeUpperBounds({
     rpcClient,
     blockParameter,
     gasLimit,
@@ -123,13 +123,13 @@ export async function priceBaseExecutionGas({
     nativeCostWei: totalNativeCostWei,
     spec,
     marketView,
-    wrappedNativeAddress: BASE_WRAPPED_NATIVE,
+    wrappedNativeAddress: OP_STACK_WRAPPED_NATIVE,
     priceMultiplierBps,
   };
   return supportsDirectWrappedNativeGasPricing({
     spec,
     selected,
-    wrappedNativeAddress: BASE_WRAPPED_NATIVE,
+    wrappedNativeAddress: OP_STACK_WRAPPED_NATIVE,
   })
     ? priceDirectWrappedNativeExecutionGas({ ...input, selected })
     : priceReviewedWrappedNativeExecutionGas(input);

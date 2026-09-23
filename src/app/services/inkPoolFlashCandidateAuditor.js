@@ -1,14 +1,11 @@
 import { getAddress } from "ethers";
 
 import {
-  priceDirectWrappedNativeExecutionGas,
-  priceReviewedWrappedNativeExecutionGas,
-  supportsDirectWrappedNativeGasPricing,
-  supportsReviewedWrappedNativeGasPricing,
-} from "../../adapters/evm/priceDirectWrappedNativeExecutionGas.js";
+  priceOpStackExecutionGas,
+  supportsOpStackExecutionGasPricing,
+} from "../../adapters/evm/priceOpStackExecutionGas.js";
 import {
   INK_CHAIN_ID,
-  INK_TOKENS,
   inkPoolFlashExecutorConfiguration,
   supportsInkPoolFlashExecutor,
 } from "../../config/markets/inkReviewMarkets.js";
@@ -28,15 +25,7 @@ export function supportsInkPoolFlashCandidate({ spec, selected }) {
     Array.isArray(routePools) &&
     routePools.length === 1 &&
     routePools[0] === exit.id &&
-    (supportsDirectWrappedNativeGasPricing({
-      spec,
-      selected,
-      wrappedNativeAddress: INK_TOKENS.WETH.address,
-    }) ||
-      supportsReviewedWrappedNativeGasPricing({
-        spec,
-        wrappedNativeAddress: INK_TOKENS.WETH.address,
-      }))
+    supportsOpStackExecutionGasPricing({ spec, selected })
   );
 }
 
@@ -49,20 +38,11 @@ export class InkPoolFlashCandidateAuditor {
       ...options,
       configurationForSpec: inkPoolFlashExecutorConfiguration,
       isCandidateSupported: supportsInkPoolFlashCandidate,
-      priceNativeCost: (input) => {
-        const common = {
+      priceNativeCost: (input) =>
+        priceOpStackExecutionGas({
           ...input,
-          wrappedNativeAddress: INK_TOKENS.WETH.address,
           priceMultiplierBps: options.priceMultiplierBps ?? 10_100n,
-        };
-        return supportsDirectWrappedNativeGasPricing({
-          spec: input.spec,
-          selected: input.selected,
-          wrappedNativeAddress: INK_TOKENS.WETH.address,
-        })
-          ? priceDirectWrappedNativeExecutionGas(common)
-          : priceReviewedWrappedNativeExecutionGas(common);
-      },
+        }),
     });
   }
 
