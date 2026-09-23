@@ -15,7 +15,7 @@ authorized.
 | Base filtered-receipt shadow | Atomic receipt hydration, local planning, exact simulation wiring, bounded reconnect | Representative bounded latency/economics run, stale-context and failed-gas distribution |
 | Base canonical exact profile | All 57 descriptors have immutable bindings and local gas pricing: 44 direct-principal and 13 paired-principal entry-swap routes, including two-hop, Hydrex Classic, and fee-on-transfer Uniswap V2 families | Replacement long-run economics, per-market gas/direct-mode policy, submission boundary, and adversarial review |
 | Base canonical portfolio | The 57-market exact profile passed bounded direct, two-hop, entry-swap, and taxed-token execution evidence; a deposit-closed market remains a normal local skip | Long-run economics and production-pipeline rehearsal |
-| BSC Aave/Pancake portfolio | All seven reviewed markets have immutable Aave/Pancake-or-Thena execution, local wrapped-native gas pricing, and fixed-state full-call evidence; one route also has a positive full-cycle fork | Gas-inclusive positive live evidence, sender/reconciliation, adversarial review |
+| BSC Aave/Pancake portfolio | All seven reviewed markets have immutable Aave/Pancake-or-Thena execution, local wrapped-native gas pricing, and fixed-state full-call evidence; six have positive primary-exit fork receipts and the seventh has a positive live exact estimate | Longer live economics, secondary/split-route gas evidence, reviewed gas caps across route states, sender/reconciliation, adversarial review |
 | Sonic Silo/Shadow portfolio | All 24 markets have immutable Shadow, SwapX, Balancer, or mixed two-hop execution, local wrapped-native gas pricing, fixed-state full-call evidence, and deployment plans; the three mixed routes passed a pinned fork; positive full-cycle fork and live gas-inclusive smoke exist for the direct path | Replacement long-run parity/economics after the stale-fee fix, sender/reconciliation, and adversarial review |
 | Flare pool-flash | Fork route and gas-inclusive read-only exact audit | Fresh adversarial review, current exact evidence, sender/reconciliation, bounded live policy |
 | HyperEVM canonical portfolio | 21 directions, about $3.204m structural TVL; all 21 have immutable Morpho bindings and local wrapped-native gas pricing across Project X, Ramses, Solidly-compatible, direct Algebra Integral, and one Algebra→Project X route; all constructors fit the network's 3m gas limit, and current full calls reached either profit or only an economic profit-floor rejection | Longer economics and production parity evidence |
@@ -70,13 +70,26 @@ head check before approving a per-market direct-mode exception.
 The eight-network archive through 2026-09-23 11:15 UTC has at least one fresh,
 successful full-route execution-gas estimate for 69 of 137 directions. Earlier
 compatible archives add three historical-only directions (Base USDC/MRDN,
-Base WMTX/WETH, and Ink USDC.e/WETH), leaving 65 without a successful estimate.
+Base WMTX/WETH, and Ink USDC.e/WETH), leaving 65 without an archival estimate.
 Five of those 65 were skipped throughout the current window by deposit or quote
 capacity limits; the other 60 had evaluated states but no locally positive
-signal. The historical Ink estimate predates its fee-pricing correction, so it
-is gas evidence only, not current net-profit evidence. These observations are
-not approved production caps: some directions have only one or a few samples,
-and repeated samples can belong to one market episode.
+signal. A pinned BSC fork subsequently produced successful full-cycle receipts
+for five of these previously unmeasured directions, leaving 60 without any
+successful full-route gas sample. The historical Ink estimate predates its
+fee-pricing correction, so it is gas evidence only, not current net-profit
+evidence. These observations are not approved production caps: some directions
+have only one or a few samples, and repeated samples can belong to one market
+episode.
+
+The BSC fork used real local exit-pool swaps to make those five routes
+profitable, without changing contract code. Four used about 0.99–1.37m gas;
+BTCB/WBNB used 1.06m after a 200-WBNB price move and 4.51m after an 800-WBNB
+move. This fourfold difference is a concrete tick-crossing warning against a
+single-sample cap. WBNB/BTCB also completed the secondary and 50/50 split
+branches at about 1.32m and 1.43m gas; BTCB/WBNB completed its secondary
+branch at about 1.06m. Other markets' secondary and split branches remain
+unmeasured. Synthetic fork profit is not a live opportunity or approved gas
+limit.
 
 Shadow audits only locally positive plans to conserve RPC. Repeating an
 unprofitable state cannot obtain successful full-path gas; reverted gas is not
