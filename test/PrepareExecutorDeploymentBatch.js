@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { expect } from "chai";
 import { Interface, keccak256 } from "ethers";
 
+import { conservativeCitreaL1DiffSize } from "../src/adapters/evm/estimateCitreaTransientPoolFlashExecution.js";
 import { parseExecutorDeploymentWave } from "../src/app/services/executorDeploymentWave.js";
 import { planExecutorDeploymentWave } from "../src/app/services/planExecutorDeploymentWave.js";
 import { prepareExecutorDeploymentBatch } from "../src/app/services/prepareExecutorDeploymentBatch.js";
@@ -43,6 +44,8 @@ function rpc({
   runtime = runtimeCode,
   chainId = "0xe",
   opStackFeeBounds = false,
+  citreaFeeRate = null,
+  traceRuntime = runtimeCode,
   onRequest = () => {},
 } = {}) {
   return {
@@ -55,6 +58,7 @@ function rpc({
           hash: blockHash,
           gasLimit: "0x1e8480",
           baseFeePerGas: "0x2",
+          ...(citreaFeeRate === null ? {} : { l1FeeRate: citreaFeeRate }),
         };
       }
       if (method === "eth_getTransactionCount") return nonce;
@@ -77,6 +81,15 @@ function rpc({
         return runtime;
       }
       if (method === "eth_estimateGas") return "0x186a0";
+      if (method === "debug_traceCall") {
+        return {
+          callTracer: { gasUsed: "0x186a0", output: traceRuntime },
+          prestateTracer: {
+            [deployerAddress]: { storage: {} },
+            [ownerAddress]: { storage: { "0x1": "0x2" } },
+          },
+        };
+      }
       throw new Error(`unexpected method ${method}`);
     },
   };
@@ -208,6 +221,60 @@ describe("prepare executor deployment batch", function () {
     await expectFailure(
       () => prepare(`0x${2_400_200n.toString(16)}`),
       "insufficient deployer balance",
+    );
+  });
+
+  it("reserves traced Citrea state-diff fees before a deployment wave", async function () {
+    const planned = parseExecutorDeploymentWave(await wave(), 14);
+    const citreaWave = {
+      ...planned,
+      chainId: 4114,
+      deployments: planned.deployments.map((deployment) => ({
+        ...deployment,
+        transaction: { ...deployment.transaction, chainId: 4114n },
+      })),
+    };
+    const observed = [];
+    const prepare = (balance, traceRuntime = runtimeCode) =>
+      prepareExecutorDeploymentBatch({
+        rpcClient: rpc({
+          chainId: "0x1012",
+          balance,
+          citreaFeeRate: "0xa",
+          traceRuntime,
+          onRequest(method, params) {
+            if (method === "debug_traceCall") observed.push(params);
+          },
+        }),
+        wave: citreaWave,
+        feePolicy: {
+          mode: "eip1559",
+          maxFeePerGasWei: 10n,
+          maxPriorityFeePerGasWei: 1n,
+        },
+        requiredConfirmations: 2,
+        maximumReplacementScanBlocks: 128,
+      });
+    const reservePerDeployment = conservativeCitreaL1DiffSize({
+      accounts: 5n,
+      storageSlots: 1n,
+    }) * 10n;
+    const maximumCost = 2_400_000n + 2n * reservePerDeployment;
+    const prepared = await prepare("0x3b9aca00");
+    expect(prepared.automaticNetworkFeeReserveWei).to.equal(2n * reservePerDeployment);
+    expect(prepared.maximumGasCostWei).to.equal(maximumCost);
+    expect(observed).to.have.length(2);
+    expect(observed.every(([call, block, options]) =>
+      call.gas === "0x1e8480" && block === "0x64" &&
+      options.stateOverrides[deployerAddress].balance.startsWith("0x"),
+    )).to.equal(true);
+    await expectFailure(
+      () => prepare(`0x${(maximumCost - 1n).toString(16)}`),
+      "insufficient deployer balance",
+    );
+    await expectFailure(
+      () => prepare("0x3b9aca00", "0x6001"),
+      "different runtime code",
     );
   });
 });

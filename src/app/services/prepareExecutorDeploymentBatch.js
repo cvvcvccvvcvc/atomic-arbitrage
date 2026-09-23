@@ -1,9 +1,11 @@
 import { Transaction, keccak256 } from "ethers";
 
 import { readOpStackAdditionalFeeUpperBounds } from "../../adapters/evm/priceOpStackExecutionGas.js";
+import { readCitreaDeploymentFeeUpperBound } from "../../adapters/evm/readCitreaDeploymentFeeUpperBound.js";
 
 const HASH = /^0x[0-9a-f]{64}$/iu;
 const OP_STACK_CHAIN_IDS = new Set([8_453, 57_073]);
+const CITREA_CHAIN_ID = 4_114;
 
 function requireMethod(owner, method, label) {
   if (!owner || typeof owner[method] !== "function") {
@@ -193,6 +195,15 @@ export async function prepareExecutorDeploymentBatch({
                 (preparedTransaction.unsignedSerialized.length - 2) / 2,
               ),
             })
+          : wave.chainId === CITREA_CHAIN_ID
+            ? readCitreaDeploymentFeeUpperBound({
+                rpcClient,
+                call,
+                blockParameter,
+                blockGasLimit: rawBlock.gasLimit,
+                l1FeeRate: rawBlock.l1FeeRate,
+                expectedRuntimeHash: deployment.runtimeHash,
+              })
           : null,
       ]);
       if (existingCode !== "0x") {
@@ -210,13 +221,21 @@ export async function prepareExecutorDeploymentBatch({
       if (estimatedGas <= 0n || estimatedGas > deployment.gasLimit) {
         throw new Error(`deployment gas no longer fits for ${deployment.marketId}`);
       }
+      if (
+        wave.chainId === CITREA_CHAIN_ID &&
+        networkFeeBounds.traceGas > deployment.gasLimit
+      ) {
+        throw new Error(`Citrea deployment trace gas no longer fits for ${deployment.marketId}`);
+      }
       return Object.freeze({
         deployment,
         estimatedGas,
         preparedTransaction,
         networkFeeUpperBoundWei: networkFeeBounds === null
           ? 0n
-          : networkFeeBounds.l1DataFeeUpperBoundWei + networkFeeBounds.operatorFeeWei,
+          : wave.chainId === CITREA_CHAIN_ID
+            ? networkFeeBounds.networkFeeUpperBoundWei
+            : networkFeeBounds.l1DataFeeUpperBoundWei + networkFeeBounds.operatorFeeWei,
       });
     },
   );

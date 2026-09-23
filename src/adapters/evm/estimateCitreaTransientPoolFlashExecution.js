@@ -16,7 +16,7 @@ function quantity(value, label) {
   return BigInt(value);
 }
 
-function fundedStateOverrides(prepared, caller) {
+export function fundedStateOverrides(prepared, caller) {
   const overrides = prepared.stateOverrides ?? {};
   const existingKey = Object.keys(overrides).find(
     (address) => address.toLowerCase() === caller.toLowerCase(),
@@ -31,7 +31,7 @@ function fundedStateOverrides(prepared, caller) {
   });
 }
 
-function touchedState(prestate) {
+export function touchedState(prestate) {
   if (!prestate || typeof prestate !== "object" || Array.isArray(prestate)) {
     throw new Error("Citrea trace returned invalid prestate");
   }

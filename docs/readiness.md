@@ -65,6 +65,16 @@ same-head send window, not a deployed-executor latency measurement. Measure
 fresh deployed preflight and the fraction of candidates rejected by the final
 head check before approving a per-market direct-mode exception.
 
+The 2026-09-23 01:40 UTC interim eight-network archive has no successful
+execution-gas estimate for 72 of 137 reviewed directions. These markets still
+need a reviewed gas cap before activation; borrowing a neighboring market's
+maximum is not evidence of their own worst-case route. A read-only Ethereum
+`debug_traceCall` with transient executor state overrides reached the exit on
+five such routes, but all five reverted at `Too little received`. Their measured
+665k–826k gas covers only the failed path and cannot bound a successful trade.
+Use successful full-path evidence, or an explicitly reviewed conservative cap
+with its opportunity loss, rather than treating revert gas as a cap.
+
 A matching 2026-09-20 Citrea production-path probe covered all seven reviewed
 markets through the HTTP-poll transport. It committed 18 blocks and evaluated
 19 current-head projections with zero gaps, RPC errors, projection failures, or
@@ -236,11 +246,13 @@ estimates span 2.58m–2.90m gas. These are planning evidence, not funding
 instructions. Regenerate the wave at the actual sender nonce and current fee
 policy immediately before deployment.
 Base and Ink preparation read the pinned OP Stack L1 data and operator fee
-upper bounds for each unsigned deployment and add them to the required balance.
-`DEPLOYMENT_ADDITIONAL_NETWORK_FEE_RESERVE_WEI` remains available for fee
-changes before later transactions in a wave. Citrea's state-diff fee requires
-an operator-calibrated reserve through this variable; the EVM gas limit does
-not cover it.
+upper bounds for each unsigned deployment. Citrea preparation traces each
+constructor at the pinned block and reserves a conservative L1 state-diff fee
+from touched accounts and storage slots; a missing or inconsistent trace
+blocks signing. Citrea does not count deployed code bytes in that diff.
+`DEPLOYMENT_ADDITIONAL_NETWORK_FEE_RESERVE_WEI` remains available for fee-rate
+changes before later transactions in a wave. These network fees are added to
+the required deployer balance because the EVM gas limit alone does not cover them.
 
 Before any deployment signature, the persisted wave is parsed back through its
 derived invariants: contiguous nonce, CREATE address, creation-data hash,
