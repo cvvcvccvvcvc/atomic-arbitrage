@@ -274,7 +274,12 @@ blocked. A receipt must remain canonical for the configured confirmation depth.
 A successful executor call must emit exactly one reviewed `Executed` event and
 meet the persisted token-profit floor. Native gas cost and realized token profit
 are stored separately because converting them later must use an explicit price
-policy. Required-preflight outcomes also retain predicted and realized token
+policy. On Base and Ink, finalization requires the receipt's L1 fee and reads
+the actual operator fee from the OP Stack gas-price oracle at the included block;
+both are added to execution gas for trade and deployment outcomes. A missing fee
+or failed read leaves the durable action unresolved rather than understating
+cost. This adds one RPC read per finalized action, not per shadow candidate.
+Required-preflight outcomes also retain predicted and realized token
 profit, their delta, and gas-limit headroom; direct-mode outcomes leave the
 prediction null. This measures whether preflight adds information without any
 extra RPC call. `FileExecutionOutcomeStore` durably records the immutable result

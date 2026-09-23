@@ -1,5 +1,7 @@
 import { AbiCoder, getAddress, id, keccak256, zeroPadValue } from "ethers";
 
+import { readRealizedNetworkFee } from "../../adapters/evm/readRealizedNetworkFee.js";
+
 import {
   MAXIMUM_EXACT_SUBMISSION_ATTEMPTS,
   persistedSubmissionAttempts,
@@ -171,8 +173,8 @@ function receiptIdentity(receipt, expectedHash) {
       "receipt effective gas price",
     ),
     l1Fee:
-      receipt.l1Fee === undefined
-        ? 0n
+      receipt.l1Fee == null
+        ? null
         : quantity(receipt.l1Fee, "receipt L1 fee"),
     logs: receipt.logs,
   });
@@ -405,8 +407,16 @@ export async function reconcileHeldExecutionIntentAction({
     const successful = included.status === 1n;
     const cancelled = replacementKind === "cancellation";
     const profit = successful && !cancelled ? executedProfit(included, expected) : null;
+    const networkFee = await readRealizedNetworkFee({
+      rpcClient,
+      chainId: expected.chainId,
+      blockNumber: included.blockNumber,
+      gasUsed: included.gasUsed,
+      l1Fee: included.l1Fee,
+    });
     const nativeGasCost =
-      included.gasUsed * included.effectiveGasPrice + included.l1Fee;
+      included.gasUsed * included.effectiveGasPrice +
+      networkFee.l1Fee + networkFee.operatorFee;
     if (included.gasUsed > expected.gasLimit) {
       throw new Error("receipt gas exceeds the persisted gas limit");
     }
@@ -427,7 +437,8 @@ export async function reconcileHeldExecutionIntentAction({
       status: cancelled ? "cancelled" : successful ? "succeeded" : "reverted",
       gasUsed: included.gasUsed.toString(),
       effectiveGasPrice: included.effectiveGasPrice.toString(),
-      l1Fee: included.l1Fee.toString(),
+      l1Fee: networkFee.l1Fee.toString(),
+      operatorFee: networkFee.operatorFee.toString(),
       nativeGasCost: nativeGasCost.toString(),
       gasLimit: expected.gasLimit.toString(),
       gasHeadroom: (expected.gasLimit - included.gasUsed).toString(),

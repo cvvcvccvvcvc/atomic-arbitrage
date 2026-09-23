@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   AbiCoder,
+  Interface,
   Transaction,
   Wallet,
   id,
@@ -24,6 +25,9 @@ const BLOCK_HASH = HASH("a");
 const sender = new Wallet(`0x${"33".repeat(32)}`).address;
 const executor = "0x2000000000000000000000000000000000000002";
 const coder = AbiCoder.defaultAbiCoder();
+const operatorFeeOracle = new Interface([
+  "function getOperatorFee(uint256 gasUsed) view returns (uint256)",
+]);
 const calldata = "0x1234";
 
 function executedLog({ transactionHash = OPERATION_HASH, profit = 120n } = {}) {
@@ -58,6 +62,7 @@ function receipt({
   blockNumber = "0x65",
   blockHash = BLOCK_HASH,
   status = "0x1",
+  l1Fee = "0x0",
   logs = [executedLog({ transactionHash })],
 } = {}) {
   return {
@@ -67,15 +72,26 @@ function receipt({
     status,
     gasUsed: "0x64",
     effectiveGasPrice: "0x2",
+    l1Fee,
     logs,
   };
 }
 
-function rpc(handler) {
+function rpc(handler, { operatorFee = 0n } = {}) {
   return {
     calls: [],
     async request(method, params) {
       this.calls.push({ method, params });
+      if (method === "eth_call") {
+        expect(params[0].to.toLowerCase()).to.equal(
+          "0x420000000000000000000000000000000000000f",
+        );
+        expect(["0x65", "0x66"]).to.include(params[1]);
+        expect(
+          operatorFeeOracle.decodeFunctionData("getOperatorFee", params[0].data)[0],
+        ).to.equal(100n);
+        return operatorFeeOracle.encodeFunctionResult("getOperatorFee", [operatorFee]);
+      }
       return handler(method, params);
     },
   };
@@ -174,6 +190,57 @@ describe("execution intent reconciliation", function () {
       ),
     );
     expect(stored).to.deep.equal(result.outcome);
+  });
+
+  it("includes OP Stack L1 and operator fees in the realized cost", async function () {
+    const client = rpc((method, params) => {
+      if (method === "eth_chainId") return "0x2105";
+      if (method === "eth_getTransactionReceipt") return receipt({ l1Fee: "0x7" });
+      if (method === "eth_getTransactionByHash") return transaction();
+      if (method === "eth_getBlockByNumber" && params[0] === "0x65") {
+        return { number: "0x65", hash: BLOCK_HASH };
+      }
+      if (method === "eth_getBlockByNumber" && params[0] === "latest") {
+        return { number: "0x66", hash: HASH("e") };
+      }
+      throw new Error(`unexpected RPC ${method}`);
+    }, { operatorFee: 5n });
+
+    const result = await reconcileOne({ queue, rpcClient: client, outcomeStore });
+    expect(result.outcome).to.include({
+      l1Fee: "7",
+      operatorFee: "5",
+      nativeGasCost: "212",
+    });
+    expect(client.calls.filter(({ method }) => method === "eth_call")).to.have.length(1);
+  });
+
+  it("keeps the action guarded when an OP Stack receipt omits the L1 fee", async function () {
+    const client = rpc((method, params) => {
+      if (method === "eth_chainId") return "0x2105";
+      if (method === "eth_getTransactionReceipt") {
+        const result = receipt();
+        delete result.l1Fee;
+        return result;
+      }
+      if (method === "eth_getTransactionByHash") return transaction();
+      if (method === "eth_getBlockByNumber" && params[0] === "0x65") {
+        return { number: "0x65", hash: BLOCK_HASH };
+      }
+      if (method === "eth_getBlockByNumber" && params[0] === "latest") {
+        return { number: "0x66", hash: HASH("e") };
+      }
+      throw new Error(`unexpected RPC ${method}`);
+    });
+
+    let failure;
+    try {
+      await reconcileOne({ queue, rpcClient: client, outcomeStore });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure?.message).to.equal("OP Stack receipt is missing its L1 fee");
+    expect(await queue.pending()).to.not.equal(null);
   });
 
   it("keeps a visible pending transaction unresolved", async function () {
