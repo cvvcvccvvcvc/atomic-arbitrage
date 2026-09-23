@@ -90,9 +90,10 @@ BTCB/WBNB used 1.06m after a 200-WBNB price move and 4.51m after an 800-WBNB
 move. This fourfold difference is a concrete tick-crossing warning against a
 single-sample cap. WBNB/BTCB also completed the secondary and 50/50 split
 branches at about 1.32m and 1.43m gas; BTCB/WBNB completed its secondary
-branch at about 1.06m. Other markets' secondary and split branches remain
-unmeasured. Synthetic fork profit is not a live opportunity or approved gas
-limit.
+branch at about 1.06m. USDT/ETH completed its secondary and 50/50 split
+branches at about 1.37m and 1.48m gas. Other markets' secondary and split
+branches remain unmeasured. Synthetic fork profit is not a live opportunity
+or approved gas limit.
 
 The two Base MCADE receipts used 666,399 and 712,024 gas respectively. Their
 fork fixture removes liquidity from the Aerodrome Classic exit to create a

@@ -430,6 +430,37 @@ describe("AtomicIchiPoolFlashExecutor on the BSC fork", function () {
     });
   });
 
+  for (const [name, primarySharePpm, movedExits] of [
+    ["secondary", 0, [1]],
+    ["split", 500_000, [0, 1]],
+  ]) {
+    it(`completes USDT/ETH through the ${name} exit`, async function () {
+      const { owner, operator, executors, wbnb, usdt, eth, router } =
+        await networkHelpers.loadFixture(calibrationFixture);
+      await swapPancake({
+        owner, router, tokenIn: wbnb, tokenOutAddress: USDT,
+        fee: market.exitPools[0].expectedFeePips,
+        amount: ethers.parseEther("100"),
+      });
+      for (const exitIndex of movedExits) {
+        await swapPancake({
+          owner, router, tokenIn: usdt, tokenOutAddress: ETH,
+          fee: usdtEthMarket.exitPools[exitIndex].expectedFeePips,
+          amount: ethers.parseEther("30000"),
+        });
+      }
+      await executeAndMeasure({
+        market: usdtEthMarket,
+        executor: executors[usdtEthMarket.id],
+        operator,
+        deposit: usdt,
+        paired: eth,
+        amount: ethers.parseEther("500"),
+        primarySharePpm,
+      });
+    });
+  }
+
   it("completes the USDT/THE route after a local Solidly price move", async function () {
     const { owner, operator, executors, wbnb, usdt, the, router } =
       await networkHelpers.loadFixture(calibrationFixture);
