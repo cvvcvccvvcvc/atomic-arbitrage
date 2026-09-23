@@ -66,12 +66,14 @@ fresh deployed preflight and the fraction of candidates rejected by the final
 head check before approving a per-market direct-mode exception.
 
 The 2026-09-23 01:40 UTC interim eight-network archive has no successful
-execution-gas estimate for 72 of 137 reviewed directions. These markets still
-need a reviewed gas cap before activation; borrowing a neighboring market's
-maximum is not evidence of their own worst-case route. A read-only Ethereum
-`debug_traceCall` with transient executor state overrides reached the exit on
-five such routes, but all five reverted at `Too little received`. Their measured
-665k–826k gas covers only the failed path and cannot bound a successful trade.
+execution-gas estimate for 72 of 137 reviewed directions. Those markets
+had no locally positive observation in that archive, so no exact audit was
+triggered. They still need a reviewed gas cap before activation; borrowing a
+neighboring market's maximum is not evidence of their own worst-case route.
+A read-only Ethereum `debug_traceCall` with transient executor state overrides
+reached the exit on five such routes, but all five reverted at `Too little
+received`. Their measured 665k–826k gas covers only the failed path and cannot
+bound a successful trade.
 Use successful full-path evidence, or an explicitly reviewed conservative cap
 with its opportunity loss, rather than treating revert gas as a cap.
 
@@ -559,10 +561,13 @@ du -sh /opt/atomic-arbitrage-shadow/runs
 ```
 
 A running container is not evidence of health; inspect bounded recent logs and
-the last status/error records. Before deleting anything, verify that the exact
-container is stopped, its final status exists, and retained evidence is already
-in `../research`. Remove only that named stopped container. If no build is
-running, unused build cache older than seven days may be pruned with:
+the last status/error records. Historical combined runs contain several network
+subdirectories: select `runs/<run-id>/<network>/status.jsonl` explicitly and
+check its `observedAt` and `kind`, not the first matching path. Before deleting
+anything, verify that the exact container is stopped, its final status exists,
+and retained evidence is already in `../research`. Remove only that named
+stopped container. If no build is running, unused build cache older than seven
+days may be pruned with:
 
 ```bash
 docker builder prune --force --filter until=168h
