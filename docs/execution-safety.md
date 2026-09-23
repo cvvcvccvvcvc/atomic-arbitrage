@@ -64,6 +64,13 @@ after a policy edit or queue restart. A missing bound fails closed. Direct mode
 does not interpret `minimumNetProfitBaseUnits`; its static gross floor is a
 separate policy that needs its own economic review before use.
 
+The required call uses the reviewed gas limit as a spend ceiling. If a route
+exhausts that explicit ceiling, its preflight is a rejected opportunity, so
+other markets in the batch remain eligible. A provider rate limit, timeout, or
+unrecognized RPC failure still aborts preparation; it is not silently treated
+as an economic rejection. A ceiling below some profitable route states can
+lose those opportunities and must be reviewed as an explicit coverage choice.
+
 Before deployment, transient simulation may create the immutable executor with
 state override and invoke it in one bundle. Deployment gas in that bundle is a
 simulation cost, not execution gas for future economics. After deployment, the

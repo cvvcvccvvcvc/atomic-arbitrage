@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { expect } from "chai";
 import { Interface, keccak256 } from "ethers";
 
+import { JsonRpcError } from "../src/adapters/base/httpJsonRpcClient.js";
 import {
   callPreparedTransientExecution,
   estimatePreparedTransientExecution,
@@ -144,5 +145,50 @@ describe("deployed restricted executor", function () {
     expect(simulation.executable).to.equal(true);
     expect(requests).to.have.length(2);
     expect(requests.every(({ params }) => params.length === 2)).to.equal(true);
+  });
+
+  it("treats explicit-cap exhaustion as a rejected call without hiding RPC failures", async function () {
+    const prepared = await prepare(preparationRpc());
+    const executionCall = {
+      from: operator,
+      to: executorAddress,
+      data: iface.encodeFunctionData("executeFlash", [
+        1_000n,
+        1_000_000,
+        1n,
+        2_000_000_000n,
+      ]),
+    };
+    const outOfGas = new JsonRpcError("out of gas", { code: -32000 });
+    const rejected = await callPreparedTransientExecution({
+      rpcClient: { async request() { throw outOfGas; } },
+      prepared,
+      executionCall,
+      gasLimit: 1_000_000n,
+    });
+    expect(rejected.executable).to.equal(false);
+    expect(rejected.executionCall.gas).to.equal("0xf4240");
+    expect(rejected.revert.message).to.equal("out of gas");
+
+    await expectFailure(
+      estimatePreparedTransientExecution({
+        rpcClient: { async request() { throw outOfGas; } },
+        prepared,
+        executionCall,
+      }),
+      "out of gas",
+    );
+    await expectFailure(
+      callPreparedTransientExecution({
+        rpcClient: {
+          async request() {
+            throw new JsonRpcError("rate limited", { code: -32005 });
+          },
+        },
+        prepared,
+        executionCall,
+      }),
+      "rate limited",
+    );
   });
 });

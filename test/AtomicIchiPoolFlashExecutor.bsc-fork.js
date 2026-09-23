@@ -5,6 +5,7 @@ import {
   BSC_REVIEW_MARKETS_BY_ID,
   bscPoolFlashExecutorConfiguration,
 } from "../src/config/markets/bscReviewMarkets.js";
+import { callPreparedTransientExecution } from "../src/adapters/evm/transientRestrictedExecutor.js";
 
 const { ethers, networkHelpers } = await network.create();
 
@@ -262,6 +263,53 @@ describe("AtomicIchiPoolFlashExecutor on the BSC fork", function () {
       paired: btcb,
       amount: ethers.parseEther("1"),
     });
+  });
+
+  it("rejects a profitable route when its preflight gas ceiling is too low", async function () {
+    const { owner, operator, executors, wbnb, router } =
+      await networkHelpers.loadFixture(calibrationFixture);
+    await swapPancake({
+      owner,
+      router,
+      tokenIn: wbnb,
+      tokenOutAddress: BTCB,
+      fee: wbnbBtcbMarket.exitPools[0].expectedFeePips,
+      amount: ethers.parseEther("800"),
+    });
+    const executor = executors[wbnbBtcbMarket.id];
+    const executionCall = {
+      from: operator.address,
+      to: await executor.getAddress(),
+      data: executor.interface.encodeFunctionData("executeFlash", [
+        ethers.parseEther("1"),
+        1_000_000,
+        1n,
+        await deadlineAfter(),
+      ]),
+    };
+    const preflight = {
+      rpcClient: { request: (method, params) => ethers.provider.send(method, params) },
+      prepared: {
+        mode: "deployed",
+        stateOverrides: null,
+        executorInterface: executor.interface,
+      },
+      executionCall,
+      blockParameter: "latest",
+    };
+    const result = await callPreparedTransientExecution({
+      ...preflight,
+      gasLimit: 1_000_000n,
+    });
+    expect(result.executable).to.equal(false);
+    const ample = await callPreparedTransientExecution({
+      ...preflight,
+      gasLimit: 2_000_000n,
+    });
+    expect(ample.executable).to.equal(true);
+    expect(
+      executor.interface.decodeFunctionResult("executeFlash", ample.returnData)[0],
+    ).to.be.greaterThan(0n);
   });
 
   for (const [name, primarySharePpm, primaryMove, secondaryMove] of [

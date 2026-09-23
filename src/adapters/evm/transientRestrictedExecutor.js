@@ -87,6 +87,13 @@ function revertData(error) {
   return null;
 }
 
+function explicitGasLimitExhausted(error) {
+  return (
+    error?.code === -32000 &&
+    /^out of gas$/iu.test(String(error?.message ?? "").trim())
+  );
+}
+
 function decodeRevert(error, executorInterface) {
   const data = revertData(error);
   if (typeof data === "string" && data !== "0x") {
@@ -307,7 +314,9 @@ export async function callPreparedTransientExecution({
       executionCall: call,
     });
   } catch (error) {
-    if (revertData(error) === null) throw error;
+    if (revertData(error) === null && !explicitGasLimitExhausted(error)) {
+      throw error;
+    }
     return Object.freeze({
       executable: false,
       returnData: null,
