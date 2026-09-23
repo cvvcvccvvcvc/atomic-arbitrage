@@ -26,6 +26,10 @@ Canonical sources receive heads and filtered logs. `CanonicalBlockAssembler`
 orders and deduplicates events, closes a block only after its head, and requests
 bounded backfill for an admissible gap. It must not guess missing logs or repair
 a changed chain locally.
+Backfill reads a header and every configured log filter for each missing block.
+Beyond the bound, reload a coherent current snapshot and leave the historical
+interval marked as uncovered; raising the bound can multiply RPC work without
+recovering trading opportunities that have already passed.
 
 The production entrypoint also reads the assembler's unsealed direct child as
 a low-latency candidate. It projects that child without publishing it and
