@@ -71,6 +71,14 @@ unrecognized RPC failure still aborts preparation; it is not silently treated
 as an economic rejection. A ceiling below some profitable route states can
 lose those opportunities and must be reviewed as an explicit coverage choice.
 
+The adapter recognizes the bounded-call failures observed in a read-only
+22,000-gas token-balance probe on 2026-09-23: BSC and Flare returned code `-32000`
+`out of gas`; Base, HyperEVM, Citrea, Ethereum, and Ink returned code
+`-32003` `out of gas: gas required exceeds: <limit>`; Sonic returned code
+`-32000` `execution unsuccessful`. The numbered form is accepted only when
+the reported limit equals the requested one. Unknown messages and gas
+estimates without an explicit ceiling still fail as RPC errors.
+
 Before deployment, transient simulation may create the immutable executor with
 state override and invoke it in one bundle. Deployment gas in that bundle is a
 simulation cost, not execution gas for future economics. After deployment, the

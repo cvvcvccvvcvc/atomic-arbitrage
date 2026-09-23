@@ -160,15 +160,21 @@ describe("deployed restricted executor", function () {
       ]),
     };
     const outOfGas = new JsonRpcError("out of gas", { code: -32000 });
-    const rejected = await callPreparedTransientExecution({
-      rpcClient: { async request() { throw outOfGas; } },
-      prepared,
-      executionCall,
-      gasLimit: 1_000_000n,
-    });
-    expect(rejected.executable).to.equal(false);
-    expect(rejected.executionCall.gas).to.equal("0xf4240");
-    expect(rejected.revert.message).to.equal("out of gas");
+    for (const failure of [
+      outOfGas,
+      new JsonRpcError("execution unsuccessful", { code: -32000 }),
+      new JsonRpcError("out of gas: gas required exceeds: 22000", { code: -32003 }),
+    ]) {
+      const rejected = await callPreparedTransientExecution({
+        rpcClient: { async request() { throw failure; } },
+        prepared,
+        executionCall,
+        gasLimit: 22_000n,
+      });
+      expect(rejected.executable).to.equal(false);
+      expect(rejected.executionCall.gas).to.equal("0x55f0");
+      expect(rejected.revert.message).to.equal(failure.message);
+    }
 
     await expectFailure(
       estimatePreparedTransientExecution({
@@ -189,6 +195,35 @@ describe("deployed restricted executor", function () {
         executionCall,
       }),
       "rate limited",
+    );
+    await expectFailure(
+      callPreparedTransientExecution({
+        rpcClient: {
+          async request() {
+            throw new JsonRpcError("server unavailable", { code: -32000 });
+          },
+        },
+        prepared,
+        executionCall,
+        gasLimit: 22_000n,
+      }),
+      "server unavailable",
+    );
+    await expectFailure(
+      callPreparedTransientExecution({
+        rpcClient: {
+          async request() {
+            throw new JsonRpcError(
+              "out of gas: gas required exceeds: 21000",
+              { code: -32003 },
+            );
+          },
+        },
+        prepared,
+        executionCall,
+        gasLimit: 22_000n,
+      }),
+      "out of gas: gas required exceeds: 21000",
     );
   });
 });
