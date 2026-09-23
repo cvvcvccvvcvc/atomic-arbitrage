@@ -281,7 +281,8 @@ or failed read leaves the durable action unresolved rather than understating
 cost. This adds one RPC read per finalized action, not per shadow candidate.
 On Citrea, the receipt's `l1DiffSize × l1FeeRate` is charged in native units;
 both fields are required and recorded with the resulting L1 fee. Other chains
-do not need an additional fee read.
+do not need an additional fee read. Missing or malformed receipt gas quantities
+also leave the durable action unresolved; they are never interpreted as zero.
 Required-preflight outcomes also retain predicted and realized token
 profit, their delta, and gas-limit headroom; direct-mode outcomes leave the
 prediction null. This measures whether preflight adds information without any

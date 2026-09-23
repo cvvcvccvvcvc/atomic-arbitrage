@@ -121,6 +121,36 @@ describe("executor deployment reconciliation", function () {
     expect(await queue.pending()).to.equal(null);
   });
 
+  it("keeps a deployment unresolved when the receipt omits gas cost", async function () {
+    let failure;
+    try {
+      await reconcileExecutorDeploymentQueue({
+        queue,
+        outcomeStore,
+        rpcClient: rpc((method, params) => {
+          if (method === "eth_chainId") return "0xe";
+          if (method === "eth_getTransactionReceipt") {
+            return receipt({ effectiveGasPrice: null });
+          }
+          if (method === "eth_getTransactionByHash") return transaction();
+          if (method === "eth_getBlockByNumber" && params[0] === "0x65") {
+            return { number: "0x65", hash: BLOCK_HASH };
+          }
+          if (method === "eth_getBlockByNumber" && params[0] === "latest") {
+            return { number: "0x66", hash: `0x${"55".repeat(32)}` };
+          }
+          throw new Error(`unexpected RPC ${method}`);
+        }),
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure?.message).to.equal(
+      "receipt effective gas price must be a JSON-RPC quantity",
+    );
+    expect(await queue.pending()).to.not.equal(null);
+  });
+
   it("keeps a visible pending deployment unresolved", async function () {
     const result = await reconcileExecutorDeploymentQueue({
       queue,

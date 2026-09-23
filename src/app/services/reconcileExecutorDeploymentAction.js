@@ -1,6 +1,7 @@
 import { getAddress, keccak256 } from "ethers";
 
 import { readRealizedNetworkFee } from "../../adapters/evm/readRealizedNetworkFee.js";
+import { receiptQuantity } from "./receiptQuantity.js";
 
 import {
   MAXIMUM_EXACT_SUBMISSION_ATTEMPTS,
@@ -153,7 +154,7 @@ function receiptIdentity(receipt, expectedHash) {
   if (transactionHash !== expectedHash) {
     throw new Error("deployment receipt hash does not match its transaction");
   }
-  const status = quantity(receipt?.status, "deployment receipt status");
+  const status = receiptQuantity(receipt?.status, "deployment receipt status");
   if (status !== 0n && status !== 1n) {
     throw new Error("deployment receipt status must be zero or one");
   }
@@ -164,25 +165,28 @@ function receiptIdentity(receipt, expectedHash) {
       receipt?.contractAddress === null
         ? null
         : address(receipt?.contractAddress, "receipt contract address"),
-    blockNumber: safeNumber(receipt?.blockNumber, "receipt block number"),
+    blockNumber: safeNumber(
+      receiptQuantity(receipt?.blockNumber, "receipt block number"),
+      "receipt block number",
+    ),
     blockHash: hash(receipt?.blockHash, "receipt block hash"),
-    gasUsed: quantity(receipt?.gasUsed, "receipt gas used"),
-    effectiveGasPrice: quantity(
+    gasUsed: receiptQuantity(receipt?.gasUsed, "receipt gas used"),
+    effectiveGasPrice: receiptQuantity(
       receipt?.effectiveGasPrice,
       "receipt effective gas price",
     ),
     l1Fee:
       receipt?.l1Fee == null
         ? null
-        : quantity(receipt.l1Fee, "receipt L1 fee"),
+        : receiptQuantity(receipt.l1Fee, "receipt L1 fee"),
     l1DiffSize:
       receipt?.l1DiffSize == null
         ? null
-        : quantity(receipt.l1DiffSize, "receipt L1 diff size"),
+        : receiptQuantity(receipt.l1DiffSize, "receipt L1 diff size"),
     l1FeeRate:
       receipt?.l1FeeRate == null
         ? null
-        : quantity(receipt.l1FeeRate, "receipt L1 fee rate"),
+        : receiptQuantity(receipt.l1FeeRate, "receipt L1 fee rate"),
   });
 }
 

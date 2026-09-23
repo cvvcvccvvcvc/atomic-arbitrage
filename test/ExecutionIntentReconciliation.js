@@ -243,6 +243,37 @@ describe("execution intent reconciliation", function () {
     expect(await queue.pending()).to.not.equal(null);
   });
 
+  it("does not interpret a missing execution-gas field as zero cost", async function () {
+    let missingField = "gasUsed";
+    const client = rpc((method, params) => {
+      if (method === "eth_chainId") return "0x2105";
+      if (method === "eth_getTransactionReceipt") {
+        const result = receipt();
+        result[missingField] = null;
+        return result;
+      }
+      if (method === "eth_getTransactionByHash") return transaction();
+      if (method === "eth_getBlockByNumber" && params[0] === "0x65") {
+        return { number: "0x65", hash: BLOCK_HASH };
+      }
+      if (method === "eth_getBlockByNumber" && params[0] === "latest") {
+        return { number: "0x66", hash: HASH("e") };
+      }
+      throw new Error(`unexpected RPC ${method}`);
+    });
+
+    for (missingField of ["gasUsed", "effectiveGasPrice"]) {
+      let failure;
+      try {
+        await reconcileOne({ queue, rpcClient: client, outcomeStore });
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure?.message).to.include("must be a JSON-RPC quantity");
+      expect(await queue.pending()).to.not.equal(null);
+    }
+  });
+
   it("derives Citrea's realized state-diff fee from the confirmed receipt", async function () {
     const citreaQueue = new FileExecutionQueue({
       statePath: path.join(directory, "citrea-queue.json"),
