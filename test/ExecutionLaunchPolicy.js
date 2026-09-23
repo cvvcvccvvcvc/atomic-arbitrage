@@ -108,6 +108,27 @@ describe("execution launch policy", function () {
     ).to.throw("paused or armed");
   });
 
+  it("keeps explicitly uncalibrated markets paused until both caps are supplied", function () {
+    const uncalibrated = policy({ globalState: "paused" });
+    uncalibrated.markets[0].state = "paused";
+    uncalibrated.markets[0].maximumGasLimit = null;
+    uncalibrated.markets[0].maximumFeePerGasWei = null;
+    expect(normalizeExecutionLaunchPolicy(uncalibrated).markets[0]).to.include({
+      maximumGasLimit: null,
+      maximumFeePerGasWei: null,
+    });
+    uncalibrated.globalState = "armed";
+    expect(authorizeExecutionIntent({ policy: uncalibrated, intent: intent() }))
+      .to.include({ authorized: false, reason: "market-paused" });
+    uncalibrated.markets[0].state = "armed";
+    expect(() => normalizeExecutionLaunchPolicy(uncalibrated))
+      .to.throw("requires calibrated gas and fee caps when armed");
+    uncalibrated.markets[0].state = "paused";
+    uncalibrated.markets[0].maximumGasLimit = undefined;
+    expect(() => normalizeExecutionLaunchPolicy(uncalibrated))
+      .to.throw("maximumGasLimit must be a positive integer");
+  });
+
   it("requires a reviewed net floor and rechecks it against the audited token gas bound", function () {
     const missing = policy();
     delete missing.markets[0].minimumNetProfitBaseUnits;

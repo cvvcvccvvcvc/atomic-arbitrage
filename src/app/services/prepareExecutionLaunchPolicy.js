@@ -127,8 +127,8 @@ export function jsonExecutionLaunchPolicy(policy) {
     markets: normalized.markets.map((market) => ({
       ...market,
       chainId: market.chainId.toString(),
-      maximumGasLimit: market.maximumGasLimit.toString(),
-      maximumFeePerGasWei: market.maximumFeePerGasWei.toString(),
+      maximumGasLimit: market.maximumGasLimit?.toString() ?? null,
+      maximumFeePerGasWei: market.maximumFeePerGasWei?.toString() ?? null,
       minimumProfitBaseUnits:
         market.minimumProfitBaseUnits === null
           ? null

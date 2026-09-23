@@ -65,6 +65,21 @@ describe("prepare execution launch policy", function () {
     });
   });
 
+  it("preserves explicit missing caps for a deployed but uncalibrated market", function () {
+    const input = calibration();
+    input.markets[1].maximumGasLimit = null;
+    input.markets[1].maximumFeePerGasWei = null;
+    input.markets[1].minimumNetProfitBaseUnits = null;
+    const prepared = prepareExecutionLaunchPolicy({ manifest: manifest(), calibration: input });
+    expect(jsonExecutionLaunchPolicy(prepared).markets[1]).to.include({
+      marketId: "second",
+      state: "paused",
+      maximumGasLimit: null,
+      maximumFeePerGasWei: null,
+      minimumNetProfitBaseUnits: null,
+    });
+  });
+
   it("rejects missing, extra, duplicate, and cross-chain calibration", function () {
     expect(() =>
       prepareExecutionLaunchPolicy({ manifest: manifest(), calibration: calibration(["first"]) }),

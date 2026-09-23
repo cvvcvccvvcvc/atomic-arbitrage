@@ -53,6 +53,33 @@ describe("execution launch activation", function () {
       .to.deep.equal(plan);
   });
 
+  it("arms calibrated markets while keeping uncalibrated markets paused", function () {
+    const source = policy();
+    source.markets[1].maximumGasLimit = null;
+    source.markets[1].maximumFeePerGasWei = null;
+    source.markets[1].minimumNetProfitBaseUnits = null;
+    const plan = prepareExecutionLaunchActivation({
+      policy: source,
+      armedMarketIds: ["first", "third"],
+    });
+    expect(plan.targetPolicy.markets[1]).to.include({
+      state: "paused",
+      maximumGasLimit: null,
+      maximumFeePerGasWei: null,
+    });
+    expect(parseExecutionLaunchActivation(jsonExecutionLaunchActivation(plan)))
+      .to.deep.equal(plan);
+    expect(() => prepareExecutionLaunchActivation({
+      policy: source,
+      armedMarketIds: ["first", "second", "third"],
+    })).to.throw("minimumNetProfitBaseUnits is required for armed preflight");
+    source.markets[1].minimumNetProfitBaseUnits = "50000";
+    expect(() => prepareExecutionLaunchActivation({
+      policy: source,
+      armedMarketIds: ["first", "second", "third"],
+    })).to.throw("requires calibrated gas and fee caps when armed");
+  });
+
   it("rejects unknown, duplicate, empty, and already-active selections", function () {
     expect(() =>
       prepareExecutionLaunchActivation({ policy: policy(), armedMarketIds: [] }),

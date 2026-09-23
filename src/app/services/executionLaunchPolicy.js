@@ -29,6 +29,10 @@ function positiveBigInt(value, label) {
   return parsed;
 }
 
+function nullablePositiveBigInt(value, label) {
+  return value === null ? null : positiveBigInt(value, label);
+}
+
 function positiveSafeInteger(value, label) {
   if (!Number.isSafeInteger(value) || value <= 0) {
     throw new TypeError(`${label} must be a positive safe integer`);
@@ -140,6 +144,21 @@ function normalizeMarket(value, index, globalState) {
       `markets[${index}].additionalNativeFeeUpperBoundWei is only used in direct mode`,
     );
   }
+  const maximumGasLimit = nullablePositiveBigInt(
+    value.maximumGasLimit,
+    `markets[${index}].maximumGasLimit`,
+  );
+  const maximumFeePerGasWei = nullablePositiveBigInt(
+    value.maximumFeePerGasWei,
+    `markets[${index}].maximumFeePerGasWei`,
+  );
+  if (
+    globalState === "armed" &&
+    normalizedState === "armed" &&
+    (maximumGasLimit === null || maximumFeePerGasWei === null)
+  ) {
+    throw new TypeError(`markets[${index}] requires calibrated gas and fee caps when armed`);
+  }
   return Object.freeze({
     marketId: value.marketId,
     state: normalizedState,
@@ -149,14 +168,8 @@ function normalizeMarket(value, index, globalState) {
       `markets[${index}].executorAddress`,
     ),
     runtimeHash: hash(value.runtimeHash, `markets[${index}].runtimeHash`),
-    maximumGasLimit: positiveBigInt(
-      value.maximumGasLimit,
-      `markets[${index}].maximumGasLimit`,
-    ),
-    maximumFeePerGasWei: positiveBigInt(
-      value.maximumFeePerGasWei,
-      `markets[${index}].maximumFeePerGasWei`,
-    ),
+    maximumGasLimit,
+    maximumFeePerGasWei,
     preflightMode: normalizedPreflightMode,
     minimumProfitBaseUnits,
     minimumNetProfitBaseUnits,

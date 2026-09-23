@@ -26,8 +26,8 @@ function encodedPolicy(policy, globalState = policy.globalState) {
     markets: policy.markets.map((market) => ({
       ...market,
       chainId: market.chainId.toString(),
-      maximumGasLimit: market.maximumGasLimit.toString(),
-      maximumFeePerGasWei: market.maximumFeePerGasWei.toString(),
+      maximumGasLimit: market.maximumGasLimit?.toString() ?? null,
+      maximumFeePerGasWei: market.maximumFeePerGasWei?.toString() ?? null,
       minimumProfitBaseUnits:
         market.minimumProfitBaseUnits === null
           ? null

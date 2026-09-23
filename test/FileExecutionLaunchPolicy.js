@@ -102,6 +102,34 @@ describe("file execution launch policy", function () {
     });
   });
 
+  it("preserves an uncalibrated paused market while pausing the shared policy", async function () {
+    const market = {
+      marketId: "base-uncalibrated",
+      state: "paused",
+      chainId: "8453",
+      executorAddress: "0x2000000000000000000000000000000000000002",
+      runtimeHash: `0x${"11".repeat(32)}`,
+      maximumGasLimit: null,
+      maximumFeePerGasWei: null,
+      minimumNetProfitBaseUnits: null,
+      maximumConsecutiveFailures: 2,
+      requiredConfirmations: 2,
+      maximumReplacementScanBlocks: 256,
+    };
+    await writeFile(
+      policyPath,
+      `${JSON.stringify({ version: 1, globalState: "armed", markets: [market] })}\n`,
+      { mode: 0o600 },
+    );
+    expect(await pauseFileExecutionLaunchPolicy({ policyPath }))
+      .to.include({ paused: true, changed: true });
+    const paused = await new FileExecutionLaunchPolicy({ policyPath }).readPolicy();
+    expect(paused.markets[0]).to.include({
+      maximumGasLimit: null,
+      maximumFeePerGasWei: null,
+    });
+  });
+
   it("treats a missing policy as already paused", async function () {
     expect(await pauseFileExecutionLaunchPolicy({ policyPath })).to.deep.equal({
       paused: true,

@@ -260,7 +260,10 @@ can be measured. Production uses the armed policy's reviewed
 protected simulation after the local gas-plus-net-floor gate; an armed market
 requires a positive, separately reviewed `minimumNetProfitBaseUnits` in
 settlement-token base units. Every calibration row names this field; a paused
-uncalibrated market may use `null`, but activation then fails closed.
+uncalibrated market may explicitly use `null` for that floor and for either
+gas cap. A policy can include such markets while paused, but arming one fails
+closed until both gas and fee caps and the net floor are reviewed. Missing cap
+fields remain invalid.
 `preflightMode: "disabled"` omits the simulation and
 instead requires `minimumProfitBaseUnits`. Before arming, justify each route's
 cap and floor with bounded positive-path execution evidence and branch review;
