@@ -251,4 +251,24 @@ describe("gas-inclusive exact candidate evaluator", function () {
       transactionMinimumProfit: 121n,
     });
   });
+
+  it("marks a confirmed call gas-ceiling miss separately from a contract revert", async function () {
+    const result = await evaluateGasInclusiveExactCandidate({
+      localProfit: 10_000n,
+      gasPriceWei: 1n,
+      reviewedGasLimit: 150n,
+      async simulateExecution() {
+        return { executable: false, gasLimitExhausted: true };
+      },
+      async priceNativeCost() {
+        return 150n;
+      },
+    });
+    expect(result).to.include({
+      executable: false,
+      gasProfitable: false,
+      reason: "exact-gas-limit-exceeded",
+      gasLimit: 150n,
+    });
+  });
 });

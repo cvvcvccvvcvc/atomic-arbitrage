@@ -76,8 +76,12 @@ The adapter recognizes the bounded-call failures observed in a read-only
 `out of gas`; Base, HyperEVM, Citrea, Ethereum, and Ink returned code
 `-32003` `out of gas: gas required exceeds: <limit>`; Sonic returned code
 `-32000` `execution unsuccessful`. The numbered form is accepted only when
-the reported limit equals the requested one. Unknown messages and gas
-estimates without an explicit ceiling still fail as RPC errors.
+the reported limit equals the requested one. Unknown messages still fail as
+RPC errors, and this bounded-call classification does not apply to gas
+estimation.
+Confirmed exhaustion is recorded as `exact-gas-limit-exceeded` so later
+calibration can distinguish it from a contract revert. Sonic's generic reply
+remains `exact-execution-reverted` because it does not identify the cause.
 
 Before deployment, transient simulation may create the immutable executor with
 state override and invoke it in one bundle. Deployment gas in that bundle is a

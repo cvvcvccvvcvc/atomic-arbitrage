@@ -160,10 +160,10 @@ describe("deployed restricted executor", function () {
       ]),
     };
     const outOfGas = new JsonRpcError("out of gas", { code: -32000 });
-    for (const failure of [
-      outOfGas,
-      new JsonRpcError("execution unsuccessful", { code: -32000 }),
-      new JsonRpcError("out of gas: gas required exceeds: 22000", { code: -32003 }),
+    for (const [failure, gasLimitExhausted] of [
+      [outOfGas, true],
+      [new JsonRpcError("execution unsuccessful", { code: -32000 }), false],
+      [new JsonRpcError("out of gas: gas required exceeds: 22000", { code: -32003 }), true],
     ]) {
       const rejected = await callPreparedTransientExecution({
         rpcClient: { async request() { throw failure; } },
@@ -172,6 +172,7 @@ describe("deployed restricted executor", function () {
         gasLimit: 22_000n,
       });
       expect(rejected.executable).to.equal(false);
+      expect(rejected.gasLimitExhausted).to.equal(gasLimitExhausted);
       expect(rejected.executionCall.gas).to.equal("0x55f0");
       expect(rejected.revert.message).to.equal(failure.message);
     }

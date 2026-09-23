@@ -150,7 +150,9 @@ export async function evaluateGasInclusiveExactCandidate({
     return Object.freeze({
       executable: false,
       gasProfitable: false,
-      reason: "exact-execution-reverted",
+      reason: exact.gasLimitExhausted === true
+        ? "exact-gas-limit-exceeded"
+        : "exact-execution-reverted",
       estimate,
       exact,
       gasLimitSource,

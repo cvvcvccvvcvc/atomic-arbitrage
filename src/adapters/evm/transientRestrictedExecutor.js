@@ -90,13 +90,16 @@ function revertData(error) {
 function cappedExecutionRejection(error, gasLimit) {
   const message = String(error?.message ?? "").trim().toLowerCase();
   if (error?.code === -32000) {
-    return message === "out of gas" || message === "execution unsuccessful";
+    if (message === "out of gas") return "gas-limit-exhausted";
+    if (message === "execution unsuccessful") return "execution-unsuccessful";
   }
   if (error?.code === -32003) {
     const match = /^out of gas: gas required exceeds: (\d+)$/u.exec(message);
-    return match !== null && BigInt(match[1]) === gasLimit;
+    if (match !== null && BigInt(match[1]) === gasLimit) {
+      return "gas-limit-exhausted";
+    }
   }
-  return false;
+  return null;
 }
 
 function decodeRevert(error, executorInterface) {
@@ -319,11 +322,17 @@ export async function callPreparedTransientExecution({
       executionCall: call,
     });
   } catch (error) {
-    if (revertData(error) === null && !cappedExecutionRejection(error, gasLimit)) {
+    const data = revertData(error);
+    const cappedFailure =
+      data === null || data === "0x"
+        ? cappedExecutionRejection(error, gasLimit)
+        : null;
+    if (data === null && cappedFailure === null) {
       throw error;
     }
     return Object.freeze({
       executable: false,
+      gasLimitExhausted: cappedFailure === "gas-limit-exhausted",
       returnData: null,
       rpcLatencyMs: now() - startedAt,
       executionCall: call,
