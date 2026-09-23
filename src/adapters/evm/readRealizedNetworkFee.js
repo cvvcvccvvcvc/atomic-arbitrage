@@ -1,6 +1,7 @@
 import { Interface } from "ethers";
 
 const OP_STACK_CHAIN_IDS = new Set([8_453n, 57_073n]);
+const CITREA_CHAIN_ID = 4_114n;
 const GAS_PRICE_ORACLE = "0x420000000000000000000000000000000000000F";
 const oracle = new Interface([
   "function getOperatorFee(uint256 gasUsed) view returns (uint256)",
@@ -13,7 +14,18 @@ export async function readRealizedNetworkFee({
   blockNumber,
   gasUsed,
   l1Fee,
+  l1DiffSize,
+  l1FeeRate,
 }) {
+  if (chainId === CITREA_CHAIN_ID) {
+    if (l1DiffSize === null || l1FeeRate === null) {
+      throw new Error("Citrea receipt is missing its L1 fee components");
+    }
+    return Object.freeze({
+      l1Fee: l1DiffSize * l1FeeRate,
+      operatorFee: 0n,
+    });
+  }
   if (!OP_STACK_CHAIN_IDS.has(chainId)) {
     return Object.freeze({ l1Fee: l1Fee ?? 0n, operatorFee: 0n });
   }

@@ -175,6 +175,14 @@ function receiptIdentity(receipt, expectedHash) {
       receipt?.l1Fee == null
         ? null
         : quantity(receipt.l1Fee, "receipt L1 fee"),
+    l1DiffSize:
+      receipt?.l1DiffSize == null
+        ? null
+        : quantity(receipt.l1DiffSize, "receipt L1 diff size"),
+    l1FeeRate:
+      receipt?.l1FeeRate == null
+        ? null
+        : quantity(receipt.l1FeeRate, "receipt L1 fee rate"),
   });
 }
 
@@ -403,6 +411,8 @@ export async function reconcileHeldExecutorDeployment({
     blockNumber: included.blockNumber,
     gasUsed: included.gasUsed,
     l1Fee: included.l1Fee,
+    l1DiffSize: included.l1DiffSize,
+    l1FeeRate: included.l1FeeRate,
   });
   const nativeGasCost =
     included.gasUsed * included.effectiveGasPrice +
@@ -429,6 +439,8 @@ export async function reconcileHeldExecutorDeployment({
     gasUsed: included.gasUsed.toString(),
     effectiveGasPrice: included.effectiveGasPrice.toString(),
     l1Fee: networkFee.l1Fee.toString(),
+    l1DiffSize: included.l1DiffSize?.toString() ?? null,
+    l1FeeRate: included.l1FeeRate?.toString() ?? null,
     operatorFee: networkFee.operatorFee.toString(),
     nativeGasCost: nativeGasCost.toString(),
     gasLimit: expected.gasLimit.toString(),

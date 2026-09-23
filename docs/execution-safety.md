@@ -279,6 +279,9 @@ the actual operator fee from the OP Stack gas-price oracle at the included block
 both are added to execution gas for trade and deployment outcomes. A missing fee
 or failed read leaves the durable action unresolved rather than understating
 cost. This adds one RPC read per finalized action, not per shadow candidate.
+On Citrea, the receipt's `l1DiffSize × l1FeeRate` is charged in native units;
+both fields are required and recorded with the resulting L1 fee. Other chains
+do not need an additional fee read.
 Required-preflight outcomes also retain predicted and realized token
 profit, their delta, and gas-limit headroom; direct-mode outcomes leave the
 prediction null. This measures whether preflight adds information without any

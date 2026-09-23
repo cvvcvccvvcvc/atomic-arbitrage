@@ -97,13 +97,13 @@ function rpc(handler, { operatorFee = 0n } = {}) {
   };
 }
 
-async function seed(queue) {
+async function seed(queue, { chainId = "8453", marketId = "base-usdc-weth" } = {}) {
   await queue.withLease(async (held) => {
     await held.append({
       operationId: OPERATION_HASH,
       details: {
-        chainId: "8453",
-        marketId: "base-usdc-weth",
+        chainId,
+        marketId,
         nonce: "7",
         sender,
         executorAddress: executor,
@@ -241,6 +241,58 @@ describe("execution intent reconciliation", function () {
     }
     expect(failure?.message).to.equal("OP Stack receipt is missing its L1 fee");
     expect(await queue.pending()).to.not.equal(null);
+  });
+
+  it("derives Citrea's realized state-diff fee from the confirmed receipt", async function () {
+    const citreaQueue = new FileExecutionQueue({
+      statePath: path.join(directory, "citrea-queue.json"),
+    });
+    await seed(citreaQueue, { chainId: "4114", marketId: "citrea-test" });
+    let includeFeeRate = false;
+    const client = rpc((method, params) => {
+      if (method === "eth_chainId") return "0x1012";
+      if (method === "eth_getTransactionReceipt") {
+        const result = receipt();
+        delete result.l1Fee;
+        result.l1DiffSize = "0x1e";
+        if (includeFeeRate) result.l1FeeRate = "0x2";
+        return result;
+      }
+      if (method === "eth_getTransactionByHash") return transaction();
+      if (method === "eth_getBlockByNumber" && params[0] === "0x65") {
+        return { number: "0x65", hash: BLOCK_HASH };
+      }
+      if (method === "eth_getBlockByNumber" && params[0] === "latest") {
+        return { number: "0x66", hash: HASH("e") };
+      }
+      throw new Error(`unexpected RPC ${method}`);
+    });
+
+    let failure;
+    try {
+      await reconcileOne({ queue: citreaQueue, rpcClient: client, outcomeStore });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure?.message).to.equal(
+      "Citrea receipt is missing its L1 fee components",
+    );
+    expect(await citreaQueue.pending()).to.not.equal(null);
+
+    includeFeeRate = true;
+    const result = await reconcileOne({
+      queue: citreaQueue,
+      rpcClient: client,
+      outcomeStore,
+    });
+    expect(result.outcome).to.include({
+      l1DiffSize: "30",
+      l1FeeRate: "2",
+      l1Fee: "60",
+      operatorFee: "0",
+      nativeGasCost: "260",
+    });
+    expect(client.calls.some(({ method }) => method === "eth_call")).to.equal(false);
   });
 
   it("keeps a visible pending transaction unresolved", async function () {
