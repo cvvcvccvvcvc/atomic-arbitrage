@@ -233,18 +233,24 @@ HyperEVM's 3m block limit cannot deploy the 3.39m-gas universal executor. Its
 reviewed bindings therefore select four compact artifacts: router, Solidly,
 direct Algebra, and Algebra with a Project X second hop. Their live constructor
 estimates span 2.58m–2.90m gas. These are planning evidence, not funding
-instructions. Regenerate the wave at
-the actual sender nonce and current fee policy immediately before deployment;
-Base also requires a separate allowance for L1 data fees.
+instructions. Regenerate the wave at the actual sender nonce and current fee
+policy immediately before deployment.
+Base and Ink preparation read the pinned OP Stack L1 data and operator fee
+upper bounds for each unsigned deployment and add them to the required balance.
+`DEPLOYMENT_ADDITIONAL_NETWORK_FEE_RESERVE_WEI` remains available for fee
+changes before later transactions in a wave. Citrea's state-diff fee requires
+an operator-calibrated reserve through this variable; the EVM gas limit does
+not cover it.
 
 Before any deployment signature, the persisted wave is parsed back through its
 derived invariants: contiguous nonce, CREATE address, creation-data hash,
 runtime hash, gas totals, and manifest identity must agree. A fresh read-only
 preparation then requires the same pending nonce, empty destination addresses,
 the same constructor runtime and pinned-state gas estimate within the planned
-limit, an explicit fee envelope, and enough deployer balance for the whole
-worst-case wave plus any chain-specific fee reserve. Checks use bounded
-parallelism. This preparation loads no key and sends no transaction.
+limit, an explicit fee envelope, and enough deployer balance for the wave's
+gas ceiling, the automatically priced OP Stack fees, and any explicit
+chain-specific reserve. Checks use bounded parallelism. This preparation loads
+no key and sends no transaction.
 
 The operator must copy the printed canonical wave hash into
 `DEPLOYMENT_APPROVED_WAVE_HASH`; a changed wave fails before loading the key.

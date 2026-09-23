@@ -1,6 +1,9 @@
 import { Transaction, keccak256 } from "ethers";
 
+import { readOpStackAdditionalFeeUpperBounds } from "../../adapters/evm/priceOpStackExecutionGas.js";
+
 const HASH = /^0x[0-9a-f]{64}$/iu;
+const OP_STACK_CHAIN_IDS = new Set([8_453, 57_073]);
 
 function requireMethod(owner, method, label) {
   if (!owner || typeof owner[method] !== "function") {
@@ -168,15 +171,29 @@ export async function prepareExecutorDeploymentBatch({
     wave.deployments,
     maximumConcurrentChecks,
     async (deployment) => {
+      const preparedTransaction = Transaction.from({
+        ...fees.transaction,
+        ...deployment.transaction,
+      });
       const call = {
         from: wave.deployerAddress,
         data: deployment.transaction.data,
         value: "0x0",
       };
-      const [existingCode, runtimeCode, estimatedGasHex] = await Promise.all([
+      const [existingCode, runtimeCode, estimatedGasHex, networkFeeBounds] = await Promise.all([
         rpcClient.request("eth_getCode", [deployment.executorAddress, blockParameter]),
         rpcClient.request("eth_call", [call, blockParameter]),
         rpcClient.request("eth_estimateGas", [call, blockParameter]),
+        OP_STACK_CHAIN_IDS.has(wave.chainId)
+          ? readOpStackAdditionalFeeUpperBounds({
+              rpcClient,
+              blockParameter,
+              gasLimit: deployment.gasLimit,
+              unsignedTransactionSizeUpperBound: BigInt(
+                (preparedTransaction.unsignedSerialized.length - 2) / 2,
+              ),
+            })
+          : null,
       ]);
       if (existingCode !== "0x") {
         throw new Error(
@@ -193,23 +210,31 @@ export async function prepareExecutorDeploymentBatch({
       if (estimatedGas <= 0n || estimatedGas > deployment.gasLimit) {
         throw new Error(`deployment gas no longer fits for ${deployment.marketId}`);
       }
-      return Object.freeze({ deployment, estimatedGas });
+      return Object.freeze({
+        deployment,
+        estimatedGas,
+        preparedTransaction,
+        networkFeeUpperBoundWei: networkFeeBounds === null
+          ? 0n
+          : networkFeeBounds.l1DataFeeUpperBoundWei + networkFeeBounds.operatorFeeWei,
+      });
     },
   );
 
+  const automaticNetworkFeeReserveWei = checked.reduce(
+    (total, { networkFeeUpperBoundWei }) => total + networkFeeUpperBoundWei,
+    0n,
+  );
   const maximumGasCostWei =
-    wave.totalGasLimit * fees.feeCeilingWei + additionalNetworkFeeReserveWei;
+    wave.totalGasLimit * fees.feeCeilingWei +
+    automaticNetworkFeeReserveWei + additionalNetworkFeeReserveWei;
   if (maximumGasCostWei > availableNativeBalanceWei) {
     throw new Error(
       `insufficient deployer balance for worst-case wave cost: ` +
         `${availableNativeBalanceWei} < ${maximumGasCostWei}`,
     );
   }
-  const entries = checked.map(({ deployment, estimatedGas }) => {
-    const preparedTransaction = Transaction.from({
-      ...fees.transaction,
-      ...deployment.transaction,
-    });
+  const entries = checked.map(({ deployment, estimatedGas, preparedTransaction }) => {
     return Object.freeze({
       kind: "executor-deployment",
       marketId: deployment.marketId,
@@ -237,6 +262,7 @@ export async function prepareExecutorDeploymentBatch({
     preparationBlockNumber: currentBlock.number,
     preparationBlockHash: currentBlock.hash,
     availableNativeBalanceWei,
+    automaticNetworkFeeReserveWei,
     maximumGasCostWei,
     entries: Object.freeze(entries),
   });
