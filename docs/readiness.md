@@ -398,9 +398,11 @@ projected about 99m requests/30 days at a constant rate, far above Growth's
 20m included RU. BSC alone accounted for about 61k/hour and was stopped
 cleanly after a three-day shadow: only two overlapping gas-positive episodes
 appeared in 4.44m market-block observations. Remaining paid shadows project
-about 55m requests/30 days at that hour's rate. These are traffic estimates,
-not Chainstack's billing records; review the dashboard before authorizing
-continuous production subscriptions or additional spend.
+about 55m requests/30 days at that unusually busy hour's rate. Averaging
+their roughly 19-hour current runs instead yields about 41m/30 days, using
+Ethereum's latest hour; both exceed Growth's allowance. These are traffic
+estimates, not Chainstack's billing records; review the dashboard before
+authorizing continuous production subscriptions or additional spend.
 A bounded full-Base HTTP polling probe fell behind live blocks under the
 current host load, so do not switch transports solely to reduce RU without
 freshness and event-parity evidence.
