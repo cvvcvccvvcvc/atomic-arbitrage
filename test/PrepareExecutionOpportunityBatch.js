@@ -15,6 +15,7 @@ function route(id, poolId, fundingId = "morpho-usdc") {
       id: fundingId,
       protocol: "morpho",
       lenderAddress: address(900),
+      assetAddress: address(1_000),
     },
     plan: {
       locallyProfitable: true,
@@ -59,7 +60,7 @@ function policy(markets) {
   return { version: 1, globalState: "armed", markets };
 }
 
-function audit(marketId, selected) {
+function audit(marketId, selected, profit = 1_000n) {
   return {
     submissionFresh: true,
     executorMode: "deployed",
@@ -77,10 +78,11 @@ function audit(marketId, selected) {
     unsignedTransactionSizeUpperBound: 512n,
     transactionMinimumProfit: 100n,
     maximumGasCostDepositToken: 50n,
+    exactNetAfterMaximumGas: profit - 50n,
     configuredRouteId: selected.route.id,
     configuredFundingId: selected.funding.id,
     exact: {
-      profit: 1_000n,
+      profit,
       executionCall: {
         from: operator,
         to: executor,
@@ -198,6 +200,38 @@ describe("prepare execution opportunity batch", function () {
     expect(client.calls.filter((method) => method === "eth_getTransactionCount")).to.have.length(1);
     expect(client.calls.filter((method) => method === "eth_getBalance")).to.have.length(1);
     expect(client.calls.filter((method) => method === "eth_getBlockByNumber")).to.have.length(2);
+  });
+
+  it("selects the higher exact USDC profit when two approved routes share an exit", async function () {
+    const { opportunities, exactSelection } = fixture();
+    const conflicting = opportunities.filter(({ marketId }) => marketId !== "second");
+    const policies = policy(conflicting.map(({ marketId }) => marketPolicy(marketId)));
+    const result = await prepareExecutionOpportunityBatch({
+      opportunities: conflicting,
+      chainId: 8453n,
+      readRpcClient: rpc(),
+      policyReader: { async readPolicy() { return policies; } },
+      failureReader: { async readConsecutiveFailures() { return 0; } },
+      auditorForMarket: (marketId) => ({
+        async audit() {
+          return audit(
+            marketId,
+            exactSelection.get(marketId),
+            marketId === "third" ? 5_000n : 1_000n,
+          );
+        },
+      }),
+      feePolicyForMarket: () => ({ audit: exact }) => ({
+        gasPriceWei: exact.gasPriceWei,
+      }),
+    });
+    expect(result.entries.map(({ opportunity }) => opportunity.marketId)).to.deep.equal([
+      "third",
+    ]);
+    expect(result.entries[0].intent.nonce).to.equal(7);
+    expect(result.skipped.find(({ marketId }) => marketId === "first")).to.include({
+      reason: "conflicting-resources",
+    });
   });
 
   it("compacts nonces after the second policy read pauses one market", async function () {

@@ -378,6 +378,12 @@ pre-sign audit. The handoff reconciles an unresolved queue even when the block
 has no candidate. It submits nonconflicting candidates in nonce order, stops
 the batch at the first unknown response or changed head/policy, and starts no
 new batch until the earlier queue is reconciled.
+Within a resource-conflict component, fresh preflight results denominated in
+the same funding token choose the compatible set with the greatest combined
+net profit after the reviewed gas bound. Different tokens or missing exact net
+evidence retain the reviewed policy order and maximum-compatible-count rule;
+the scheduler does not invent cross-token prices. Nonconflicting markets remain
+eligible together, and the policy order still determines nonce order.
 It runs in a separate latest-only lane: canonical state continues to advance
 while fresh audit/submission is in progress, and at most the newest waiting
 block replaces older unsent work. Every retained candidate is still re-audited

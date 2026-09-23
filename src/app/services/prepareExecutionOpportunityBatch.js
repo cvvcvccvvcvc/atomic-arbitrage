@@ -253,6 +253,14 @@ export async function prepareExecutionOpportunityBatch({
     opportunities: executable.map(({ preciseOpportunity }) => preciseOpportunity),
     priorityForMarket: (marketId) =>
       preliminaryPolicy.markets.length - policyIndex.get(marketId).index,
+    economicValueForOpportunity: ({ marketId }) => {
+      const entry = byMarket.get(marketId);
+      if (entry.evidence.mode !== "required") return null;
+      return {
+        assetAddress: entry.preciseOpportunity.selected.funding.assetAddress,
+        netProfitBaseUnits: entry.evidence.audit.exactNetAfterMaximumGas,
+      };
+    },
   });
   for (const rejected of scheduled.rejected) {
     skipped.push(

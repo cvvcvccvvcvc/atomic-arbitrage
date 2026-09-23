@@ -132,7 +132,16 @@ function compareEntry(left, right) {
   return left.marketId.localeCompare(right.marketId);
 }
 
-function betterSelection(left, right, entries) {
+function betterSelection(left, right, entries, comparable) {
+  if (comparable) {
+    const total = (selection) => selection.reduce(
+      (sum, index) => sum + entries[index].economicValue.netProfitBaseUnits,
+      0n,
+    );
+    const leftProfit = total(left);
+    const rightProfit = total(right);
+    if (leftProfit !== rightProfit) return leftProfit > rightProfit ? left : right;
+  }
   if (left.length !== right.length) return left.length > right.length ? left : right;
   const orderedLeft = left.map((index) => entries[index]).sort(compareEntry);
   const orderedRight = right.map((index) => entries[index]).sort(compareEntry);
@@ -181,6 +190,10 @@ function maximumIndependentComponent(component, adjacency, entries) {
     );
   }
   const localIndex = new Map(component.map((global, local) => [global, local]));
+  const economicAssets = new Set(
+    component.map((global) => entries[global].economicValue?.assetAddress),
+  );
+  const comparable = economicAssets.size === 1 && !economicAssets.has(undefined);
   const neighbors = component.map((global) => {
     let mask = 0n;
     for (const neighbor of adjacency[global]) {
@@ -218,7 +231,7 @@ function maximumIndependentComponent(component, adjacency, entries) {
       component[pivot],
       ...solve(withoutPivot & ~neighbors[pivot]),
     ];
-    const selected = betterSelection(included, excluded, entries);
+    const selected = betterSelection(included, excluded, entries, comparable);
     memo.set(key, selected);
     return selected;
   };
@@ -226,19 +239,23 @@ function maximumIndependentComponent(component, adjacency, entries) {
 }
 
 /**
- * Selects a deterministic maximum-cardinality set of non-conflicting markets.
- * Explicit priorities break equal-cardinality ties and determine nonce order;
- * token-denominated PnL is never compared across markets.
+ * Selects compatible markets. When every member of a conflict component has
+ * fresh net profit in the same asset, maximize that profit; otherwise maximize
+ * compatible count. Explicit priorities break ties and determine nonce order.
  */
 export function scheduleExecutionOpportunities({
   opportunities,
   priorityForMarket = () => 0,
+  economicValueForOpportunity = () => null,
 }) {
   if (!Array.isArray(opportunities)) {
     throw new TypeError("opportunities must be an array");
   }
   if (typeof priorityForMarket !== "function") {
     throw new TypeError("priorityForMarket must be a function");
+  }
+  if (typeof economicValueForOpportunity !== "function") {
+    throw new TypeError("economicValueForOpportunity must be a function");
   }
   const compact = opportunities.filter((value) => value !== null && value !== undefined);
   const entries = compact.map((opportunity) => {
@@ -247,10 +264,23 @@ export function scheduleExecutionOpportunities({
     if (!Number.isSafeInteger(priority) || priority < 0) {
       throw new TypeError(`execution priority for ${id} must be non-negative`);
     }
+    const rawEconomicValue = economicValueForOpportunity(opportunity);
+    let economicValue = null;
+    if (rawEconomicValue !== null) {
+      const netProfitBaseUnits = rawEconomicValue?.netProfitBaseUnits;
+      if (typeof netProfitBaseUnits !== "bigint" || netProfitBaseUnits <= 0n) {
+        throw new TypeError(`economic net profit for ${id} must be positive bigint`);
+      }
+      economicValue = Object.freeze({
+        assetAddress: address(rawEconomicValue.assetAddress, `economic asset for ${id}`),
+        netProfitBaseUnits,
+      });
+    }
     return {
       marketId: id,
       opportunity,
       priority,
+      economicValue,
       resources: new Set(executionResourceKeys(opportunity)),
     };
   });

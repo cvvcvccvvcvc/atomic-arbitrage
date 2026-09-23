@@ -131,6 +131,99 @@ describe("execution conflict scheduler", function () {
     expect(scheduled.rejected[0].conflictsWith).to.deep.equal(["higher"]);
   });
 
+  it("prefers greater fresh net profit when conflicting markets settle in one asset", function () {
+    const shared = address(50);
+    const older = opportunity({
+      id: "older",
+      vault: address(1),
+      source: address(11),
+      pools: [{ id: "old-exit", poolAddress: shared }],
+      routes: [{ id: "old-route", poolIds: ["old-exit"] }],
+    });
+    const richer = opportunity({
+      id: "richer",
+      vault: address(2),
+      source: address(12),
+      pools: [{ id: "new-exit", poolAddress: shared }],
+      routes: [{ id: "new-route", poolIds: ["new-exit"] }],
+    });
+    const priorityForMarket = (id) => id === "older" ? 10 : 1;
+    const economicValueForOpportunity = ({ marketId }) => ({
+      assetAddress: address(100),
+      netProfitBaseUnits: marketId === "richer" ? 1_337_541n : 215_629n,
+    });
+    const scheduled = scheduleExecutionOpportunities({
+      opportunities: [older, richer],
+      priorityForMarket,
+      economicValueForOpportunity,
+    });
+    expect(scheduled.selected.map(({ marketId }) => marketId)).to.deep.equal([
+      "richer",
+    ]);
+
+    const incomparable = scheduleExecutionOpportunities({
+      opportunities: [older, richer],
+      priorityForMarket,
+      economicValueForOpportunity: ({ marketId }) => ({
+        assetAddress: address(marketId === "richer" ? 101 : 100),
+        netProfitBaseUnits: marketId === "richer" ? 1_337_541n : 215_629n,
+      }),
+    });
+    expect(incomparable.selected.map(({ marketId }) => marketId)).to.deep.equal([
+      "older",
+    ]);
+    const incomplete = scheduleExecutionOpportunities({
+      opportunities: [older, richer],
+      priorityForMarket,
+      economicValueForOpportunity: (opportunity) =>
+        opportunity.marketId === "richer"
+          ? economicValueForOpportunity(opportunity)
+          : null,
+    });
+    expect(incomplete.selected.map(({ marketId }) => marketId)).to.deep.equal([
+      "older",
+    ]);
+  });
+
+  it("chooses the larger total same-asset profit across a conflict component", function () {
+    const leftPool = address(51);
+    const rightPool = address(52);
+    const left = opportunity({
+      id: "left",
+      vault: address(1),
+      source: address(11),
+      pools: [{ id: "left", poolAddress: leftPool }],
+      routes: [{ id: "left-route", poolIds: ["left"] }],
+    });
+    const middle = opportunity({
+      id: "middle",
+      vault: address(2),
+      source: address(12),
+      pools: [
+        { id: "left-alias", poolAddress: leftPool },
+        { id: "right-alias", poolAddress: rightPool },
+      ],
+      routes: [{ id: "middle-route", poolIds: ["left-alias", "right-alias"] }],
+    });
+    const right = opportunity({
+      id: "right",
+      vault: address(3),
+      source: address(13),
+      pools: [{ id: "right", poolAddress: rightPool }],
+      routes: [{ id: "right-route", poolIds: ["right"] }],
+    });
+    const scheduled = scheduleExecutionOpportunities({
+      opportunities: [middle, left, right],
+      economicValueForOpportunity: ({ marketId }) => ({
+        assetAddress: address(100),
+        netProfitBaseUnits: marketId === "middle" ? 100n : 20n,
+      }),
+    });
+    expect(scheduled.selected.map(({ marketId }) => marketId)).to.deep.equal([
+      "middle",
+    ]);
+  });
+
   it("maximizes compatible count across a transitive conflict component", function () {
     const leftPool = address(51);
     const rightPool = address(52);
