@@ -97,6 +97,14 @@ fork fixture removes liquidity from the Aerodrome Classic exit to create a
 profitable state. These are full execution-path observations, not realistic
 market-frequency evidence or reviewed limits.
 
+A read-only economic pass over the same eight non-overlapping archive snapshots
+through 2026-09-23 11:15 UTC found 2,594 contiguous gas-positive episodes
+across 53 of 137 directions. Base accounted for 1,732 episodes, HyperEVM 635,
+Sonic 154, Citrea 56, Ethereum 15, and BSC 2; Flare and Ink had none in their
+observed windows. This is a shadow opportunity count, not realized trades or
+additive portfolio profit: repeated blocks and overlapping markets may describe
+the same executable state. It does not close the submission or gas-cap gates.
+
 Shadow audits only locally positive plans to conserve RPC. Repeating an
 unprofitable state cannot obtain successful full-path gas; reverted gas is not
 a cap. Calibrate missing directions with bounded fixed-state positive-path
