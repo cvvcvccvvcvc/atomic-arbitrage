@@ -7,9 +7,46 @@ import {
 } from "../src/app/services/executionOpportunityOrchestrator.js";
 
 const runtimeHash = `0x${"11".repeat(32)}`;
+const headHash = `0x${"22".repeat(32)}`;
+const executorAddress = "0x2000000000000000000000000000000000000002";
 
 function opportunity(marketId) {
   return { marketId, spec: { id: marketId, chainId: 1 } };
+}
+
+function armedPolicy(marketIds, globalState = "armed") {
+  return {
+    version: 1,
+    globalState,
+    markets: marketIds.map((marketId) => ({
+      marketId,
+      state: "armed",
+      chainId: "1",
+      executorAddress,
+      runtimeHash,
+      maximumGasLimit: "120000",
+      maximumFeePerGasWei: "10",
+      preflightMode: "required",
+      maximumConsecutiveFailures: 2,
+      requiredConfirmations: 2,
+      maximumReplacementScanBlocks: 256,
+    })),
+  };
+}
+
+function preparedIntent(marketId) {
+  return {
+    marketId,
+    chainId: 1n,
+    executorAddress,
+    runtimeHash,
+    preflightMode: "required",
+    exactBlockNumber: 123,
+    exactBlockHash: headHash,
+    gasLimit: 120_000n,
+    transactionMinimumProfit: 1n,
+    transaction: { gasPrice: 10n },
+  };
 }
 
 describe("execution opportunity orchestrator", function () {
@@ -123,6 +160,7 @@ describe("execution opportunity orchestrator", function () {
       policyReader: { async readPolicy() {} },
       outcomeStore: {
         async readConsecutiveFailures() { return 0; },
+        async readConsecutiveFailuresSnapshot() { return new Map(); },
         async recordOutcome() {},
       },
       readRpcClient,
@@ -161,10 +199,13 @@ describe("execution opportunity orchestrator", function () {
           input.entries.map(({ intent }) => intent.marketId),
           input.availableNativeBalanceWei,
         ]);
-        return [
-          { transactionHash: `0x${"22".repeat(32)}` },
-          { transactionHash: `0x${"33".repeat(32)}` },
-        ];
+        return {
+          submitted: [
+            { transactionHash: `0x${"22".repeat(32)}` },
+            { transactionHash: `0x${"33".repeat(32)}` },
+          ],
+          stoppedReason: null,
+        };
       },
     });
 
@@ -182,6 +223,191 @@ describe("execution opportunity orchestrator", function () {
     ]);
   });
 
+  it("stops an unsigned batch tail when the operator pauses during submission", async function () {
+    let policy = armedPolicy(["first", "second"]);
+    let snapshotReads = 0;
+    const values = [opportunity("first"), opportunity("second")];
+    const handler = createExecutionOpportunityHandler({
+      chainId: 1n,
+      queue: { async pending() { return null; } },
+      policyReader: { async readPolicy() { return policy; } },
+      outcomeStore: {
+        async readConsecutiveFailures() { return 0; },
+        async readConsecutiveFailuresSnapshot() {
+          snapshotReads += 1;
+          return new Map();
+        },
+        async recordOutcome() {},
+      },
+      readRpcClient: {
+        async request(method) {
+          if (method === "eth_chainId") return "0x1";
+          if (method === "eth_getBlockByNumber") {
+            return { number: "0x7b", hash: headHash, timestamp: "0x1" };
+          }
+          throw new Error(`unexpected ${method}`);
+        },
+      },
+      signer: { async signTransaction() {} },
+      submitter: { async submitRawTransaction() {} },
+      auditorForMarket() {},
+      feePolicyForMarket() {},
+      async prepareBatch() {
+        return {
+          entries: values.map((value) => ({
+            opportunity: value,
+            intent: preparedIntent(value.marketId),
+            authorizedPolicy: { marketId: value.marketId },
+          })),
+          skipped: [],
+          currentBlock: { number: 123, hash: headHash },
+          availableNativeBalanceWei: 1n,
+        };
+      },
+      async reconcileQueue() {},
+      async executeUnsignedBatch({ entries, authorizeBeforeSubmission }) {
+        const submitted = [];
+        for (const { intent } of entries) {
+          const decision = await authorizeBeforeSubmission(intent, {
+            requiredConfirmations: 2,
+            maximumReplacementScanBlocks: 256,
+          });
+          if (!decision.authorized) {
+            return { submitted, stoppedReason: decision.reason };
+          }
+          submitted.push({ transactionHash: runtimeHash });
+          policy = armedPolicy(["first", "second"], "paused");
+        }
+        return { submitted, stoppedReason: null };
+      },
+    });
+
+    const result = await handler.executeBatch(values);
+    expect(result.map(({ result: value }) => [value.kind, value.reason])).to.deep.equal([
+      ["submitted", undefined],
+      ["skipped", "global-paused"],
+    ]);
+    expect(snapshotReads).to.equal(1);
+  });
+
+  it("denies stale head, new failures, and changed reconciliation controls", async function () {
+    for (const scenario of [
+      { headNumber: 124, failures: 0, reason: "head-changed-before-submission" },
+      { headNumber: 123, failures: 2, reason: "failure-circuit-open" },
+      { headNumber: 123, failures: 0, confirmations: 3, reason: "reconciliation-policy-changed" },
+    ]) {
+      const value = opportunity("first");
+      const policy = armedPolicy(["first"]);
+      if (scenario.confirmations) {
+        policy.markets[0].requiredConfirmations = scenario.confirmations;
+      }
+      const handler = createExecutionOpportunityHandler({
+        chainId: 1n,
+        queue: { async pending() { return null; } },
+        policyReader: { async readPolicy() { return policy; } },
+        outcomeStore: {
+          async readConsecutiveFailures() { return 0; },
+          async readConsecutiveFailuresSnapshot() {
+            return new Map([["first", scenario.failures]]);
+          },
+          async recordOutcome() {},
+        },
+        readRpcClient: {
+          async request(method) {
+            if (method === "eth_chainId") return "0x1";
+            if (method === "eth_getBlockByNumber") {
+              return {
+                number: `0x${scenario.headNumber.toString(16)}`,
+                hash: headHash,
+                timestamp: "0x1",
+              };
+            }
+            throw new Error(`unexpected ${method}`);
+          },
+        },
+        signer: { async signTransaction() {} },
+        submitter: { async submitRawTransaction() {} },
+        auditorForMarket() {},
+        feePolicyForMarket() {},
+        async prepareBatch() {
+          return {
+            entries: [{
+              opportunity: value,
+              intent: preparedIntent("first"),
+              authorizedPolicy: { marketId: "first" },
+            }],
+            skipped: [],
+            currentBlock: { number: 123, hash: headHash },
+            availableNativeBalanceWei: 1n,
+          };
+        },
+        async reconcileQueue() {},
+        async executeUnsignedBatch({ entries, authorizeBeforeSubmission }) {
+          const decision = await authorizeBeforeSubmission(entries[0].intent, {
+            requiredConfirmations: 2,
+            maximumReplacementScanBlocks: 256,
+          });
+          return { submitted: [], stoppedReason: decision.reason };
+        },
+      });
+
+      const [result] = await handler.executeBatch([value]);
+      expect(result.result).to.deep.equal({ kind: "skipped", reason: scenario.reason });
+    }
+  });
+
+  it("does not automatically resend a pending identity after global pause", async function () {
+    let sends = 0;
+    const handler = createExecutionOpportunityHandler({
+      chainId: 1n,
+      queue: { async pending() { return { operationId: runtimeHash }; } },
+      policyReader: { async readPolicy() { return armedPolicy(["first"], "paused"); } },
+      outcomeStore: {
+        async readConsecutiveFailures() { return 0; },
+        async readConsecutiveFailuresSnapshot() { return new Map(); },
+        async recordOutcome() {},
+      },
+      readRpcClient: { async request() {} },
+      signer: { async signTransaction() {} },
+      submitter: { async submitRawTransaction() { sends += 1; } },
+      auditorForMarket() {},
+      feePolicyForMarket() {},
+      async prepareBatch() {},
+      async reconcileQueue() {
+        return {
+          resolved: false,
+          phase: "resubmittable",
+          operationId: runtimeHash,
+          submissionAttempts: 1,
+        };
+      },
+      async resubmitQueueHead({ authorizeResubmission }) {
+        const authorization = await authorizeResubmission({
+          record: {
+            details: {
+              marketId: "first",
+              chainId: "1",
+              executorAddress,
+              runtimeHash,
+              preflightMode: "required",
+              transactionMinimumProfit: "1",
+              gasLimit: "120000",
+            },
+          },
+          transaction: { toJSON() { return { gasPrice: "10" }; } },
+        });
+        return { resubmitted: false, reason: authorization.reason };
+      },
+    });
+
+    expect(await handler.reconcilePending()).to.include({
+      resolved: false,
+      phase: "resubmission-blocked",
+      reason: "global-paused",
+    });
+    expect(sends).to.equal(0);
+  });
+
   it("uses the provider-neutral read client for reconciliation", async function () {
     const readRpcClient = { async request() {} };
     const pending = { transactionHash: runtimeHash };
@@ -191,6 +417,7 @@ describe("execution opportunity orchestrator", function () {
       policyReader: { async readPolicy() {} },
       outcomeStore: {
         async readConsecutiveFailures() { return 0; },
+        async readConsecutiveFailuresSnapshot() { return new Map(); },
         async recordOutcome() {},
       },
       readRpcClient,
@@ -218,9 +445,10 @@ describe("execution opportunity orchestrator", function () {
     const handler = createExecutionOpportunityHandler({
       chainId: 1n,
       queue,
-      policyReader: { async readPolicy() {} },
+      policyReader: { async readPolicy() { return armedPolicy(["first"]); } },
       outcomeStore: {
         async readConsecutiveFailures() { return 0; },
+        async readConsecutiveFailuresSnapshot() { return new Map(); },
         async recordOutcome() {},
       },
       readRpcClient,
@@ -244,6 +472,21 @@ describe("execution opportunity orchestrator", function () {
           operationId: runtimeHash,
           expectedSubmissionAttempts: 1,
         });
+        const decision = await input.authorizeResubmission({
+          record: {
+            details: {
+              marketId: "first",
+              chainId: "1",
+              executorAddress,
+              runtimeHash,
+              preflightMode: "required",
+              transactionMinimumProfit: "1",
+              gasLimit: "120000",
+            },
+          },
+          transaction: { toJSON() { return { gasPrice: "10" }; } },
+        });
+        expect(decision.authorized).to.equal(true);
         return { transactionHash: runtimeHash };
       },
     });
@@ -264,6 +507,7 @@ describe("execution opportunity orchestrator", function () {
       policyReader: { async readPolicy() {} },
       outcomeStore: {
         async readConsecutiveFailures() { return 0; },
+        async readConsecutiveFailuresSnapshot() { return new Map(); },
         async recordOutcome() {},
       },
       readRpcClient: { async request() {} },

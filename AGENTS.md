@@ -29,8 +29,9 @@ direct path with static gas, fee, and token-profit bounds.
 - Keep fresh exact preflight enabled by default. Direct execution is allowed
   only through explicit per-market policy with reviewed gas and fee caps plus
   a positive on-chain token-profit floor; never add an implicit bypass.
-- One unresolved transaction identity blocks every later capital action until
-  its receipt or replacement is reconciled.
+- A compatible nonce batch may submit several independent transactions only
+  after each preceding send is acknowledged. An unknown queue head blocks the
+  remaining batch and every new capital action until ordered reconciliation.
 - Private submission limits pre-inclusion leakage; deployment or inclusion
   still discloses the strategy.
 - The baseline strategy must not trade in the source Hydrex pool before Vault

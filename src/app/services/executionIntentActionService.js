@@ -282,7 +282,8 @@ export function validateUnsignedExecutionIntentBatch({
 /**
  * Signs and submits one reviewed, contiguous nonce batch through a durable
  * queue. All deterministic checks and signatures finish before the first
- * external effect. Each intent becomes durable immediately before its send.
+ * external effect. Fresh authorization runs under the queue lease immediately
+ * before each intent becomes durable and is sent.
  * Submission stays sequential and stops at the first unknown result, so a
  * later nonce is never sent across an uncertain gap.
  */
@@ -292,10 +293,14 @@ export async function executeUnsignedExecutionIntentBatch({
   submitter,
   entries,
   availableNativeBalanceWei,
+  authorizeBeforeSubmission,
 }) {
   requireMethod(queue, "withLease", "queue");
   requireMethod(signer, "signTransaction", "signer");
   requireMethod(submitter, "submitRawTransaction", "submitter");
+  if (typeof authorizeBeforeSubmission !== "function") {
+    throw new TypeError("authorizeBeforeSubmission must be a function");
+  }
   const prepared = validateUnsignedExecutionIntentBatch({
     entries,
     availableNativeBalanceWei,
@@ -312,7 +317,13 @@ export async function executeUnsignedExecutionIntentBatch({
       });
     }
     const submitted = [];
+    let stoppedReason = null;
     for (const entry of signedEntries) {
+      const authorization = await authorizeBeforeSubmission(entry.intent, entry.controls);
+      if (authorization?.authorized !== true) {
+        stoppedReason = authorization?.reason ?? "submission-authorization-denied";
+        break;
+      }
       await held.append({
         operationId: entry.signed.transactionHash,
         details: persistedDetails(
@@ -331,7 +342,10 @@ export async function executeUnsignedExecutionIntentBatch({
         }),
       );
     }
-    return Object.freeze(submitted);
+    return Object.freeze({
+      submitted: Object.freeze(submitted),
+      stoppedReason,
+    });
   });
 }
 
@@ -341,9 +355,13 @@ export async function resubmitPersistedExecutionQueueHead({
   submitter,
   operationId,
   expectedSubmissionAttempts,
+  authorizeResubmission,
 }) {
   requireMethod(queue, "withLease", "queue");
   requireMethod(submitter, "submitRawTransaction", "submitter");
+  if (typeof authorizeResubmission !== "function") {
+    throw new TypeError("authorizeResubmission must be a function");
+  }
   const expectedHash = hash(operationId, "resubmission operation id");
   if (
     !Number.isSafeInteger(expectedSubmissionAttempts) ||
@@ -389,6 +407,13 @@ export async function resubmitPersistedExecutionQueueHead({
         record.details.unsignedTransactionHash
     ) {
       throw new Error("persisted signed execution intent changed");
+    }
+    const authorization = await authorizeResubmission({ record, transaction });
+    if (authorization?.authorized !== true) {
+      return Object.freeze({
+        resubmitted: false,
+        reason: authorization?.reason ?? "resubmission-authorization-denied",
+      });
     }
     return submitPersistedTransaction({
       held,

@@ -119,6 +119,12 @@ export class FileExecutionOutcomeStore {
     return this.#consecutiveFailureCache.get(marketId) ?? 0;
   }
 
+  /** Re-reads durable outcomes for the final authorization under the queue lease. */
+  async readConsecutiveFailuresSnapshot() {
+    this.#consecutiveFailureCache = await this.#loadConsecutiveFailures();
+    return new Map(this.#consecutiveFailureCache);
+  }
+
   async readOutcomes() {
     return Object.freeze(await this.#loadOutcomes());
   }

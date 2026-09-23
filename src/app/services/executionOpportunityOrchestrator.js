@@ -4,6 +4,8 @@ import {
   validateUnsignedExecutionIntentBatch,
 } from "./executionIntentActionService.js";
 import { prepareExecutionOpportunityBatch } from "./prepareExecutionOpportunityBatch.js";
+import { authorizeExecutionIntent } from "./executionLaunchPolicy.js";
+import { readExecutionChainHead } from "./prepareFreshUnsignedExecutionIntent.js";
 import { reconcileExecutionIntentQueue } from "./reconcileExecutionIntentAction.js";
 
 function requireMethod(owner, method, label) {
@@ -109,6 +111,7 @@ export function createExecutionOpportunityHandler({
   requireMethod(queue, "pending", "queue");
   requireMethod(policyReader, "readPolicy", "policyReader");
   requireMethod(outcomeStore, "readConsecutiveFailures", "outcomeStore");
+  requireMethod(outcomeStore, "readConsecutiveFailuresSnapshot", "outcomeStore");
   requireMethod(outcomeStore, "recordOutcome", "outcomeStore");
   requireMethod(readRpcClient, "request", "readRpcClient");
   requireMethod(signer, "signTransaction", "signer");
@@ -143,7 +146,34 @@ export function createExecutionOpportunityHandler({
           submitter,
           operationId: reconciliation.operationId,
           expectedSubmissionAttempts: reconciliation.submissionAttempts,
+          async authorizeResubmission({ record, transaction }) {
+            const failures = await outcomeStore.readConsecutiveFailuresSnapshot();
+            const policy = await policyReader.readPolicy();
+            const details = record.details;
+            return authorizeExecutionIntent({
+              policy,
+              intent: {
+                marketId: details.marketId,
+                chainId: BigInt(details.chainId),
+                executorAddress: details.executorAddress,
+                runtimeHash: details.runtimeHash,
+                preflightMode: details.preflightMode,
+                transactionMinimumProfit: BigInt(details.transactionMinimumProfit),
+                gasLimit: BigInt(details.gasLimit),
+                transaction: transaction.toJSON(),
+              },
+              consecutiveFailures: failures.get(details.marketId) ?? 0,
+            });
+          },
         });
+        if (submitted.resubmitted === false) {
+          return Object.freeze({
+            resolved: false,
+            phase: "resubmission-blocked",
+            reason: submitted.reason,
+            operationId: reconciliation.operationId,
+          });
+        }
         return Object.freeze({
           resolved: false,
           phase: "resubmitted",
@@ -164,9 +194,10 @@ export function createExecutionOpportunityHandler({
         auditorForMarket,
         feePolicyForMarket,
       });
-      const submitted =
+      let failureSnapshot = null;
+      const execution =
         prepared.entries.length === 0
-          ? []
+          ? { submitted: [], stoppedReason: null }
           : await executeUnsignedBatch({
               queue,
               signer,
@@ -176,9 +207,46 @@ export function createExecutionOpportunityHandler({
                 authorizedPolicy,
               })),
               availableNativeBalanceWei: prepared.availableNativeBalanceWei,
+              async authorizeBeforeSubmission(intent, controls) {
+                const head = await readExecutionChainHead({
+                  rpcClient: readRpcClient,
+                  chainId,
+                });
+                if (
+                  head.number !== prepared.currentBlock?.number ||
+                  head.hash !== prepared.currentBlock?.hash ||
+                  intent.exactBlockNumber !== head.number ||
+                  intent.exactBlockHash !== head.hash
+                ) {
+                  return { authorized: false, reason: "head-changed-before-submission" };
+                }
+                if (failureSnapshot === null) {
+                  failureSnapshot = await outcomeStore.readConsecutiveFailuresSnapshot();
+                }
+                const policy = await policyReader.readPolicy();
+                const authorization = authorizeExecutionIntent({
+                  policy,
+                  intent,
+                  consecutiveFailures: failureSnapshot.get(intent.marketId) ?? 0,
+                });
+                if (
+                  authorization.authorized &&
+                  (authorization.market.requiredConfirmations !== controls?.requiredConfirmations ||
+                    authorization.market.maximumReplacementScanBlocks !==
+                      controls?.maximumReplacementScanBlocks)
+                ) {
+                  return { authorized: false, reason: "reconciliation-policy-changed" };
+                }
+                return authorization;
+              },
             });
-      if (submitted.length !== prepared.entries.length) {
-        throw new Error("execution submission count does not match prepared batch");
+      if (
+        !Array.isArray(execution?.submitted) ||
+        execution.submitted.length > prepared.entries.length ||
+        (execution.submitted.length < prepared.entries.length &&
+          typeof execution.stoppedReason !== "string")
+      ) {
+        throw new Error("execution submission result does not match prepared batch");
       }
       const results = preparedResults({ opportunities, prepared });
       const byMarket = new Map(
@@ -187,7 +255,9 @@ export function createExecutionOpportunityHandler({
       for (let index = 0; index < prepared.entries.length; index += 1) {
         byMarket.set(
           prepared.entries[index].opportunity.marketId,
-          Object.freeze({ kind: "submitted", submitted: submitted[index] }),
+          index < execution.submitted.length
+            ? Object.freeze({ kind: "submitted", submitted: execution.submitted[index] })
+            : Object.freeze({ kind: "skipped", reason: execution.stoppedReason }),
         );
       }
       return opportunities.flatMap((opportunity) => {

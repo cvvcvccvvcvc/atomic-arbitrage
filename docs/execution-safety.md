@@ -272,10 +272,15 @@ Confirmation depth is part of the persisted launch policy; first-wave values
 still require operator approval.
 
 `executionOpportunityOrchestrator.js` defines the future effect order. It
-reconciles any unresolved action before considering new work, reads the global
+reconciles the ordered queue before considering new work, reads the global
 and market kill switches plus the durable failure count before spending
-exact-RPC work, prepares one fresh intent, then re-reads policy immediately
-before signing. `FileExecutionLaunchPolicy` treats
+exact-RPC work, then prepares a compatible nonce batch. After signing, it
+rechecks the current head and policy before each send under the queue lease;
+a fresh disk read of outcomes closes the cross-process failure-circuit gap.
+A changed head or authorization leaves the signed-only tail unsent while
+keeping submitted identities durable for ordered reconciliation. Automatic
+rebroadcast of an uncertain head also requires a currently armed market and
+policy authorization. `FileExecutionLaunchPolicy` treats
 a missing file as globally paused and rejects policy files accessible to group
 or other users. An armed market is bound to chain, executor, runtime hash, gas
 limit, fee cap, preflight mode, optional direct token-profit floor, and
@@ -284,7 +289,9 @@ derives that count from immutable finalized outcomes: success resets it,
 revert increments it, and an explicit cancellation leaves it unchanged. The
 same final policy read supplies the confirmation depth and bounded replacement
 scan range that are persisted before submission; later configuration drift
-cannot silently weaken reconciliation for an in-flight transaction. The
+cannot silently weaken reconciliation for an in-flight transaction. A changed
+confirmation or replacement-scan setting between preparation and send stops
+that unsigned tail. The
 required mode derives its floor from the gas-inclusive audit. Direct mode
 requires an explicit fixed token-profit floor because it deliberately skips
 that audit.
@@ -309,10 +316,10 @@ the replicas recoverable. Current-head candidates carry an explicit signal
 mode and are rejected unless policy requires one fresh exact preflight; direct
 mode remains available only to a future complete-state trigger. The handler
 applies that gate once, avoiding a shadow audit followed by a duplicate
-pre-sign audit. The handoff
-reconciles an unresolved identity even when the
-block has no candidate, processes effects sequentially, and stops after the
-first submission or reconciliation so markets cannot race for the same nonce.
+pre-sign audit. The handoff reconciles an unresolved queue even when the block
+has no candidate. It submits nonconflicting candidates in nonce order, stops
+the batch at the first unknown response or changed head/policy, and starts no
+new batch until the earlier queue is reconciled.
 It runs in a separate latest-only lane: canonical state continues to advance
 while fresh audit/submission is in progress, and at most the newest waiting
 block replaces older unsent work. Every retained candidate is still re-audited

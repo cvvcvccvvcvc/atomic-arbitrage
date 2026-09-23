@@ -82,4 +82,14 @@ describe("file execution outcome store", function () {
     );
     expect(await store.readConsecutiveFailures("base-usdc-weth")).to.equal(0);
   });
+
+  it("refreshes a cached failure count written by another process", async function () {
+    const first = new FileExecutionOutcomeStore({ directory });
+    const second = new FileExecutionOutcomeStore({ directory });
+    expect(await first.readConsecutiveFailures("base-usdc-weth")).to.equal(0);
+    await second.recordOutcome(outcome({ status: "reverted" }));
+
+    expect((await first.readConsecutiveFailuresSnapshot()).get("base-usdc-weth"))
+      .to.equal(1);
+  });
 });

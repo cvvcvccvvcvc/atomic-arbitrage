@@ -15,6 +15,7 @@ import {
 
 const PRIVATE_KEY = `0x${"11".repeat(32)}`;
 const executorAddress = "0x2000000000000000000000000000000000000002";
+const allowSubmission = async () => ({ authorized: true });
 
 function intent(wallet, overrides = {}) {
   const { nonce = 7, marketId = "market", ...rest } = overrides;
@@ -228,6 +229,7 @@ describe("execution intent action service", function () {
     ];
     const result = await executeUnsignedExecutionIntentBatch({
       queue,
+      authorizeBeforeSubmission: allowSubmission,
       signer: {
         async signTransaction(transaction) {
           order.push(`sign-${transaction.nonce}`);
@@ -253,12 +255,45 @@ describe("execution intent action service", function () {
       availableNativeBalanceWei: 3_000_000n,
     });
 
-    expect(result).to.have.length(2);
+    expect(result.submitted).to.have.length(2);
+    expect(result.stoppedReason).to.equal(null);
     expect(order).to.deep.equal(["sign-7", "sign-8", "submit-7", "submit-8"]);
     expect((await queue.entries()).map(({ phase }) => phase)).to.deep.equal([
       "submitted",
       "submitted",
     ]);
+  });
+
+  it("leaves a signed but unauthorized batch tail off-chain", async function () {
+    const queue = new FileExecutionQueue({
+      statePath: path.join(directory, "paused-tail.json"),
+    });
+    const sent = [];
+    const result = await executeUnsignedExecutionIntentBatch({
+      queue,
+      signer: wallet,
+      submitter: {
+        async submitRawTransaction(raw) {
+          const transaction = Transaction.from(raw);
+          sent.push(transaction.nonce);
+          return transaction.hash;
+        },
+      },
+      entries: [
+        { intent: intent(wallet, { nonce: 7, marketId: "first" }), authorizedPolicy: authorizedPolicy("first") },
+        { intent: intent(wallet, { nonce: 8, marketId: "second" }), authorizedPolicy: authorizedPolicy("second") },
+      ],
+      availableNativeBalanceWei: 3_000_000n,
+      authorizeBeforeSubmission: async ({ marketId }) =>
+        marketId === "first"
+          ? { authorized: true }
+          : { authorized: false, reason: "global-paused" },
+    });
+
+    expect(sent).to.deep.equal([7]);
+    expect(result.submitted).to.have.length(1);
+    expect(result.stoppedReason).to.equal("global-paused");
+    expect((await queue.entries()).map(({ details }) => details.nonce)).to.deep.equal(["7"]);
   });
 
   it("stops the batch after an unknown submission and does not queue a later nonce", async function () {
@@ -273,6 +308,7 @@ describe("execution intent action service", function () {
     try {
       await executeUnsignedExecutionIntentBatch({
         queue,
+        authorizeBeforeSubmission: allowSubmission,
         signer: wallet,
         submitter: {
           async submitRawTransaction(raw) {
@@ -314,6 +350,7 @@ describe("execution intent action service", function () {
     try {
       await executeUnsignedExecutionIntentBatch({
         queue,
+        authorizeBeforeSubmission: allowSubmission,
         signer: wallet,
         submitter: {
           async submitRawTransaction(raw) {
@@ -332,6 +369,7 @@ describe("execution intent action service", function () {
     const operationId = (await queue.pending()).operationId;
     const result = await resubmitPersistedExecutionQueueHead({
       queue,
+      authorizeResubmission: allowSubmission,
       operationId,
       expectedSubmissionAttempts: 1,
       submitter: {
@@ -352,6 +390,7 @@ describe("execution intent action service", function () {
     try {
       await resubmitPersistedExecutionQueueHead({
         queue,
+        authorizeResubmission: allowSubmission,
         operationId,
         expectedSubmissionAttempts: 2,
         submitter: { async submitRawTransaction() {} },
@@ -362,6 +401,41 @@ describe("execution intent action service", function () {
     expect(failure?.message).to.equal("maximum exact submission attempts reached");
   });
 
+  it("keeps an unknown identity pending when recovery authorization is paused", async function () {
+    const queue = new FileExecutionQueue({
+      statePath: path.join(directory, "paused-resubmission.json"),
+    });
+    try {
+      await executeUnsignedExecutionIntentBatch({
+        queue,
+        signer: wallet,
+        submitter: {
+          async submitRawTransaction() {
+            throw Object.assign(new Error("response lost"), { code: "TIMEOUT" });
+          },
+        },
+        entries: [{ intent: intent(wallet), authorizedPolicy: authorizedPolicy() }],
+        availableNativeBalanceWei: 2_000_000n,
+        authorizeBeforeSubmission: allowSubmission,
+      });
+    } catch (error) {
+      expect(error.message).to.equal("response lost");
+    }
+    const pending = await queue.pending();
+    let sends = 0;
+    const result = await resubmitPersistedExecutionQueueHead({
+      queue,
+      submitter: { async submitRawTransaction() { sends += 1; } },
+      operationId: pending.operationId,
+      expectedSubmissionAttempts: 1,
+      authorizeResubmission: async () => ({ authorized: false, reason: "global-paused" }),
+    });
+
+    expect(result).to.deep.equal({ resubmitted: false, reason: "global-paused" });
+    expect(sends).to.equal(0);
+    expect((await queue.pending()).phase).to.equal("submission-unknown");
+  });
+
   it("does not retry a provider hash mismatch", async function () {
     const queue = new FileExecutionQueue({
       statePath: path.join(directory, "mismatch-queue.json"),
@@ -370,6 +444,7 @@ describe("execution intent action service", function () {
     try {
       await executeUnsignedExecutionIntentBatch({
         queue,
+        authorizeBeforeSubmission: allowSubmission,
         signer: wallet,
         submitter: {
           async submitRawTransaction() {
@@ -387,6 +462,7 @@ describe("execution intent action service", function () {
     try {
       await resubmitPersistedExecutionQueueHead({
         queue,
+        authorizeResubmission: allowSubmission,
         operationId: pending.operationId,
         expectedSubmissionAttempts: 1,
         submitter: { async submitRawTransaction() {} },
@@ -408,6 +484,7 @@ describe("execution intent action service", function () {
     try {
       await executeUnsignedExecutionIntentBatch({
         queue,
+        authorizeBeforeSubmission: allowSubmission,
         signer: {
           async signTransaction(transaction) {
             signed += 1;
@@ -441,6 +518,7 @@ describe("execution intent action service", function () {
     try {
       await executeUnsignedExecutionIntentBatch({
         queue,
+        authorizeBeforeSubmission: allowSubmission,
         signer: { async signTransaction() { signed += 1; } },
         submitter: { async submitRawTransaction() {} },
         entries: [
