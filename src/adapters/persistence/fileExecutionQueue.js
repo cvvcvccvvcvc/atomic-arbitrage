@@ -163,9 +163,9 @@ async function syncDirectory(directory) {
 /**
  * One durable, ordered nonce boundary for a single chain sender.
  *
- * A single action appends either one signed identity or a complete contiguous
- * signed batch before its first submission. Any unknown result leaves the
- * whole queue blocked for ordered reconciliation.
+ * Trading appends each signed identity immediately before its send, after the
+ * preceding nonce is acknowledged. Deployment may persist a complete signed
+ * batch first. Any unknown result blocks the queue for ordered reconciliation.
  */
 export class FileExecutionQueue {
   #statePath;

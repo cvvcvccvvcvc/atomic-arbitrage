@@ -291,7 +291,7 @@ same final policy read supplies the confirmation depth and bounded replacement
 scan range that are persisted before submission; later configuration drift
 cannot silently weaken reconciliation for an in-flight transaction. A changed
 confirmation or replacement-scan setting between preparation and send stops
-that unsigned tail. The
+the unsent tail. The
 required mode derives its floor from the gas-inclusive audit. Direct mode
 requires an explicit fixed token-profit floor because it deliberately skips
 that audit.
