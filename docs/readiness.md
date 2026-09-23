@@ -8,20 +8,24 @@ status. Test success and historical evidence do not update a gate implicitly.
 
 Deployment, signing, submission, and movement of real capital are not
 authorized.
+The read-only long-run shadows were stopped on 2026-09-23 and their closed
+archives retained. Do not restart continuous collection without a specific
+unanswered question, a bounded duration, and an RPC budget. More repeated
+market observations alone do not close a production gate.
 
 | Area | Confirmed | Still required before capital use |
 |---|---|---|
 | Base owned/Morpho Pancake executors | Historical fork cycle, repayment, callback identity, final-balance and negative paths | Current security review, exact positive-state evidence, gas/failure caps, sender and reconciliation |
-| Base filtered-receipt shadow | Atomic receipt hydration, local planning, exact simulation wiring, bounded reconnect | Representative bounded latency/economics run, stale-context and failed-gas distribution |
-| Base canonical exact profile | All 57 descriptors have immutable bindings and local gas pricing: 44 direct-principal and 13 paired-principal entry-swap routes, including two-hop, Hydrex Classic, and fee-on-transfer Uniswap V2 families | Replacement long-run economics, per-market gas/direct-mode policy, submission boundary, and adversarial review |
-| Base canonical portfolio | The 57-market exact profile passed bounded direct, two-hop, entry-swap, and taxed-token execution evidence; a deposit-closed market remains a normal local skip | Long-run economics and production-pipeline rehearsal |
-| BSC Aave/Pancake portfolio | All seven reviewed markets have immutable Aave/Pancake-or-Thena execution, local wrapped-native gas pricing, and fixed-state full-call evidence; six have positive primary-exit fork receipts and the seventh has a positive live exact estimate | Longer live economics, secondary/split-route gas evidence, reviewed gas caps across route states, sender/reconciliation, adversarial review |
-| Sonic Silo/Shadow portfolio | All 24 markets have immutable Shadow, SwapX, Balancer, or mixed two-hop execution, local wrapped-native gas pricing, fixed-state full-call evidence, and deployment plans; the three mixed routes passed a pinned fork; positive full-cycle fork and live gas-inclusive smoke exist for the direct path | Replacement long-run parity/economics after the stale-fee fix, sender/reconciliation, and adversarial review |
+| Base filtered-receipt shadow | Atomic receipt hydration, local planning, exact simulation wiring, bounded reconnect | Targeted stale-context and failed-gas evidence where launch policy depends on it |
+| Base canonical exact profile | All 57 descriptors have immutable bindings and local gas pricing: 44 direct-principal and 13 paired-principal entry-swap routes, including two-hop, Hydrex Classic, and fee-on-transfer Uniswap V2 families | Per-market gas/direct-mode policy, submission boundary, and adversarial review |
+| Base canonical portfolio | The 57-market exact profile passed bounded direct, two-hop, entry-swap, and taxed-token execution evidence; a deposit-closed market remains a normal local skip | Production-pipeline rehearsal |
+| BSC Aave/Pancake portfolio | All seven reviewed markets have immutable Aave/Pancake-or-Thena execution, local wrapped-native gas pricing, and fixed-state full-call evidence; six have positive primary-exit fork receipts and the seventh has a positive live exact estimate | Secondary/split-route gas evidence, reviewed gas caps across route states, sender/reconciliation, adversarial review |
+| Sonic Silo/Shadow portfolio | All 24 markets have immutable Shadow, SwapX, Balancer, or mixed two-hop execution, local wrapped-native gas pricing, fixed-state full-call evidence, and deployment plans; the three mixed routes passed a pinned fork; positive full-cycle fork and live gas-inclusive smoke exist for the direct path | Production-path parity, sender/reconciliation, and adversarial review |
 | Flare pool-flash | Fork route and gas-inclusive read-only exact audit | Fresh adversarial review, current exact evidence, sender/reconciliation, bounded live policy |
-| HyperEVM canonical portfolio | 21 directions, about $3.204m structural TVL; all 21 have immutable Morpho bindings and local wrapped-native gas pricing across Project X, Ramses, Solidly-compatible, direct Algebra Integral, and one Algebra→Project X route; all constructors fit the network's 3m gas limit, and current full calls reached either profit or only an economic profit-floor rejection | Longer economics and production parity evidence |
-| Citrea pool-flash portfolio | 7 directions, about $118.6k structural TVL; all seven have immutable two-hop Satsuma bindings, local wrapped-native gas pricing, full-path pinned RPC evidence, and deployment-wave plans, including two reversible entry-swap routes | Longer gas-inclusive economics and production-grade low-latency transport |
-| Ethereum Morpho portfolio | All 10 open directions, about $149.4k structural TVL, have immutable direct or two-hop Morpho execution, local WETH gas pricing, coherent fixed-state model evidence, full-call economic-boundary evidence, and deployment plans | Longer economics and reviewed submission transport |
-| Ink pool-flash portfolio | All 5 directions, about $24.1k structural TVL, have immutable Slipstream-funded execution, OP Stack execution/L1/operator fee pricing through local WETH routes and a pinned oracle, fixed-state full-call and fork evidence, deployment plans, and a 61-block public-WSS smoke with zero gaps or errors | Longer gas-inclusive economics with the complete fee model and reviewed public submission/availability policy |
+| HyperEVM canonical portfolio | 21 directions, about $3.204m structural TVL; all 21 have immutable Morpho bindings and local wrapped-native gas pricing across Project X, Ramses, Solidly-compatible, direct Algebra Integral, and one Algebra→Project X route; all constructors fit the network's 3m gas limit, and current full calls reached either profit or only an economic profit-floor rejection | Production parity evidence |
+| Citrea pool-flash portfolio | 7 directions, about $118.6k structural TVL; all seven have immutable two-hop Satsuma bindings, local wrapped-native gas pricing, full-path pinned RPC evidence, and deployment-wave plans, including two reversible entry-swap routes | Production-grade low-latency transport |
+| Ethereum Morpho portfolio | All 10 open directions, about $149.4k structural TVL, have immutable direct or two-hop Morpho execution, local WETH gas pricing, coherent fixed-state model evidence, full-call economic-boundary evidence, and deployment plans | Reviewed submission transport |
+| Ink pool-flash portfolio | All 5 directions, about $24.1k structural TVL, have immutable Slipstream-funded execution, OP Stack execution/L1/operator fee pricing through local WETH routes and a pinned oracle, fixed-state full-call and fork evidence, deployment plans, and a 61-block public-WSS smoke with zero gaps or errors | Reviewed public submission/availability policy |
 | Contract security | Restricted interfaces and targeted tests exist; a 2026-09-21 full-project Slither 0.11.6 run with Solidity 0.8.28 and dependencies/informational detectors excluded reports zero high/medium findings. Reviewed callback, exact-accounting, zero-initialization, and balance-delta suppressions stay local with their rationale | Current fork/negative evidence for every launch binding, fuzz/invariant coverage, and independent adversarial review |
 | Launch path | Deployment-wave plan, deployed identity binding, policy-selected fresh preflight or reviewed direct intent with unchanged-head checks, bounded fee envelope, unsigned intent, keyless production-boundary rehearsal, encrypted hot-operator signer with private-file password delivery, durable sign/submit and reconciliation, fresh head/policy/failure authorization before each send, policy-gated automatic rebroadcast, latest-only sequential collector handoff, a separate fail-closed production entrypoint, hash-approved atomic policy activation, atomic off-chain global pause, and unsigned full-manifest on-chain pause/rotation/unpause plans | Complete multi-network rehearsal against actual deployed manifests, approved per-chain submit endpoints and available MEV toggles, reviewed per-market gas caps and direct profit floors, approved chain confirmation values, actual owner/operator material and policy/manifests, and the owner wallet/batching choice for emergency calls |
 
@@ -35,12 +39,10 @@ remaining approved markets in the same short operator window. A slow public
 market-by-market rollout would disclose the strategy before coverage is live
 and is not the intended operating procedure.
 
-On the current 4 GiB host, the eight read-only collectors occupy about 2.3 GiB
-of container memory (2026-09-23 sample). The limit is simultaneous duplicate
-collectors, not replacement: stop each shadow before starting its matching
-paused production runtime. Measure memory and startup peaks after every
-replacement before the first live activation; move to a larger host only if
-the complete replacement set does not fit with headroom.
+On the current 4 GiB host, eight read-only collectors previously occupied about
+2.3 GiB of container memory (2026-09-23 sample). They are now stopped. Measure
+memory and startup peaks as the complete paused production set is assembled;
+move to a larger host only if that set does not fit with headroom.
 
 The reviewed fee-envelope selection is EIP-1559 for Ethereum, Flare, Sonic,
 HyperEVM, Citrea, Base, and Ink, and legacy for BSC. A read-only current-head
@@ -256,9 +258,11 @@ requires a positive, separately reviewed `minimumNetProfitBaseUnits` in
 settlement-token base units. Every calibration row names this field; a paused
 uncalibrated market may use `null`, but activation then fails closed.
 `preflightMode: "disabled"` omits the simulation and
-instead requires `minimumProfitBaseUnits`. The completed long run must justify
-each route's cap and floor before arming; a missing positive-state gas sample is
-not filled with another route's cap. Production writes a mode-`0600`
+instead requires `minimumProfitBaseUnits`. Before arming, justify each route's
+cap and floor with bounded positive-path execution evidence and branch review;
+waiting for an arbitrary longer shadow is not a substitute. A missing
+positive-state gas sample is not filled with another route's cap. Production
+writes a mode-`0600`
 `prepared-intents.jsonl` in its fresh `SHADOW_OUTPUT_DIRECTORY` before signing,
 then appends the batch submission result. Preserve it with the private outcome
 store for later latency, rejection, failed-gas, and realized-net analysis.
@@ -397,12 +401,13 @@ An observed 2026-09-23 hour across Base, HyperEVM, Sonic, BSC, and Ethereum
 projected about 99m requests/30 days at a constant rate, far above Growth's
 20m included RU. BSC alone accounted for about 61k/hour and was stopped
 cleanly after a three-day shadow: only two overlapping gas-positive episodes
-appeared in 4.44m market-block observations. Remaining paid shadows project
-about 55m requests/30 days at that unusually busy hour's rate. Averaging
-their roughly 19-hour current runs instead yields about 41m/30 days, using
-Ethereum's latest hour; both exceed Growth's allowance. These are traffic
-estimates, not Chainstack's billing records; review the dashboard before
-authorizing continuous production subscriptions or additional spend.
+appeared in 4.44m market-block observations. Before the other shadows stopped,
+the remaining paid collectors projected about 55m requests/30 days at that
+unusually busy hour's rate, or about 41m/30 days from their roughly 19-hour
+run averages using Ethereum's latest hour. Both exceed Growth's allowance if
+run continuously. These are historical traffic estimates, not Chainstack's
+billing records or a production forecast; review the dashboard and measure the
+production path before authorizing continuous subscriptions or additional spend.
 A bounded full-Base HTTP polling probe fell behind live blocks under the
 current host load, so do not switch transports solely to reduce RU without
 freshness and event-parity evidence.
