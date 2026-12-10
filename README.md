@@ -14,10 +14,13 @@ I started the project on September 11, 2026. The first profitable live trades
 landed on Sonic on September 25.
 [See the first trade on SonicScan.](https://sonicscan.org/tx/0x6b6f8c8a35561cd0a6ae42f1da7405c032129182e3cd284716cee6eb447128fa)
 
-The early edge lasted a few weeks. Once the trades were on-chain, other
-searchers could see the route and run the same cycle. By mid-October, they
-landed 133 of 134 successful vault arbitrages in a two-day sample I tracked
-on Base.
+In the first three weeks, from September 25 through October 15, the bot
+completed 7,736 trades and made about $1,185 after gas, including gas spent
+on reverted trades and cancellations.
+
+The route was visible on-chain. By mid-October, other searchers were
+running the same cycle and winning nearly every trade I tracked in a
+two-day sample on Base.
 
 ## How it works
 
